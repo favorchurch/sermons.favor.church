@@ -92,7 +92,7 @@ test('seeding is idempotent and writes every row the script owns', async () => {
   const table = seed.seedId(workspace.id, 'sermon:table');
   assert.deepEqual(f.db.connection.prepare('SELECT reference_text AS t FROM sermon_scripture_refs WHERE sermon_id = ? ORDER BY position').all(table).map(r => r.t), ['Exodus 16:1-18', 'John 6:35']);
   assert.equal(f.db.connection.prepare('SELECT scripture_passage AS p FROM sermons WHERE id = ?').get(table).p, 'Exodus 16:1-18; John 6:35');
-  assert.equal(count(f, `SELECT COUNT(*) AS n FROM sermons WHERE id IN (SELECT id FROM sermons) AND tags_json = '["demo-data"]' AND workspace_id = '${ids.w1}'`), 10);
+  assert.equal(count(f, `SELECT COUNT(*) AS n FROM sermons WHERE id IN (SELECT id FROM sermons) AND tags_json = '["demo-data"]' AND workspace_id = '${ids.w1}'`), 12);
 });
 
 test('seeded notes are searchable through the real API and demo consent belongs to the Owner', async () => {
@@ -162,5 +162,5 @@ test('main: rows that clash with existing ones are reported instead of silently 
   quiet(t);
   const f = await fixture();
   f.db.connection.exec(`INSERT INTO places(id,workspace_id,display_name) VALUES ('e0000000-0000-4000-8000-000000000077','${ids.w1}','Riverbend Chapel')`);
-  await assert.rejects(seed.main(['--workspace', 'Private Alpha'], execFor(f)), /Some demo rows were not added \(places 3\/4\)/);
+  await assert.rejects(seed.main(['--workspace', 'Private Alpha'], execFor(f)), /Some demo rows were not added \(places 4\/5\)/);
 });

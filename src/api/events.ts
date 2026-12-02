@@ -1,7 +1,7 @@
 /** Preaching events and the year/month calendar queries. Dates stay date-only strings, never timestamps. */
 import { reply } from '../auth/security.ts';
 import {
-  Invalid, auditStatement, changes, intParam, notFound, optionalLine, readBody, uuidOrNull, uuidParam, type Ctx
+  Conflict, Invalid, auditStatement, changes, intParam, notFound, optionalLine, readBody, uuidOrNull, uuidParam, type Ctx
 } from './http.ts';
 
 const PRECISIONS = ['exact', 'month', 'year', 'unknown', 'needs_review'] as const;
@@ -53,7 +53,7 @@ export function normalizeWhen(preachedOn: unknown, precision: unknown): { preach
     firstOfYear = month === 1 && day === 1;
     stored = `${match[1]}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
   }
-  if (precision === undefined || precision === null) {
+  if (precision === undefined ||precision === null) {
     const inferred: Precision = shape === null ? 'unknown' : shape === 'day' ? 'exact' : shape;
     return { preached_on: stored, date_precision: inferred };
   }
@@ -84,7 +84,9 @@ export async function listEvents(c: Ctx): Promise<Response> {
   const year = c.url.searchParams.has('year') ? intParam(c.url, 'year', 0, 1900, 2100) : null;
   const month = c.url.searchParams.has('month') ? intParam(c.url, 'month', 0, 1, 12) : null;
   if (month !== null && year === null) throw new Invalid('year');
-  const sermonId = uuidParam(c.url, 'sermon_id'), placeId = uuidParam(c.url, 'place_id');
+  // place_id=none lists events with no location (the fallback group); otherwise it is a place id.
+  const noPlace = c.url.searchParams.get('place_id') === 'none';
+  const sermonId = uuidParam(c.url, 'sermon_id'), placeId = noPlace ? null : uuidParam(c.url, 'place_id');
   const limit = intParam(c.url, 'limit', 500, 1, 1000), offset = intParam(c.url, 'offset', 0, 0, 100000);
   // A filter id must resolve inside this workspace; missing and foreign ids both give the bare 404.
   if (sermonId && !(await c.env.DB.prepare(`SELECT 1 AS found FROM sermons WHERE workspace_id = ? AND id = ? AND deleted_at IS NULL`)
@@ -102,6 +104,7 @@ export async function listEvents(c: Ctx): Promise<Response> {
   }
   if (sermonId) { where.push('e.sermon_id = ?'); args.push(sermonId); }
   if (placeId) { where.push('e.place_id = ?'); args.push(placeId); }
+  if (noPlace) where.push('e.place_id IS NULL');
   const rows = await c.env.DB.prepare(`${EVENT_SELECT} WHERE ${where.join(' AND ')}${ORDER} LIMIT ? OFFSET ?`)
     .bind(...args, limit, offset).all<EventRow>();
   return reply(200, { events: (rows.results || []).map(eventDto), limit, offset });
@@ -151,13 +154,18 @@ export async function createEvent(c: Ctx): Promise<Response> {
   const badReference = await checkReferences(c, sermon.id, versionId, placeId);
   if (badReference) return badReference;
   const id = crypto.randomUUID();
-  await c.env.DB.batch([
+  // One statement decides and inserts, so two concurrent identical requests cannot both pass. The audit row
+  // is tied to it and is only written when the event was.
+  const results = await c.env.DB.batch([
     c.env.DB.prepare(`INSERT INTO preaching_events
       (id, workspace_id, sermon_id, version_id, place_id, preached_on, raw_date, date_precision, occasion)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+      WHERE NOT EXISTS (SELECT 1 FROM preaching_events d WHERE d.workspace_id = ?2 AND d.sermon_id = ?3
+        AND d.place_id IS ?5 AND d.preached_on IS ?6 AND d.raw_date IS ?7 AND d.date_precision = ?8)`)
       .bind(id, c.workspaceId, sermon.id, versionId, placeId, when.preached_on, rawDate, when.date_precision, occasion),
-    auditStatement(c, 'event.create', 'preaching_event', id, { sermon_id: sermon.id })
+    auditStatement(c, 'event.create', 'preaching_event', id, { sermon_id: sermon.id }, true)
   ]);
+  if (changes(results[0]) !== 1) throw new Conflict('duplicate_occasion');
   return reply(201, eventDto((await loadEvent(c, id))!));
 }
 

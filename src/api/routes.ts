@@ -12,7 +12,8 @@ import {
   archiveSermon, createSermon, createVersion, getSermon, listSermons, listVersions, restoreSermon, updateSermon, updateVersion
 } from './sermons.ts';
 import { createEvent, deleteEvent, getEvent, listEvents, listSermonEvents, updateEvent } from './events.ts';
-import { createPlace, listPlaces, mergePlace, previewPlaceMerge, renamePlace } from './places.ts';
+import { createPlace, getPlace, listPlaces, mergePlace, previewPlaceMerge, updatePlace } from './places.ts';
+import { deleteThumbnail, getThumbnail, uploadThumbnail } from './place-thumbnails.ts';
 import { upload, summary, rows, attest, ignore, approve, rollback } from '../import/routes.ts';
 import { findInNotes, quickSearch, search } from '../search/api.ts';
 import { consentToIndex, downloadPdf, revokeIndexing, uploadPdf } from '../sources/api.ts';
@@ -41,7 +42,11 @@ export const ROUTES: Route[] = [
   route('DELETE', '/events/:eventId', deleteEvent),
   route('GET', '/places', listPlaces),
   route('POST', '/places', createPlace),
-  route('PATCH', '/places/:placeId', renamePlace),
+  route('GET', '/places/:placeId', getPlace),
+  route('PATCH', '/places/:placeId', updatePlace),
+  route('POST', '/places/:placeId/thumbnail', uploadThumbnail),
+  route('GET', '/places/:placeId/thumbnail', getThumbnail),
+  route('DELETE', '/places/:placeId/thumbnail', deleteThumbnail),
   route('GET', '/places/:placeId/merge-preview', previewPlaceMerge),
   route('POST', '/places/:placeId/merge', mergePlace),
   route('POST', '/imports', upload),

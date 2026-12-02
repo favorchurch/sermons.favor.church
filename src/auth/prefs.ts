@@ -4,6 +4,8 @@ export const MAX_PREFS_BYTES = 2048;
 
 export type ViewPrefs = {
   libraryView?: 'covers' | 'rows' | 'table' | 'calendar';
+  locationView?: 'covers' | 'rows' | 'table';
+  historyView?: 'covers' | 'rows' | 'table';
   sort?: 'recent' | 'title' | 'added';
   archive?: 'active' | 'archived';
   series?: string;
@@ -18,6 +20,8 @@ const text = (max: number): Check => value => typeof value === 'string' && value
 // A null value clears the key, so it is accepted for every key.
 const FIELDS: Record<keyof ViewPrefs, Check> = {
   libraryView: oneOf('covers', 'rows', 'table', 'calendar'),
+  locationView: oneOf('covers', 'rows', 'table'),
+  historyView: oneOf('covers', 'rows', 'table'),
   sort: oneOf('recent', 'title', 'added'),
   archive: oneOf('active', 'archived'),
   series: text(200),

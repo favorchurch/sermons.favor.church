@@ -1,0 +1,504 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fixture, ids, origin } from './helpers/library-fixture.mjs';
+import { handleRequest } from '../src/auth/app.ts';
+import { SESSION_COOKIE } from '../src/auth/security.ts';
+import { MAX_THUMBNAIL_BYTES } from '../src/api/place-thumbnails.ts';
+
+const u = (group, n) => `${group}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const sermonId = n => u('c', 100 + n), placeId = n => u('e', 100 + n), eventId = n => u('f', 100 + n);
+
+/** In-memory stand-in for the private R2 bucket. */
+class BucketMock {
+  objects = new Map();
+  types = new Map();
+  deletes = [];
+  async head(key) { return this.objects.has(key) ? { key } : null; }
+  async get(key) {
+    const bytes = this.objects.get(key);
+    if (!bytes) return null;
+    return { size: bytes.byteLength, body: new Blob([bytes]).stream() };
+  }
+  async put(key, value, options = {}) {
+    this.objects.set(key, new Uint8Array(value));
+    this.types.set(key, options.httpMetadata?.contentType);
+    return { key };
+  }
+  async delete(key) { this.deletes.push(key); this.objects.delete(key); }
+  keys() { return [...this.objects.keys()]; }
+}
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4, 5, 6, 7, 8]);
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1, 9, 9]);
+const WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 4, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20]);
+const text = s => new TextEncoder().encode(s);
+const padded = (head, size) => { const out = new Uint8Array(size); out.set(head); return out; };
+
+async function withFixture(run) {
+  const f = await fixture();
+  f.bucket = new BucketMock();
+  f.env.PRIVATE_PDFS = f.bucket;
+  const sermon = (n, title, workspace = ids.w1, deleted = false) =>
+    f.db.execute('INSERT INTO sermons(id,workspace_id,title,deleted_at) VALUES (?,?,?,?)', [sermonId(n), workspace, title, deleted ? '2026-01-01 00:00:00' : null]);
+  const place = (n, name, workspace = ids.w1) => f.db.execute('INSERT INTO places(id,workspace_id,display_name) VALUES (?,?,?)', [placeId(n), workspace, name]);
+  const event = (n, sermon, placeNo, preachedOn, precision, workspace = ids.w1) => f.db.execute(
+    'INSERT INTO preaching_events(id,workspace_id,sermon_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?)',
+    [eventId(n), workspace, sermon === 1 ? ids.sermon1 : sermonId(sermon), placeNo === null ? null : placeNo === 1 ? ids.place1 : placeId(placeNo), preachedOn, precision]);
+  f.seed = { sermon, place, event };
+  f.places = actor => f.call('GET', f.w('/places'), actor ?? 'owner');
+  f.thumbPath = (place = ids.place1, workspace = ids.w1) => `/api/workspaces/${workspace}/places/${place}/thumbnail`;
+  f.thumb = (method, actor, { bytes, type = 'image/png', headers = {}, place, workspace } = {}) =>
+    raw(f, method, f.thumbPath(place, workspace), actor, bytes, type === null ? headers : { 'content-type': type, ...headers });
+  try { await run(f); } finally { f.db.close(); }
+}
+
+async function raw(f, method, path, actor, bytes, headers = {}) {
+  const response = await handleRequest(new Request(origin + path, {
+    method,
+    headers: { ...(actor ? { cookie: SESSION_COOKIE + '=' + f.tokens[actor] } : {}), ...(method === 'GET' ? {} : { origin }), ...headers },
+    body: method === 'GET' || method === 'DELETE' ? undefined : bytes
+  }), f.env);
+  const body = new Uint8Array(await response.arrayBuffer());
+  let json = null;
+  try { json = JSON.parse(new TextDecoder().decode(body)); } catch { /* binary */ }
+  return { status: response.status, headers: response.headers, body, json };
+}
+
+const one = (f, sql, args = []) => f.db.query(sql, args)[0];
+
+// ---------------------------------------------------------------- create and edit places
+
+test('POST /places takes display_name with optional city, country and cover', () => withFixture(async f => {
+  const bare = await f.call('POST', f.w('/places'), 'editor', { display_name: '  Lakeside   Hall ' });
+  assert.equal(bare.status, 201);
+  assert.equal(bare.json.display_name, 'Lakeside Hall');
+  assert.deepEqual([bare.json.city, bare.json.country, bare.json.cover], [null, null, null]);
+  assert.deepEqual([bare.json.event_count, bare.json.sermon_count, bare.json.first_preached_on, bare.json.last_preached_on], [0, 0, null, null]);
+  assert.equal(bare.json.has_thumbnail, false);
+
+  const full = await f.call('POST', f.w('/places'), 'owner', { display_name: 'Favor Manila', city: 'Manila', country: 'Philippines', cover: 3 });
+  assert.equal(full.status, 201);
+  assert.deepEqual([full.json.city, full.json.country, full.json.cover], ['Manila', 'Philippines', 3]);
+  const stored = one(f, 'SELECT city, country, cover FROM places WHERE id = ?', [full.json.id]);
+  assert.deepEqual({ ...stored }, { city: 'Manila', country: 'Philippines', cover: 3 });
+
+  const blanks = await f.call('POST', f.w('/places'), 'owner', { display_name: 'Blanks', city: '   ', country: null, cover: 0 });
+  assert.equal(blanks.status, 201);
+  assert.deepEqual([blanks.json.city, blanks.json.country, blanks.json.cover], [null, null, 0], 'cover 0 is a real value');
+  assert.deepEqual(f.auditActions().filter(a => a === 'place.create').length, 3);
+}));
+
+test('POST /places rejects bad metadata, unknown fields, duplicate names and Viewers', () => withFixture(async f => {
+  const before = one(f, 'SELECT COUNT(*) AS n FROM places').n;
+  const bad = [
+    [{ display_name: 'X', cover: 6 }, 'cover'], [{ display_name: 'X', cover: -1 }, 'cover'], [{ display_name: 'X', cover: 1.5 }, 'cover'],
+    [{ display_name: 'X', cover: '2' }, 'cover'], [{ display_name: 'X', city: 5 }, 'city'], [{ display_name: 'X', country: 'y'.repeat(121) }, 'country'],
+    [{ display_name: 'X', city: 'a\u0000b' }, 'city'], [{ display_name: '' }, 'display_name'], [{ display_name: 'X', thumbnail_key: 'k' }, 'thumbnail_key'],
+    [{ display_name: 'X', id: placeId(9) }, 'id']
+  ];
+  for (const [body, field] of bad) {
+    const res = await f.call('POST', f.w('/places'), 'editor', body);
+    assert.equal(res.status, 400, JSON.stringify(body));
+    assert.equal(res.json.field, field);
+  }
+  // A name that is another place's name or alias, in any letter case, is name_in_use.
+  f.db.execute('INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES (?,?,?)', [ids.w1, ids.place1, 'The Harbor']);
+  for (const name of ['harbor chapel', 'HARBOR CHAPEL', 'the harbor']) {
+    const res = await f.call('POST', f.w('/places'), 'editor', { display_name: name });
+    assert.deepEqual([res.status, res.json.error], [409, 'name_in_use'], name);
+  }
+  assert.equal((await f.call('POST', f.w('/places'), 'viewer', { display_name: 'Nope' })).status, 403);
+  assert.equal((await f.call('POST', f.w('/places'), 'outsider', { display_name: 'Nope' })).status, 404);
+  assert.equal(one(f, 'SELECT COUNT(*) AS n FROM places').n, before);
+}));
+
+test('PATCH /places/:id edits name and metadata without changing id, aliases or events', () => withFixture(async f => {
+  f.db.execute('INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES (?,?,?)', [ids.w1, ids.place1, 'The Harbor']);
+  f.seed.sermon(2, 'Second');
+  f.seed.event(2, 2, 1, '2026-02-01', 'exact');
+  const eventsBefore = f.db.query('SELECT * FROM preaching_events WHERE place_id = ? ORDER BY id', [ids.place1]).map(r => ({ ...r }));
+  const res = await f.call('PATCH', f.w(`/places/${ids.place1}`), 'editor', { display_name: 'Harbor Church', city: 'Cebu', country: 'Philippines', cover: 4 });
+  assert.equal(res.status, 200);
+  assert.equal(res.json.id, ids.place1);
+  assert.deepEqual([res.json.display_name, res.json.city, res.json.country, res.json.cover], ['Harbor Church', 'Cebu', 'Philippines', 4]);
+  assert.deepEqual(res.json.aliases, ['The Harbor']);
+  assert.equal(res.json.event_count, 2);
+  assert.ok(res.json.updated_at);
+  // History still resolves: the same events, the same aliases, listed by the unchanged id.
+  const eventsAfter = f.db.query('SELECT * FROM preaching_events WHERE place_id = ? ORDER BY id', [ids.place1]).map(r => ({ ...r }));
+  assert.deepEqual(eventsAfter, eventsBefore);
+  const listed = await f.call('GET', f.w(`/events?place_id=${ids.place1}`), 'viewer');
+  assert.equal(listed.json.events.length, 2);
+  assert.ok(listed.json.events.every(e => e.place_name === 'Harbor Church'));
+  assert.deepEqual(f.db.query('SELECT alias FROM place_aliases WHERE place_id = ?', [ids.place1]).map(r => r.alias), ['The Harbor']);
+  // The alias still blocks its name for a new place.
+  assert.equal((await f.call('POST', f.w('/places'), 'owner', { display_name: 'the harbor' })).json.error, 'name_in_use');
+  // Metadata alone, a cleared field, and the same name in another case are all fine.
+  assert.equal((await f.call('PATCH', f.w(`/places/${ids.place1}`), 'owner', { city: null })).json.city, null);
+  const meta = await f.call('PATCH', f.w(`/places/${ids.place1}`), 'owner', { cover: null });
+  assert.equal(meta.json.cover, null);
+  assert.equal(meta.json.display_name, 'Harbor Church', 'a metadata-only patch leaves the name alone');
+  assert.equal((await f.call('PATCH', f.w(`/places/${ids.place1}`), 'owner', { display_name: 'HARBOR CHURCH' })).json.display_name, 'HARBOR CHURCH');
+  // A name-only change keeps its original audit action; anything else is place.update.
+  assert.deepEqual(f.auditActions(), ['place.update', 'place.update', 'place.update', 'place.rename']);
+  assert.equal(JSON.parse(one(f, "SELECT details_json AS d FROM audit_events WHERE action = 'place.update' ORDER BY rowid LIMIT 1").d).fields.length, 4);
+}));
+
+test('PATCH /places/:id refuses collisions, bad input, empty bodies, Viewers and other workspaces', () => withFixture(async f => {
+  f.seed.place(3, 'Lakeside Hall');
+  f.db.execute('INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES (?,?,?)', [ids.w1, placeId(3), 'Lakeside']);
+  const path = f.w(`/places/${ids.place1}`);
+  assert.deepEqual((await f.call('PATCH', path, 'editor', { display_name: 'lakeside hall' })).json, { error: 'name_in_use' });
+  assert.deepEqual((await f.call('PATCH', path, 'editor', { display_name: 'LAKESIDE' })).json, { error: 'name_in_use' });
+  assert.equal((await f.call('PATCH', path, 'editor', {})).json.error, 'empty_update');
+  assert.equal((await f.call('PATCH', path, 'editor', { cover: 9 })).status, 400);
+  assert.equal((await f.call('PATCH', path, 'editor', { thumbnail_key: 'x' })).json.error, 'unknown_field');
+  assert.equal((await f.call('PATCH', path, 'viewer', { city: 'Nope' })).status, 403);
+  assert.equal((await f.call('PATCH', path, 'outsider', { city: 'Nope' })).status, 404);
+  assert.equal((await f.call('PATCH', f.w(`/places/${ids.place2}`), 'owner', { city: 'Nope' })).status, 404, 'a place of another workspace');
+  assert.equal((await f.call('PATCH', f.w(`/places/${placeId(99)}`), 'owner', { city: 'Nope' })).status, 404);
+  assert.deepEqual({ ...one(f, 'SELECT display_name, city, cover FROM places WHERE id = ?', [ids.place1]) }, { display_name: 'Harbor Chapel', city: null, cover: null });
+  assert.equal(one(f, 'SELECT city FROM places WHERE id = ?', [ids.place2]).city, null);
+}));
+
+test('GET /places/:id returns one place; foreign and missing ids are a bare 404', () => withFixture(async f => {
+  const ok = await f.call('GET', f.w(`/places/${ids.place1}`), 'viewer');
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.id, ids.place1);
+  assert.equal(ok.json.event_count, 1);
+  assert.deepEqual((await f.call('GET', f.w(`/places/${ids.place2}`), 'owner')).json, { error: 'not_found' });
+  assert.equal((await f.call('GET', f.w(`/places/${ids.place1}`), 'outsider')).status, 404);
+  assert.equal((await f.call('GET', f.w(`/places/${ids.place1}`), null)).status, 401);
+}));
+
+// ---------------------------------------------------------------- counts, dates and the fallback
+
+test('the list shows empty places with zero counts and never mixes workspaces', () => withFixture(async f => {
+  f.seed.place(3, 'Quiet Hollow');
+  const res = await f.places('viewer');
+  assert.equal(res.status, 200);
+  const quiet = res.json.places.find(p => p.id === placeId(3));
+  assert.ok(quiet, 'an empty place is listed');
+  assert.deepEqual([quiet.event_count, quiet.sermon_count, quiet.first_preached_on, quiet.last_preached_on, quiet.first_date_precision, quiet.last_date_precision],
+    [0, 0, null, null, null, null]);
+  assert.ok(!res.json.places.some(p => p.id === ids.place2), 'the other workspace place is absent');
+  assert.deepEqual(res.json.places.map(p => p.display_name), ['Harbor Chapel', 'Quiet Hollow']);
+}));
+
+test('counts are unique sermons and total events; first and last honour date precision', () => withFixture(async f => {
+  f.seed.sermon(2, 'Two'); f.seed.sermon(3, 'Three'); f.seed.sermon(4, 'Four');
+  // Harbor: sermon 1 preached twice (event 1 exists), sermon 2 with a year-only and an undated event, sermon 3 with a needs_review date.
+  f.seed.event(3, 1, 1, '2025-04-13', 'exact');
+  f.seed.event(4, 2, 1, '2024-01-01', 'year');
+  f.seed.event(5, 2, 1, null, 'unknown');
+  f.seed.event(6, 3, 1, '2027-02-01', 'needs_review');
+  f.seed.event(7, 4, 1, '2023-06-01', 'unknown');
+  const harbor = (await f.places()).json.places.find(p => p.id === ids.place1);
+  assert.equal(harbor.event_count, 6, 'total preaching events');
+  assert.equal(harbor.sermon_count, 4, 'unique sermons: 1, 2, 3 and 4');
+  assert.deepEqual([harbor.first_preached_on, harbor.first_date_precision], ['2024-01-01', 'year']);
+  assert.deepEqual([harbor.last_preached_on, harbor.last_date_precision], ['2025-04-13', 'exact'], 'needs_review 2027 and unknown 2023 never become first or last');
+  // A place whose only dates are unknown or needs_review has no first or last at all.
+  f.seed.place(3, 'Undated');
+  f.seed.event(8, 2, 3, '2026-01-01', 'needs_review');
+  f.seed.event(9, 3, 3, null, 'unknown');
+  const undated = (await f.places()).json.places.find(p => p.id === placeId(3));
+  assert.deepEqual([undated.event_count, undated.sermon_count, undated.first_preached_on, undated.last_preached_on], [2, 2, null, null]);
+  // On the same day the more precise date is the one reported.
+  f.seed.place(4, 'Tie');
+  f.seed.event(10, 2, 4, '2026-03-01', 'year');
+  f.seed.event(11, 3, 4, '2026-03-01', 'exact');
+  const tie = (await f.places()).json.places.find(p => p.id === placeId(4));
+  assert.deepEqual([tie.first_date_precision, tie.last_date_precision], ['exact', 'exact']);
+  // A soft-deleted sermon and another workspace's events are not counted.
+  f.seed.sermon(5, 'Gone', ids.w1, true);
+  f.seed.event(12, 5, 1, '2030-01-01', 'exact');
+  const again = (await f.places()).json.places.find(p => p.id === ids.place1);
+  assert.deepEqual([again.event_count, again.sermon_count, again.last_preached_on], [6, 4, '2025-04-13']);
+}));
+
+test('the fallback counts NULL-place events and event-less sermons without creating any row', () => withFixture(async f => {
+  f.seed.sermon(2, 'Unplaced only'); f.seed.sermon(3, 'Eventless'); f.seed.sermon(4, 'Both');
+  f.seed.event(2, 2, null, '2025-06-01', 'month');
+  f.seed.event(3, 2, null, '2024-01-01', 'year');
+  f.seed.event(4, 4, null, null, 'unknown');
+  f.seed.event(5, 4, 1, '2026-01-04', 'exact');
+  f.seed.sermon(5, 'Deleted eventless', ids.w1, true);
+  // The other workspace has its own unplaced event and eventless sermon: neither may leak in.
+  f.seed.sermon(71, 'Beta unplaced', ids.w2);
+  f.seed.event(6, 71, null, '2020-01-01', 'exact', ids.w2);
+  f.db.execute('INSERT INTO sermons(id,workspace_id,title) VALUES (?,?,?)', [sermonId(70), ids.w2, 'Beta eventless']);
+  const counts = () => ({ places: one(f, 'SELECT COUNT(*) AS n FROM places').n, sermons: one(f, 'SELECT COUNT(*) AS n FROM sermons').n, events: one(f, 'SELECT COUNT(*) AS n FROM preaching_events').n });
+  const before = counts();
+  const res = await f.places('viewer');
+  assert.equal(res.json.fallback.event_count, 3, 'NULL-place events');
+  assert.equal(res.json.fallback.eventless_sermon_count, 1, 'sermons with no event at all');
+  assert.equal(res.json.fallback.sermon_count, 3, 'sermons 2, 3 and 4 have no location for some or all of their history');
+  assert.deepEqual([res.json.fallback.first_preached_on, res.json.fallback.first_date_precision], ['2024-01-01', 'year']);
+  assert.deepEqual([res.json.fallback.last_preached_on, res.json.fallback.last_date_precision], ['2025-06-01', 'month']);
+  assert.deepEqual(counts(), before, 'reading the fallback creates no place, sermon or event');
+  assert.ok(!res.json.places.some(p => p.display_name === 'No location'));
+  assert.ok(res.json.fallback && !('id' in res.json.fallback));
+  // A workspace with nothing at all reports zeros.
+  const empty = await f.call('GET', `/api/workspaces/${ids.w2}/places`, 'owner2');
+  assert.equal(empty.json.fallback.event_count, 1);
+  f.db.execute('DELETE FROM preaching_events WHERE workspace_id = ?', [ids.w2]);
+  f.db.execute('DELETE FROM sermons WHERE workspace_id = ?', [ids.w2]);
+  const zero = await f.call('GET', `/api/workspaces/${ids.w2}/places`, 'owner2');
+  assert.deepEqual([zero.json.fallback.event_count, zero.json.fallback.sermon_count, zero.json.fallback.eventless_sermon_count, zero.json.fallback.first_preached_on], [0, 0, 0, null]);
+}));
+
+test('GET /events?place_id=none lists only events with no location', () => withFixture(async f => {
+  f.seed.sermon(2, 'Two');
+  f.seed.event(2, 2, null, '2025-06-01', 'month');
+  const none = await f.call('GET', f.w('/events?place_id=none'), 'viewer');
+  assert.equal(none.status, 200);
+  assert.deepEqual(none.json.events.map(e => e.id), [eventId(2)]);
+  assert.equal(none.json.events[0].place_id, null);
+  assert.equal((await f.call('GET', f.w('/events?place_id=nonsense'), 'viewer')).status, 400);
+  assert.equal((await f.call('GET', f.w(`/events?place_id=${ids.place2}`), 'viewer')).status, 404);
+}));
+
+// ---------------------------------------------------------------- events and places
+
+test('an event takes a real place of its workspace, or none; foreign places are refused', () => withFixture(async f => {
+  const create = body => f.call('POST', f.w(`/sermons/${ids.sermon1}/events`), 'editor', body);
+  const withPlace = await create({ preached_on: '2026-05-03', place_id: ids.place1 });
+  assert.equal(withPlace.status, 201);
+  assert.equal(withPlace.json.place_id, ids.place1);
+  const without = await create({ preached_on: '2026-05-03' });
+  assert.equal(without.status, 201);
+  assert.equal(without.json.place_id, null);
+  assert.equal((await create({ preached_on: '2026-05-04', place_id: null })).json.place_id, null);
+  assert.equal((await create({ preached_on: '2026-05-05', place_id: ids.place2 })).status, 404, 'another workspace');
+  assert.equal((await create({ preached_on: '2026-05-05', place_id: placeId(99) })).status, 404);
+  assert.equal((await create({ preached_on: '2026-05-05', place_id: 'not-a-uuid' })).status, 400);
+  // PATCH may move an event to another place of the workspace, or to none, but never to a foreign place.
+  f.seed.place(3, 'Annex');
+  const id = withPlace.json.id;
+  assert.equal((await f.call('PATCH', f.w(`/events/${id}`), 'editor', { place_id: placeId(3) })).json.place_id, placeId(3));
+  assert.equal((await f.call('PATCH', f.w(`/events/${id}`), 'editor', { place_id: null })).json.place_id, null);
+  assert.equal((await f.call('PATCH', f.w(`/events/${id}`), 'editor', { place_id: ids.place2 })).status, 404);
+  assert.equal(one(f, 'SELECT place_id FROM preaching_events WHERE id = ?', [id]).place_id, null);
+}));
+
+test('an exact duplicate occasion is refused with 409 duplicate_occasion and nothing is written', () => withFixture(async f => {
+  const path = f.w(`/sermons/${ids.sermon1}/events`);
+  const events = () => one(f, 'SELECT COUNT(*) AS n FROM preaching_events').n;
+  const audits = () => one(f, "SELECT COUNT(*) AS n FROM audit_events WHERE action = 'event.create'").n;
+  const base = { place_id: ids.place1, preached_on: '2026-05-10', raw_date: 'May 10', date_precision: 'exact' };
+  assert.equal((await f.call('POST', path, 'editor', base)).status, 201);
+  const [e0, a0] = [events(), audits()];
+  const dup = await f.call('POST', path, 'editor', base);
+  assert.deepEqual([dup.status, dup.json], [409, { error: 'duplicate_occasion' }]);
+  // Version and occasion text are not part of the identity of an occasion.
+  const dup2 = await f.call('POST', path, 'editor', { ...base, version_id: ids.version1, occasion: 'Evening' });
+  assert.deepEqual([dup2.status, dup2.json.error], [409, 'duplicate_occasion']);
+  assert.deepEqual([events(), audits()], [e0, a0], 'no event row and no audit row for a refused duplicate');
+  // Any one differing part makes it a new occasion.
+  f.seed.place(3, 'Annex');
+  for (const change of [{ place_id: placeId(3) }, { place_id: null }, { preached_on: '2026-05-17' }, { raw_date: 'May 10th' }, { raw_date: null }, { date_precision: 'month', preached_on: '2026-05-01' }]) {
+    const res = await f.call('POST', path, 'editor', { ...base, ...change });
+    assert.equal(res.status, 201, JSON.stringify(change));
+  }
+  // Another sermon may repeat the same occasion.
+  f.seed.sermon(2, 'Two');
+  assert.equal((await f.call('POST', f.w(`/sermons/${sermonId(2)}/events`), 'editor', base)).status, 201);
+}));
+
+test('duplicate detection treats NULL place, date and raw_date as equal values', () => withFixture(async f => {
+  const path = f.w(`/sermons/${ids.sermon1}/events`);
+  assert.equal((await f.call('POST', path, 'editor', { preached_on: '2026-06-07' })).status, 201);
+  assert.equal((await f.call('POST', path, 'editor', { preached_on: '2026-06-07' })).json.error, 'duplicate_occasion');
+  assert.equal((await f.call('POST', path, 'editor', { raw_date: 'sometime in spring' })).status, 201);
+  assert.equal((await f.call('POST', path, 'editor', { raw_date: 'sometime in spring' })).json.error, 'duplicate_occasion');
+  assert.equal((await f.call('POST', path, 'editor', {})).status, 201);
+  assert.equal((await f.call('POST', path, 'editor', {})).json.error, 'duplicate_occasion');
+  assert.equal((await f.call('POST', path, 'editor', { date_precision: 'needs_review', preached_on: '2026-06-07' })).status, 201, 'a different precision is a different occasion');
+  // The existing fixture event and its version association are untouched.
+  assert.deepEqual({ ...one(f, 'SELECT version_id, place_id, preached_on, date_precision FROM preaching_events WHERE id = ?', [ids.event1]) },
+    { version_id: ids.version1, place_id: ids.place1, preached_on: '2025-03-09', date_precision: 'exact' });
+}));
+
+test('merging places is unchanged: preview, counts, moved history and the recorded alias', () => withFixture(async f => {
+  f.seed.place(3, 'Harbor');
+  f.seed.sermon(2, 'Two');
+  f.seed.event(2, 2, 3, '2026-02-01', 'exact');
+  f.seed.event(3, 1, 3, '2026-03-01', 'exact');
+  const preview = await f.call('GET', f.w(`/places/${placeId(3)}/merge-preview?target=${ids.place1}`), 'viewer');
+  assert.equal(preview.status, 200);
+  assert.deepEqual([preview.json.events_to_move, preview.json.resulting_event_count, preview.json.new_alias], [2, 3, 'Harbor']);
+  const merged = await f.call('POST', f.w(`/places/${placeId(3)}/merge`), 'editor', { target_place_id: ids.place1 });
+  assert.equal(merged.status, 200);
+  assert.equal(merged.json.place.event_count, 3);
+  assert.deepEqual(merged.json.place.aliases, ['Harbor']);
+  assert.equal(one(f, 'SELECT COUNT(*) AS n FROM places WHERE id = ?', [placeId(3)]).n, 0);
+  assert.equal(one(f, 'SELECT moved_event_count AS n FROM place_merges WHERE source_place_id = ?', [placeId(3)]).n, 2);
+  assert.equal((await f.call('POST', f.w(`/places/${placeId(3)}/merge`), 'editor', { target_place_id: ids.place1 })).status, 404);
+}));
+
+// ---------------------------------------------------------------- thumbnails
+
+test('thumbnail upload: Editor and above only; Viewers are refused before the body is read', () => withFixture(async f => {
+  // A Viewer is turned away before the content type, the size or the body matter.
+  for (const options of [{ bytes: PNG }, { bytes: text('not an image'), type: 'text/plain' }, { bytes: PNG, headers: { 'content-length': String(MAX_THUMBNAIL_BYTES + 1) } }]) {
+    const res = await f.thumb('POST', 'viewer', options);
+    assert.deepEqual([res.status, res.json.error], [403, 'forbidden']);
+  }
+  // The body stream is never pulled for a Viewer.
+  let pulled = false;
+  const stream = new ReadableStream({ pull(controller) { pulled = true; controller.enqueue(PNG); controller.close(); } }, { highWaterMark: 0 });
+  const streamed = await handleRequest(new Request(origin + f.thumbPath(), {
+    method: 'POST', duplex: 'half', body: stream,
+    headers: { cookie: SESSION_COOKIE + '=' + f.tokens.viewer, origin, 'content-type': 'image/png' }
+  }), f.env);
+  assert.equal(streamed.status, 403);
+  assert.equal(pulled, false, 'the Viewer body was read');
+  assert.equal(f.bucket.keys().length, 0);
+  assert.equal((await f.thumb('POST', null, { bytes: PNG })).status, 401);
+  assert.equal((await f.thumb('POST', 'outsider', { bytes: PNG })).status, 404, 'a non-member sees a bare 404');
+  assert.equal((await f.thumb('POST', 'owner2', { bytes: PNG })).status, 404, 'an Owner of another workspace');
+  // A place id of the other workspace, named inside this one, is a 404 and stores nothing.
+  const foreign = await f.thumb('POST', 'owner', { bytes: PNG, place: ids.place2 });
+  assert.deepEqual([foreign.status, foreign.json], [404, { error: 'not_found' }]);
+  assert.equal((await f.thumb('POST', 'owner', { bytes: PNG, place: placeId(99) })).status, 404);
+  assert.equal(f.bucket.keys().length, 0);
+  assert.equal(one(f, 'SELECT thumbnail_key AS k FROM places WHERE id = ?', [ids.place1]).k, null);
+  assert.equal(f.auditActions().filter(a => a.startsWith('place.thumbnail')).length, 0);
+  for (const actor of ['editor', 'admin', 'owner']) {
+    const res = await f.thumb('POST', actor, { bytes: PNG });
+    assert.equal(res.status, 200, actor);
+  }
+}));
+
+test('thumbnail upload accepts only PNG, JPEG and WebP proven by magic bytes, up to 2 MB', () => withFixture(async f => {
+  const refuse = async (label, status, options) => {
+    const res = await f.thumb('POST', 'editor', options);
+    assert.equal(res.status, status, label + ' ' + JSON.stringify(res.json));
+    assert.equal(f.bucket.keys().length, 0, label + ' stored something');
+    assert.equal(one(f, 'SELECT thumbnail_key AS k FROM places WHERE id = ?', [ids.place1]).k, null, label);
+    return res;
+  };
+  await refuse('no content type', 415, { bytes: PNG, type: null });
+  await refuse('text', 415, { bytes: PNG, type: 'text/plain' });
+  await refuse('gif', 415, { bytes: text('GIF89a....'), type: 'image/gif' });
+  await refuse('svg', 415, { bytes: text('<svg xmlns="http://www.w3.org/2000/svg"/>'), type: 'image/svg+xml' });
+  await refuse('html as png', 415, { bytes: text('<html><script>alert(1)</script></html>'), type: 'image/png' });
+  await refuse('svg as png', 415, { bytes: text('<svg onload="alert(1)"/>'), type: 'image/png' });
+  await refuse('png bytes declared jpeg', 415, { bytes: PNG, type: 'image/jpeg' });
+  await refuse('jpeg bytes declared webp', 415, { bytes: JPEG, type: 'image/webp' });
+  await refuse('webp bytes declared png', 415, { bytes: WEBP, type: 'image/png' });
+  await refuse('empty', 415, { bytes: new Uint8Array(0) });
+  await refuse('RIFF but not WEBP', 415, { bytes: new Uint8Array([0x52, 0x49, 0x46, 0x46, 4, 0, 0, 0, 0x57, 0x41, 0x56, 0x45]), type: 'image/webp' });
+  await refuse('truncated png magic', 415, { bytes: PNG.slice(0, 7) });
+  assert.equal((await refuse('not_an_image code', 415, { bytes: text('plain'), type: 'image/png' })).json.error, 'not_an_image');
+  assert.equal((await refuse('too large', 413, { bytes: padded(PNG, MAX_THUMBNAIL_BYTES + 1) })).json.max_bytes, MAX_THUMBNAIL_BYTES);
+  await refuse('declared too large', 413, { bytes: PNG, headers: { 'content-length': String(MAX_THUMBNAIL_BYTES + 1) } });
+  // Exactly the limit is accepted, and each real type is stored with its verified type.
+  assert.equal((await f.thumb('POST', 'editor', { bytes: padded(PNG, MAX_THUMBNAIL_BYTES) })).status, 200);
+  assert.equal((await f.thumb('POST', 'editor', { bytes: JPEG, type: 'image/jpeg' })).status, 200);
+  assert.equal((await f.thumb('POST', 'editor', { bytes: WEBP, type: 'image/webp; charset=binary' })).status, 200);
+  assert.equal(one(f, 'SELECT thumbnail_content_type AS t FROM places WHERE id = ?', [ids.place1]).t, 'image/webp');
+}));
+
+test('a stored thumbnail lives in the private bucket under workspace and place, and is never exposed by key', () => withFixture(async f => {
+  const res = await f.thumb('POST', 'editor', { bytes: PNG });
+  assert.equal(res.status, 200);
+  assert.deepEqual([res.json.place_id, res.json.has_thumbnail, res.json.content_type, res.json.bytes], [ids.place1, true, 'image/png', PNG.byteLength]);
+  const [key] = f.bucket.keys();
+  assert.equal(f.bucket.keys().length, 1);
+  assert.ok(key.startsWith(`workspaces/${ids.w1}/places/${ids.place1}/`), key);
+  assert.equal(f.bucket.types.get(key), 'image/png');
+  assert.deepEqual([...f.bucket.objects.get(key)], [...PNG]);
+  const row = one(f, 'SELECT thumbnail_key AS k, thumbnail_content_type AS t, thumbnail_updated_at AS u FROM places WHERE id = ?', [ids.place1]);
+  assert.deepEqual([row.k, row.t, row.u !== null], [key, 'image/png', true]);
+  const [list, one1, patched] = [await f.places('viewer'), await f.call('GET', f.w(`/places/${ids.place1}`), 'viewer'),
+    await f.call('PATCH', f.w(`/places/${ids.place1}`), 'editor', { city: 'Cebu' })];
+  for (const body of [res.text ?? JSON.stringify(res.json), list.text, one1.text, patched.text]) {
+    assert.ok(!String(body).includes('workspaces/') && !String(body).includes(key), 'the storage key leaked');
+  }
+  assert.equal(list.json.places.find(p => p.id === ids.place1).has_thumbnail, true);
+  assert.equal(list.json.places.find(p => p.id === ids.place1).thumbnail_key, undefined);
+  assert.equal(list.json.places.find(p => p.id === ids.place1).thumbnail_content_type, undefined);
+  assert.deepEqual(f.auditActions().filter(a => a.startsWith('place.thumbnail')), ['place.thumbnail_set']);
+  const audit = one(f, "SELECT details_json AS d FROM audit_events WHERE action = 'place.thumbnail_set'");
+  assert.deepEqual(JSON.parse(audit.d), { bytes: PNG.byteLength, content_type: 'image/png' });
+}));
+
+test('GET thumbnail streams to members only, privately, with the verified type and nosniff', () => withFixture(async f => {
+  assert.equal((await f.thumb('GET', 'viewer')).status, 404, 'no thumbnail yet');
+  await f.thumb('POST', 'editor', { bytes: JPEG, type: 'image/jpeg' });
+  for (const actor of ['viewer', 'editor', 'admin', 'owner']) {
+    const res = await f.thumb('GET', actor);
+    assert.equal(res.status, 200, actor);
+    assert.equal(res.headers.get('content-type'), 'image/jpeg');
+    assert.equal(res.headers.get('cache-control'), 'private, no-store');
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(res.headers.get('content-length'), String(JPEG.byteLength));
+    assert.match(res.headers.get('content-security-policy'), /default-src 'none'/);
+    assert.match(res.headers.get('vary') ?? '', /Cookie/i);
+    assert.deepEqual([...res.body], [...JPEG]);
+  }
+  const anon = await f.thumb('GET', null);
+  assert.equal(anon.status, 401);
+  assert.equal(anon.body.byteLength < JPEG.byteLength + 200 && !anon.headers.get('content-type')?.startsWith('image/'), true);
+  assert.equal((await f.thumb('GET', 'outsider')).status, 404);
+  assert.equal((await f.thumb('GET', 'owner2')).status, 404);
+  assert.equal((await f.thumb('GET', 'owner', { place: ids.place2 })).status, 404, 'a place of the other workspace');
+  // The other workspace's own thumbnail is not reachable through this workspace's URL.
+  await raw(f, 'POST', f.thumbPath(ids.place2, ids.w2), 'owner2', PNG, { 'content-type': 'image/png' });
+  assert.equal((await raw(f, 'GET', f.thumbPath(ids.place2, ids.w2), 'owner2')).status, 200);
+  assert.equal((await raw(f, 'GET', f.thumbPath(ids.place2, ids.w2), 'owner')).status, 404);
+  // A missing object behind a row is a 404, not a crash.
+  f.bucket.objects.clear();
+  assert.equal((await f.thumb('GET', 'viewer')).status, 404);
+}));
+
+test('replacing a thumbnail removes the old object; DELETE removes it and records audit events', () => withFixture(async f => {
+  await f.thumb('POST', 'editor', { bytes: PNG });
+  const [first] = f.bucket.keys();
+  await f.thumb('POST', 'editor', { bytes: JPEG, type: 'image/jpeg' });
+  assert.equal(f.bucket.keys().length, 1, 'only the new object remains');
+  assert.ok(!f.bucket.objects.has(first));
+  // Uploading the identical bytes again keeps the one object.
+  await f.thumb('POST', 'editor', { bytes: JPEG, type: 'image/jpeg' });
+  assert.equal(f.bucket.keys().length, 1);
+  assert.equal((await f.thumb('GET', 'viewer')).headers.get('content-type'), 'image/jpeg');
+
+  assert.equal((await f.thumb('DELETE', 'viewer')).status, 403);
+  assert.equal((await f.thumb('DELETE', null)).status, 401);
+  assert.equal((await f.thumb('DELETE', 'outsider')).status, 404);
+  assert.equal((await f.thumb('DELETE', 'owner', { place: ids.place2 })).status, 404);
+  assert.equal(f.bucket.keys().length, 1, 'refused deletes remove nothing');
+  const gone = await f.thumb('DELETE', 'editor');
+  assert.deepEqual([gone.status, gone.json], [200, { deleted: true, place_id: ids.place1 }]);
+  assert.equal(f.bucket.keys().length, 0);
+  assert.deepEqual({ ...one(f, 'SELECT thumbnail_key AS k, thumbnail_content_type AS t, thumbnail_updated_at AS u FROM places WHERE id = ?', [ids.place1]) }, { k: null, t: null, u: null });
+  assert.equal((await f.thumb('GET', 'viewer')).status, 404);
+  assert.equal((await f.thumb('DELETE', 'editor')).status, 404, 'nothing left to delete');
+  assert.equal((await f.places()).json.places.find(p => p.id === ids.place1).has_thumbnail, false);
+  assert.deepEqual(f.auditActions().filter(a => a.startsWith('place.thumbnail')), ['place.thumbnail_set', 'place.thumbnail_set', 'place.thumbnail_set', 'place.thumbnail_delete']);
+}));
+
+test('a failed database write after the upload leaves no orphan object', () => withFixture(async f => {
+  const real = f.env.DB.batch.bind(f.env.DB);
+  f.env.DB.batch = async () => { throw new Error('database unavailable'); };
+  const failed = await f.thumb('POST', 'editor', { bytes: PNG }).catch(error => ({ status: 'threw', error }));
+  f.env.DB.batch = real;
+  assert.notEqual(failed.status, 200, 'the upload must not report success');
+  assert.equal(f.bucket.keys().length, 0);
+  assert.equal(one(f, 'SELECT thumbnail_key AS k FROM places WHERE id = ?', [ids.place1]).k, null);
+}));
+
+test('merging a place away deletes its thumbnail object; the target keeps its own', () => withFixture(async f => {
+  f.seed.place(3, 'Harbor');
+  await f.thumb('POST', 'editor', { bytes: PNG, place: placeId(3) });
+  await f.thumb('POST', 'editor', { bytes: JPEG, type: 'image/jpeg', place: ids.place1 });
+  const keys = f.bucket.keys();
+  assert.equal(keys.length, 2);
+  const merged = await f.call('POST', f.w(`/places/${placeId(3)}/merge`), 'editor', { target_place_id: ids.place1 });
+  assert.equal(merged.status, 200);
+  assert.equal(f.bucket.keys().length, 1);
+  assert.ok(f.bucket.keys()[0].includes(ids.place1));
+  assert.equal((await f.thumb('GET', 'viewer')).headers.get('content-type'), 'image/jpeg');
+}));

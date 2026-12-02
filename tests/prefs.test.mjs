@@ -234,7 +234,7 @@ test('the address helpers tell a spelled-out view or scope from a bare route', (
   for (const hash of ['#/search', '#/search?q=x', '#/library/rows?scope=bible']) assert.equal(hasSearchScope(hash), false, hash);
 });
 
-// ---------------------------------------------------------------- the app
+// ----------------------------------------------------------------the app
 
 function realApi(f, actor, { offline = () => false, gateMe = null, calls = [] } = {}) {
   const fetchImpl = async (path, init) => {
@@ -470,4 +470,41 @@ test('the app runs with storage that throws', () => withFixture(async f => {
   buttons(dom.root, 'Archived')[0].dispatch('click');
   await settle();
   assert.equal((await accountPrefs(f, 'owner')).prefs.archive, 'archived', 'the account still takes it');
+}));
+// ---------------------------------------------------------------- location and history views (server)
+
+test('locationView and historyView accept covers, rows and table only, and persist independently', () => withFixture(async f => {
+  const { parsePrefsPatch } = await import('../src/auth/prefs.ts');
+  for (const key of ['locationView', 'historyView']) {
+    for (const ok of ['covers', 'rows', 'table']) assert.deepEqual(parsePrefsPatch({ [key]: ok }), { [key]: ok }, key + ok);
+    assert.deepEqual(parsePrefsPatch({ [key]: null }), { [key]: null });
+    for (const bad of ['calendar', 'grid', 'ROWS', '', 'rows ', 1, true, ['rows'], {}]) assert.equal(parsePrefsPatch({ [key]: bad }), null, key + JSON.stringify(bad));
+  }
+  assert.equal((await patchAccount(f, 'owner', { prefs: { locationView: 'calendar' } })).status, 400);
+  assert.equal((await patchAccount(f, 'owner', { prefs: { historyView: 'grid' } })).status, 400);
+  assert.deepEqual((await accountPrefs(f, 'owner')).prefs, {}, 'a refused patch stores nothing');
+
+  assert.equal((await patchAccount(f, 'owner', { prefs: { locationView: 'rows' } })).status, 200);
+  assert.deepEqual((await accountPrefs(f, 'owner')).prefs, { locationView: 'rows' });
+  assert.equal((await patchAccount(f, 'owner', { prefs: { historyView: 'table' } })).status, 200);
+  assert.deepEqual((await accountPrefs(f, 'owner')).prefs, { locationView: 'rows', historyView: 'table' });
+  // Changing one never touches the other, and clearing one keeps the other.
+  assert.equal((await patchAccount(f, 'owner', { prefs: { locationView: 'covers' } })).status, 200);
+  assert.deepEqual((await accountPrefs(f, 'owner')).prefs, { locationView: 'covers', historyView: 'table' });
+  assert.equal((await patchAccount(f, 'owner', { prefs: { locationView: null } })).status, 200);
+  assert.deepEqual((await accountPrefs(f, 'owner')).prefs, { historyView: 'table' });
+  // The older single key is a separate value.
+  assert.equal((await patchAccount(f, 'owner', { prefs: { libraryView: 'rows' } })).status, 200);
+  assert.deepEqual((await accountPrefs(f, 'owner')).prefs, { historyView: 'table', libraryView: 'rows' });
+}));
+
+test('a stored legacy libraryView calendar still parses and survives new view patches', () => withFixture(async f => {
+  const { readStoredPrefs } = await import('../src/auth/prefs.ts');
+  assert.deepEqual(readStoredPrefs('{"libraryView":"calendar"}'), { libraryView: 'calendar' });
+  f.db.execute('UPDATE user_accounts SET view_prefs = ? WHERE id = ?', ['{"libraryView":"calendar","sort":"title"}', ids.owner]);
+  const read = await f.call('GET', '/api/me', 'owner');
+  assert.equal(read.status, 200);
+  assert.deepEqual(read.json.account.prefs, { libraryView: 'calendar', sort: 'title' });
+  assert.equal((await patchAccount(f, 'owner', { prefs: { locationView: 'table' } })).status, 200);
+  assert.deepEqual((await accountPrefs(f, 'owner')).prefs, { libraryView: 'calendar', sort: 'title', locationView: 'table' });
 }));
