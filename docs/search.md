@@ -15,6 +15,9 @@ another workspace's ids or text produce `404 {"error":"not_found"}` or empty arr
 
 `q` is required, at most 200 characters and 12 words, otherwise `400 {"error","field":"q"}`.
 
+Both search routes are location-first: they return a `locations` group of matching places, and every sermon hit carries
+its `occasions` so a client can group results by location. See [Locations and occasions](#locations-and-occasions).
+
 ## Query semantics
 
 - A Bible reference (`John 3:16`, `Jn 3:16-18`, `Romans 8`) is resolved by `src/search/bible.ts` and matched by
@@ -40,9 +43,12 @@ sermons never appear. Results are newest first.
 ```json
 {
   "query": {"kind": "reference", "label": "John 3:16"},
+  "locations": [],
   "sermonMatches": [
     {"sermon_id": "…", "sermon_title": "…", "series_name": null, "scripture_references": ["John 3:14-17"],
-     "tags": [], "archived": false, "matched_on": ["passage"], "passage": "John 3:14-17"}
+     "tags": [], "archived": false, "matched_on": ["passage"], "passage": "John 3:14-17",
+     "occasions": [{"event_id": "…", "place_id": "…", "place_name": "Harbor Chapel", "preached_on": "2025-03-09",
+       "date_precision": "exact", "occasion": null}]}
   ],
   "limit": 20
 }
@@ -59,13 +65,18 @@ sermons never appear. Results are newest first.
 ```json
 {
   "query": {"kind": "reference", "label": "John 3:16"},
+  "locations": [],
   "metadataMatches": [
-    {"sermon_id": "…", "sermon_title": "…", "source": "sermon_passage", "label": "Sermon passage", "passage": "John 3:14-17"}
+    {"sermon_id": "…", "sermon_title": "…", "source": "sermon_passage", "label": "Sermon passage", "passage": "John 3:14-17",
+     "occasions": [{"event_id": "…", "place_id": "…", "place_name": "Harbor Chapel", "preached_on": "2025-03-09",
+       "date_precision": "exact", "occasion": null}]}
   ],
   "notesMatches": [
     {"sermon_id": "…", "sermon_title": "…", "version_id": "…", "version_label": "Original", "source_type": "google_doc",
      "match_count": 2, "offset": 38,
-     "excerpt": {"text": "…", "text_offset": 0, "highlights": [{"start": 29, "end": 38}]}}
+     "excerpt": {"text": "…", "text_offset": 0, "highlights": [{"start": 29, "end": 38}]},
+     "occasions": [{"event_id": "…", "place_id": "…", "place_name": "Harbor Chapel", "preached_on": "2025-03-09",
+       "date_precision": "exact", "occasion": null}]}
   ],
   "limit": 20
 }
@@ -77,6 +88,41 @@ sermons never appear. Results are newest first.
 - A sermon whose passage overlaps the query but whose notes do not contain it appears only in `metadataMatches`.
 - `offset` is the start of the first match in the full stored text. `excerpt.text_offset` is where the excerpt starts
   in that text and `highlights` are offsets inside `excerpt.text`. All offsets are UTF-16 code units (JavaScript string indexes).
+
+## Locations and occasions
+
+Both `GET /search` and `GET /search/quick` add two things to the response. Neither changes how passage metadata, notes,
+consent, revocation or query parsing work: `metadataMatches` and `notesMatches` stay separate, revoked text is never
+returned, and operators are still plain words.
+
+### `locations`
+
+An array (empty when nothing matches, never absent) of the workspace's places whose **name or alias** matches `q`. It uses
+the quick pass's rules: `q` is split on whitespace and every term must appear, case-insensitive and with diacritics
+folded, in the display name or in **one** alias (terms may not be split across a name and an alias). City and country are
+returned but not searched. Results are ordered by display name and capped by `limit`.
+
+```json
+{"place_id": "…", "display_name": "Harbor Chapel", "city": null, "country": null, "cover": null, "has_thumbnail": false,
+ "aliases": ["Café Harbor"], "matched_on": "alias", "matched_alias": "Café Harbor", "event_count": 3, "sermon_count": 2}
+```
+
+- `matched_on` is `name` when the display name matches (`matched_alias` is then null), otherwise `alias` and
+  `matched_alias` is the first matching alias.
+- `event_count` and `sermon_count` are the counts `GET /places` reports: events of sermons that are not deleted, and the
+  distinct sermons among them. Archived sermons count.
+- The storage key of a thumbnail is never returned. Only `has_thumbnail` is.
+- A place from another workspace never appears, by name, alias or count. Reads no note text.
+- The "No location" group is not a place and is not searchable here.
+
+### `occasions`
+
+Every sermon hit (`sermonMatches` on the quick route, `metadataMatches` and `notesMatches` on the deep route) carries
+`occasions`: all of that sermon's preaching events in the workspace, in the order of the event list (oldest first, undated
+last). Each entry is `event_id`, `place_id`, `place_name`, `preached_on`, `date_precision` and `occasion`. The list is
+the sermon's full set, not only the events at a matching place, so a client can group a hit under every location it was
+preached at. An event with no place has `place_id` and `place_name` null and groups under **No location**. A sermon with
+no event at all gets `[]` and also groups under **No location**. Two notes hits on one sermon repeat the same list.
 
 ## Search page: two stages
 

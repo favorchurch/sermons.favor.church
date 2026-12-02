@@ -274,6 +274,7 @@ export type QuickHit = {
 
 /** Same folding as the library filter (library-model.js): decompose, drop combining marks, lowercase. */
 const foldLoose = (text: unknown): string => String(text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const foldTerms = (text: string): string[] => foldLoose(text).split(/\s+/).filter(Boolean);
 
 /**
  * Sermons whose own metadata matches, for the fast first stage of search. Text matching is the
@@ -284,7 +285,7 @@ const foldLoose = (text: unknown): string => String(text ?? '').normalize('NFD')
 export async function searchSermonMetadata(
   db: D1Database, workspaceId: string, text: string, query: SearchQuery, options: { includeArchived?: boolean; limit: number }
 ): Promise<QuickHit[]> {
-  const terms = foldLoose(text).split(/\s+/).filter(Boolean);
+  const terms = foldTerms(text);
   const [rows, passages] = await Promise.all([
     db.prepare(`SELECT s.id, s.title, s.series_name, s.tags_json, s.archived_at,
         (SELECT json_group_array(reference_text) FROM (SELECT r.reference_text FROM sermon_scripture_refs r
@@ -313,6 +314,88 @@ export async function searchSermonMetadata(
     hits.push({
       sermon_id: row.id, title: row.title, series_name: row.series_name, scripture_references: refs, tags,
       archived: row.archived_at !== null, matched_on, ...(passage === undefined ? {} : { passage })
+    });
+    if (hits.length >= options.limit) break;
+  }
+  return hits;
+}
+
+// ---- Occasions and locations ----
+
+export type Occasion = {
+  event_id: string; place_id: string | null; place_name: string | null;
+  preached_on: string | null; date_precision: string; occasion: string | null;
+};
+
+/**
+ * Every preaching event of the given sermons in one workspace, grouped by sermon, oldest first with
+ * undated events last (the order of the event list). Sermons with no event are absent from the map, so
+ * callers default them to []. A foreign or unknown sermon id matches nothing. Reads no note text.
+ */
+export async function loadOccasions(db: D1Database, workspaceId: string, sermonIds: string[]): Promise<Map<string, Occasion[]>> {
+  const bySermon = new Map<string, Occasion[]>();
+  const unique = [...new Set(sermonIds)];
+  if (!unique.length) return bySermon;
+  const rows = await db.prepare(`SELECT e.id, e.sermon_id, e.place_id, p.display_name AS place_name, e.preached_on, e.date_precision, e.occasion
+    FROM preaching_events e
+    JOIN sermons s ON s.workspace_id = e.workspace_id AND s.id = e.sermon_id AND s.deleted_at IS NULL
+    LEFT JOIN places p ON p.workspace_id = e.workspace_id AND p.id = e.place_id
+    WHERE e.workspace_id = ? AND e.sermon_id IN (SELECT value FROM json_each(?))
+    ORDER BY e.preached_on IS NULL, e.preached_on, e.created_at, e.id`)
+    .bind(workspaceId, JSON.stringify(unique))
+    .all<{ id: string; sermon_id: string; place_id: string | null; place_name: string | null; preached_on: string | null; date_precision: string; occasion: string | null }>();
+  for (const row of rows.results || []) {
+    const list = bySermon.get(row.sermon_id) ?? [];
+    list.push({
+      event_id: row.id, place_id: row.place_id, place_name: row.place_name,
+      preached_on: row.preached_on, date_precision: row.date_precision, occasion: row.occasion
+    });
+    bySermon.set(row.sermon_id, list);
+  }
+  return bySermon;
+}
+
+export type LocationHit = {
+  place_id: string; display_name: string; city: string | null; country: string | null; cover: number | null;
+  has_thumbnail: boolean; aliases: string[]; matched_on: 'name' | 'alias'; matched_alias: string | null;
+  event_count: number; sermon_count: number;
+};
+
+/** Counts follow the places API: events of live sermons, archived sermons included. */
+const PLACE_LIVE_EVENTS = `FROM preaching_events e JOIN sermons s ON s.workspace_id = e.workspace_id AND s.id = e.sermon_id AND s.deleted_at IS NULL`;
+
+/**
+ * Places of one workspace whose name or alias matches. Matching is the library filter's: every
+ * whitespace-separated term of `text` must appear (case and diacritics folded) in the display name, or
+ * in a single alias. A place matching on its name reports 'name'; otherwise 'alias' with the first
+ * matching alias. Never reads note text and never leaves the workspace.
+ */
+export async function searchLocations(
+  db: D1Database, workspaceId: string, text: string, options: { limit: number }
+): Promise<LocationHit[]> {
+  const terms = foldTerms(text);
+  if (!terms.length || options.limit <= 0) return [];
+  const rows = await db.prepare(`SELECT p.id, p.display_name, p.city, p.country, p.cover, p.thumbnail_key IS NOT NULL AS has_thumbnail,
+      (SELECT json_group_array(alias) FROM (SELECT a.alias FROM place_aliases a
+        WHERE a.workspace_id = p.workspace_id AND a.place_id = p.id ORDER BY a.alias COLLATE NOCASE)) AS alias_json,
+      (SELECT COUNT(*) ${PLACE_LIVE_EVENTS} WHERE e.workspace_id = p.workspace_id AND e.place_id = p.id) AS event_count,
+      (SELECT COUNT(DISTINCT e.sermon_id) ${PLACE_LIVE_EVENTS} WHERE e.workspace_id = p.workspace_id AND e.place_id = p.id) AS sermon_count
+    FROM places p WHERE p.workspace_id = ? ORDER BY p.display_name COLLATE NOCASE, p.id`)
+    .bind(workspaceId).all<{
+      id: string; display_name: string; city: string | null; country: string | null; cover: number | null;
+      has_thumbnail: number; alias_json: string; event_count: number; sermon_count: number;
+    }>();
+  const matches = (value: string): boolean => { const folded = foldLoose(value); return terms.every(term => folded.includes(term)); };
+  const hits: LocationHit[] = [];
+  for (const row of rows.results || []) {
+    const aliases = JSON.parse(row.alias_json) as string[];
+    const byName = matches(row.display_name);
+    const alias = byName ? undefined : aliases.find(matches);
+    if (!byName && alias === undefined) continue;
+    hits.push({
+      place_id: row.id, display_name: row.display_name, city: row.city, country: row.country, cover: row.cover,
+      has_thumbnail: Boolean(row.has_thumbnail), aliases, matched_on: byName ? 'name' : 'alias', matched_alias: alias ?? null,
+      event_count: row.event_count, sermon_count: row.sermon_count
     });
     if (hits.length >= options.limit) break;
   }
