@@ -164,3 +164,34 @@ test('main: rows that clash with existing ones are reported instead of silently 
   f.db.connection.exec(`INSERT INTO places(id,workspace_id,display_name) VALUES ('e0000000-0000-4000-8000-000000000077','${ids.w1}','Riverbend Chapel')`);
   await assert.rejects(seed.main(['--workspace', 'Private Alpha'], execFor(f)), /Some demo rows were not added \(places 4\/5\)/);
 });
+test('the seed covers every location case through the real places API', async () => {
+  const { f, workspace, run } = await seeded();
+  await run();
+  const placeId = key => seed.seedId(workspace.id, 'place:' + key);
+  const res = await f.call('GET', f.w('/places'), 'viewer');
+  assert.equal(res.status, 200);
+  const byId = Object.fromEntries(res.json.places.map(p => [p.id, p]));
+  // An empty location: listed, zero counts, no dates.
+  const empty = byId[placeId('quiet-hollow')];
+  assert.ok(empty, 'the empty location is seeded');
+  assert.deepEqual([empty.event_count, empty.sermon_count, empty.first_preached_on, empty.last_preached_on], [0, 0, null, null]);
+  // One sermon preached several times at one location counts once as a sermon and three times as events.
+  const events = f.call('GET', f.w(`/events?sermon_id=${seed.seedId(workspace.id, 'sermon:repeat')}&place_id=${placeId('hilltop')}`), 'viewer');
+  assert.equal((await events).json.events.length, 3);
+  const hilltop = byId[placeId('hilltop')];
+  assert.deepEqual([hilltop.event_count, hilltop.sermon_count], [6, 4], '3 repeat events + shepherd, well and quiet; 4 unique sermons');
+  assert.deepEqual([hilltop.first_preached_on, hilltop.last_preached_on], ['2025-11-09', '2026-08-16']);
+  // One sermon preached at two locations appears under both.
+  const grace = seed.seedId(workspace.id, 'sermon:grace');
+  const graceEvents = (await f.call('GET', f.w(`/events?sermon_id=${grace}`), 'viewer')).json.events;
+  assert.deepEqual(new Set(graceEvents.map(e => e.place_id)), new Set([placeId('riverbend'), placeId('lakeside')]));
+  // A NULL-place event and an event-less sermon feed the fallback, and no row was created for it.
+  assert.equal(res.json.fallback.event_count, 2);
+  assert.equal(res.json.fallback.eventless_sermon_count, 1);
+  assert.equal(res.json.fallback.sermon_count, 3);
+  assert.equal(count(f, `SELECT COUNT(*) AS n FROM preaching_events WHERE sermon_id = '${seed.seedId(workspace.id, 'sermon:draft')}'`), 0);
+  assert.ok(!res.json.places.some(p => /no location/i.test(p.display_name)));
+  // Every added name is fictional.
+  assert.equal(count(f, "SELECT COUNT(*) AS n FROM places WHERE display_name LIKE '%seed.test'"), 1);
+  assert.equal(count(f, "SELECT COUNT(*) AS n FROM sermons WHERE title LIKE '%seed.test'"), 2);
+});
