@@ -32,7 +32,8 @@ test('preview routes through the real handler, has prototype seed data, and reje
     assert.match(await shell.text(), /assets\/js\/main\.js/);
     assert.equal((await fetch(base + '/assets/fonts/inter-latin.woff2')).status, 200);
     assert.equal(db.query('SELECT COUNT(*) AS n FROM workspaces')[0].n, 2);
-    assert.equal(db.query('SELECT COUNT(*) AS n FROM sermons')[0].n, 12);
+    assert.equal(db.query('SELECT COUNT(*) AS n FROM sermons')[0].n, 13);
+    assert.equal(db.query('SELECT COUNT(*) AS n FROM sermons WHERE archived_at IS NOT NULL')[0].n, 1, 'one archived sermon, for the Include archived switch');
     assert.ok(db.query("SELECT COUNT(DISTINCT substr(preached_on,1,7)) AS n FROM preaching_events WHERE preached_on LIKE '2026-%'")[0].n >= 4);
     assert.ok(db.query('SELECT COUNT(*) AS n FROM places')[0].n >= 4);
     assert.ok(db.query('SELECT COUNT(*) AS n FROM note_texts')[0].n >= 12);

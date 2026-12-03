@@ -1,6 +1,6 @@
 // Local-only preview data with synthetic locations, cities, covers, and edge cases:
 // a sermon at two locations, repeated occasions at one location, an empty location,
-// a NULL-place event, and an event-less sermon.
+// a NULL-place event, an event-less sermon, and an archived sermon (hidden until "Include archived" is on).
 export const PREVIEW_OWNER = { id: 'a1000000-0000-4000-8000-000000000001', email: 'preview@example.test', name: 'Preview Owner' };
 const uuid = n => `b1000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
@@ -75,4 +75,13 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
     [uuid(++eventSeq), workspaces[0].id, firstSermon, firstVersion, placeId('Riverbend Chapel'), '2026-01-11', 'New Year Sunday']);
   db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision,occasion) VALUES (?,?,?,?,?,?,'exact',?)",
     [uuid(++eventSeq), workspaces[0].id, firstSermon, firstVersion, placeId('Lakeside Hall'), '2026-08-23', 'Guest Sunday']);
+  // An archived sermon preached at Riverbend Chapel: counted and listed only with the Include archived switch on.
+  const archivedId = uuid(++sermonNo);
+  const archivedVersion = `e1000000-0000-4000-8000-${String(sermonNo).padStart(12, '0')}`;
+  db.execute("INSERT INTO sermons(id,workspace_id,title,scripture_passage,series_name,description,archived_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP)",
+    [archivedId, workspaces[0].id, 'The Old Well, Retired', 'Genesis 26:18-25', '', 'An older sermon kept for reference.']);
+  db.execute("INSERT INTO sermon_scripture_refs(workspace_id,sermon_id,position,reference_text) VALUES (?,?,0,'Genesis 26:18-25')", [workspaces[0].id, archivedId]);
+  db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,google_document_id,index_consent_by,index_consent_at,indexing_state) VALUES (?,?,?,'Original manuscript','google_doc',?,?,CURRENT_TIMESTAMP,'indexed')", [archivedVersion, workspaces[0].id, archivedId, 'preview-document-archived', owner.id]);
+  db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,'2025-11-23','exact')",
+    [uuid(++eventSeq), workspaces[0].id, archivedId, archivedVersion, placeId('Riverbend Chapel')]);
 }

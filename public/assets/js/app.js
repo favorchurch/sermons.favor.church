@@ -35,7 +35,8 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     items: [], events: [], places: [], fallback: emptyFallback(),
     locationQuery: '', locationSort: 'recent', manageLocationQuery: '',
     locationView: 'covers', historyView: 'table', historyQueries: {},
-    query: '', archive: 'active', sort: 'recent', series: 'all', error: null
+    query: '', archive: 'active', sort: 'recent', series: 'all', error: null,
+    includeArchived: false // the "Include archived" switch; off until someone turns it on, and not saved
   };
   // The saved choices that sit on the page state, read again whenever the account's copy is taken in.
   const loadViewPrefs = () => {
@@ -99,7 +100,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   function renderHeader() {
     mount(headerRoot, header({
       state, route: currentRoute(), switchWorkspace, newWorkspace, signOut, changeLayout,
-      search: q => runSearch({ q, scope: 'everything', archived: false })
+      search: q => runSearch({ q, scope: 'everything', archived: state.includeArchived })
     }));
   }
 
@@ -125,7 +126,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     render();
     const requested = state.workspaceId;
     try {
-      const library = await client.loadLibrary();
+      const library = await client.loadLibrary({ includeArchived: state.includeArchived });
       if (state.workspaceId !== requested) return; // the person switched workspaces while this was loading
       setLibrary(library);
       state.phase = 'ready';
@@ -226,6 +227,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     state.manageLocationQuery = '';
     state.historyQueries = {};
     state.query = '';
+    state.includeArchived = false;
     state.archive = 'active';
     state.series = 'all';
     prefs.set({ workspaceId: id, archive: 'active', series: 'all' });
@@ -256,12 +258,23 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     const seq = ++refreshSeq;
     const workspaceId = state.workspaceId;
     try {
-      const library = await client.loadLibrary();
+      const library = await client.loadLibrary({ includeArchived: state.includeArchived });
       // A newer refresh, or a switch to another workspace, makes this answer stale.
       if (seq === refreshSeq && workspaceId === state.workspaceId) setLibrary(library);
     } catch {
       toast('Saved, but the list could not be refreshed. Reload the page to see the latest.');
     }
+  }
+
+  /** The "Include archived" switch: lists filter at once, and the place counts are fetched again with include_archived. */
+  async function setIncludeArchived(on) {
+    on = Boolean(on);
+    if (on === state.includeArchived) return;
+    state.includeArchived = on;
+    announce(on ? 'Archived sermons included.' : 'Archived sermons hidden.');
+    render();
+    await refreshLibrary();
+    if (state.includeArchived === on) render();
   }
 
   async function refreshAndRender() {
@@ -291,7 +304,11 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     if (getHash() === href) { reset?.(); render(); } else setHash(href);
   }
 
-  const runSearch = ({ q, scope, archived }) => visit(hrefFor({ name: 'search', q: cleanQuery(q), scope, archived }), () => { search = null; });
+  const runSearch = ({ q, scope, archived }) => {
+    if (Boolean(archived) !== state.includeArchived) setIncludeArchived(archived);
+    return runSearchVisit({ q, scope, archived });
+  };
+  const runSearchVisit = ({ q, scope, archived }) => visit(hrefFor({ name: 'search', q: cleanQuery(q), scope, archived }), () => { search = null; });
 
   function runStage(run, stage, route) {
     const entry = { phase: 'loading' };
@@ -330,6 +347,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     const retry = stage => () => { if (run) run[stage] = null; render(); };
     return searchPage({
       route, quick: run?.quick ?? null, deep: run?.deep ?? null, search: runSearch,
+      includeArchived: state.includeArchived, setIncludeArchived,
       rememberScope: searchScope => prefs.set({ searchScope }),
       retryQuick: retry('quick'), retryDeep: retry('deep')
     });
@@ -497,7 +515,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       view: state.historyView || 'table',
       announce,
       setHash,
-      setHistoryView,
+      setHistoryView, setIncludeArchived,
       addPreaching: placeId => openAddPreaching({ placeId }),
       editSermon: openEditSermon,
       editLocation: target => openLocationDialog(target)
@@ -572,7 +590,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     }
     return libraryPage({
       state, client, view: route.view, announce, setHash,
-      setLocationView,
+      setLocationView, setIncludeArchived,
       addPreaching: () => openAddPreaching(),
       newSermon: () => openNewSermon(),
       newLocation: () => openLocationDialog(null, { openOnCreate: true }),

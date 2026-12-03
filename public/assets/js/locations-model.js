@@ -125,6 +125,16 @@ export function filterAndSortLocations(list, { query = '', sort = 'recent' } = {
   });
 }
 
+/** Sermons and events with archived sermons left out unless includeArchived (the "Include archived" switch). */
+export function visibleLibrary(items, events, includeArchived) {
+  if (includeArchived) return { items: items || [], events: events || [] };
+  const archived = new Set((items || []).filter(item => item.archived_at).map(item => item.id));
+  return {
+    items: (items || []).filter(item => !item.archived_at),
+    events: (events || []).filter(event => !archived.has(event.sermon_id))
+  };
+}
+
 export function directoryTotals(places, sermons, events) {
   return {
     locations: (places || []).length,

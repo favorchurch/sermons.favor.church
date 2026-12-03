@@ -3,11 +3,11 @@
 import { h } from '../dom.js';
 import { LIBRARY_HREF, VIEWS, sermonHref } from '../router.js';
 import { matchesQuery } from '../library-model.js';
-import { placeSubtitle, sermonsForLocation } from '../locations-model.js';
+import { placeSubtitle, sermonsForLocation, visibleLibrary } from '../locations-model.js';
 import { formatWhen, formatWhenShort, plural } from '../format.js';
 import { canEdit } from '../permissions.js';
 import { coverArt, lineIcon, locationMiniArt, sermonMiniArt } from './covers.js';
-import { viewSwitcher } from './library.js';
+import { archivedSwitch, viewSwitcher } from './library.js';
 import { emptyState } from './states.js';
 
 function notesIndicator(row) {
@@ -110,7 +110,8 @@ export function locationHistoryPage(ctx) {
   const { location: loc, state, client, view } = ctx;
   const activeView = VIEWS.includes(view) ? view : 'table';
   const editor = canEdit(state.role);
-  const allRows = sermonsForLocation(loc.id, state.items, state.events);
+  const visible = visibleLibrary(state.items, state.events, state.includeArchived);
+  const allRows = sermonsForLocation(loc.id, visible.items, visible.events);
   const subtitle = placeSubtitle(loc);
 
   const results = h('div', { class: 'results', id: 'history-results' });
@@ -182,7 +183,7 @@ export function locationHistoryPage(ctx) {
           : h('span', { class: 'pill' }, 'View-only access'))),
     h('div', { class: 'stats-strip' },
       statTile(allRows.length, 'Unique sermons'),
-      statTile(loc.event_count ?? allRows.reduce((sum, r) => sum + r.countHere, 0), 'Preachings'),
+      statTile(allRows.reduce((sum, r) => sum + r.countHere, 0), 'Preachings'),
       statTile(lastLabel, 'Last preached')),
     h('h2', { class: 'section-heading' }, 'Preaching history'),
     h('div', { class: 'filter-bar' },
@@ -192,6 +193,7 @@ export function locationHistoryPage(ctx) {
           lineIcon('search', 16),
           search)),
       h('div', { class: 'filter-right' },
+        archivedSwitch({ checked: state.includeArchived, onChange: ctx.setIncludeArchived }),
         viewSwitcher(activeView, next => ctx.setHistoryView(next), 'Preaching history display mode'))),
     h('div', { class: 'results-meta' }, count, h('span', { class: 'muted' }, 'Newest first')),
     results);

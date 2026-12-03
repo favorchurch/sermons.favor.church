@@ -77,13 +77,17 @@ function noteItem(hit, placeId, route) {
 }
 
 /**
- * ctx: { route, quick, deep, search(route), rememberScope?(scope), retryQuick(), retryDeep() }.
+ * ctx: { route, quick, deep, search(route), includeArchived?, setIncludeArchived?(on), rememberScope?(scope), retryQuick(), retryDeep() }.
  */
 export function searchPage(ctx) {
   const { route } = ctx;
   const input = h('input', { id: 'search-q', name: 'q', type: 'search', value: route.q, maxlength: 200, autocomplete: 'off', placeholder: 'A location, phrase, or reference like John 3:16' });
-  const archived = h('input', { id: 'search-archived', type: 'checkbox', checked: route.archived });
   const go = scope => ctx.search({ q: input.value, scope, archived: Boolean(archived.checked) });
+  const archived = h('input', {
+    id: 'search-archived', type: 'checkbox', role: 'switch', checked: route.archived || (!route.q && Boolean(ctx.includeArchived)), 'data-include-archived': '', 'data-focus-key': 'search-archived',
+    // With a query the search runs again (and records the choice); without one only the shared choice changes.
+    onchange: event => { if (route.q) go(route.scope); else ctx.setIncludeArchived?.(Boolean(event.target.checked)); }
+  });
   const scopes = h('div', { class: 'segmented', role: 'group', 'aria-label': 'Search in' },
     ...SCOPES.map(([key, label]) => h('button', {
       type: 'button', 'aria-pressed': String(route.scope === key), 'data-scope': key, onclick: () => { ctx.rememberScope?.(key); go(key); }
@@ -93,7 +97,7 @@ export function searchPage(ctx) {
       h('div', { class: 'field' }, h('label', { for: 'search-q' }, 'Search this workspace'), input),
       h('button', { type: 'submit', class: 'btn btn-primary' }, 'Search')),
     h('div', { class: 'search-options' }, scopes,
-      h('label', { class: 'check', for: 'search-archived' }, archived, ' Include archived sermons')));
+      h('label', { class: 'check', for: 'search-archived' }, archived, ' Include archived')));
 
   const isThemed = themed();
   const body = route.q

@@ -399,6 +399,7 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .section-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .check { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; min-height: 42px; }
 .check input { width: 24px; height: 24px; }
+.archived-switch { white-space: nowrap; cursor: pointer; }
 .bullets { display: grid; gap: 4px; padding-left: 20px; list-style: disc; }
 .search-page, .settings { padding-top: 28px; display: grid; gap: 18px; }
 .search-page h1, .settings h1 { font-family: var(--serif); font-weight: 500; font-size: clamp(28px, 3.4vw, 40px); letter-spacing: -1px; }

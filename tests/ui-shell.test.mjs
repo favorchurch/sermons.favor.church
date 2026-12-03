@@ -1775,7 +1775,7 @@ test('an older library refresh that lands late cannot overwrite a newer one', as
       ...real,
       get: (path, ...rest) => {
         const answer = real.get(path, ...rest);
-        if (/\/places$/.test(path) && ++placeReads === 2) return answer.then(value => gate.then(() => value)); // the first refresh, held
+        if (/\/places(\?|$)/.test(path) && ++placeReads === 2) return answer.then(value => gate.then(() => value)); // the first refresh, held
         return answer;
       }
     };
@@ -1954,5 +1954,102 @@ test('Edit sermon from a location history row stays in the Library, keeps the de
 
     const viewer = await mountApp(f, 'viewer', { hash: '#/locations/' + ids.place1 });
     assert.equal(all(viewer.root, e => e.getAttribute('data-action') === 'edit-sermon').length, 0, 'a Viewer has no Edit');
+  } finally { f.db.close(); }
+});
+
+
+// ---------------------------------------------------------------- "Include archived" switch (r8)
+
+const archivedSwitchOf = dom => one(dom.root, e => e.hasAttribute('data-include-archived'), 'the Include archived switch');
+const recording = (f, actor) => {
+  const real = realApi(f, actor);
+  const calls = [];
+  return { calls, api: { ...real, get: (path, ...rest) => { calls.push(path); return real.get(path, ...rest); } } };
+};
+const flipArchived = (dom, on) => { const box = archivedSwitchOf(dom); box.checked = on; box.dispatch('change'); };
+
+test('Include archived: a labelled switch, off by default, drives Library counts and history through include_archived', async () => {
+  const f = await fixture();
+  try {
+    seedTotals(f);
+    f.db.execute('UPDATE sermons SET archived_at = CURRENT_TIMESTAMP WHERE id = ?', [ids.sermon1]);
+    const placeNumbers = async flag => {
+      const place = (await f.call('GET', f.w('/places?include_archived=' + flag), 'viewer')).json.places.find(p => p.id === ids.place1);
+      return place;
+    };
+    const off = await placeNumbers('false');
+    const on = await placeNumbers('true');
+    assert.ok(on.event_count > off.event_count, 'the fixture has an archived sermon preached at the place');
+
+    const { api, calls } = recording(f, 'editor');
+    const dom = await mountApp(f, 'editor', { hash: '#/library', api });
+    const box = archivedSwitchOf(dom);
+    assert.equal(box.getAttribute('role'), 'switch');
+    assert.equal(box.getAttribute('type'), 'checkbox', 'a native checkbox, so Space toggles it from the keyboard');
+    assert.equal(box.hasAttribute('checked'), false, 'off by default');
+    assert.match(textOf(box.parent), /Include archived/);
+    assert.equal(box.parent.getAttribute('for'), box.getAttribute('id'), 'the label names the switch');
+    assert.ok(calls.some(c => c.includes('/places?include_archived=false')), 'the first load asks for archived sermons to be left out');
+    const cardText = () => textOf(one(dom.root, e => e.hasAttribute('data-location-card') && e.getAttribute('data-location-id') === ids.place1));
+    assert.match(cardText(), new RegExp(`${off.sermon_count} sermon.* · ${off.event_count} preaching`));
+
+    flipArchived(dom, true);
+    await until(() => calls.some(c => c.includes('/places?include_archived=true')), 'counts are asked for again with archived included');
+    await until(() => new RegExp(`${on.sermon_count} sermon.* · ${on.event_count} preaching`).test(cardText()), 'the counts update');
+    assert.equal(dom.app.state.includeArchived, true);
+    assert.equal(dom.document.activeElement?.getAttribute?.('data-focus-key') ?? 'include-archived', 'include-archived', 'focus stays on the switch');
+
+    // Location history: the archived sermon is a row only while the switch is on, and the choice carries over.
+    dom.go('#/locations/' + ids.place1);
+    const rows = () => all(dom.root, e => e.tag === 'tr' && e.hasClass('clickable-row'));
+    assert.equal(archivedSwitchOf(dom).hasAttribute('checked'), true, 'history shows the same choice');
+    const withArchived = rows().length;
+    assert.ok(rows().some(tr => /Archived/.test(textOf(tr))), 'the archived sermon is flagged');
+    flipArchived(dom, false);
+    await until(() => rows().length === withArchived - 1, 'the archived sermon leaves the history');
+    assert.ok(!rows().some(tr => /Archived/.test(textOf(tr))));
+    assert.equal(dom.app.state.includeArchived, false);
+  } finally { f.db.close(); }
+});
+
+test('Include archived: the Library totals leave archived sermons out until the switch is on', async () => {
+  const f = await fixture();
+  try {
+    seedTotals(f);
+    f.db.execute('UPDATE sermons SET archived_at = CURRENT_TIMESTAMP WHERE id = ?', [ids.sermon1]);
+    const dom = await mountApp(f, 'editor', { hash: '#/library' });
+    const summary = () => textOf(one(dom.root, e => e.hasClass('page-summary')));
+    const before = summary();
+    flipArchived(dom, true);
+    await until(() => summary() !== before, 'totals change when archived sermons are included');
+    assert.match(summary(), /\d+ unique sermons?/);
+    flipArchived(dom, false);
+    await until(() => summary() === before, 'and change back');
+  } finally { f.db.close(); }
+});
+
+test('Include archived: search shows the same switch and sends archived=include, and the header search follows the choice', async () => {
+  const f = await fixture();
+  try {
+    const { api, calls } = recording(f, 'editor');
+    const dom = await mountApp(f, 'editor', { hash: '#/search?q=Alpha&scope=everything', api });
+    await settle();
+    const box = archivedSwitchOf(dom);
+    assert.equal(box.getAttribute('role'), 'switch');
+    assert.equal(box.hasAttribute('checked'), false);
+    assert.match(textOf(box.parent), /Include archived/);
+    assert.ok(calls.some(c => c.includes('/search') && c.includes('archived=exclude')));
+    flipArchived(dom, true);
+    await until(() => calls.some(c => c.includes('/search') && c.includes('archived=include')), 'the search is sent again with archived sermons');
+    assert.equal(dom.app.state.includeArchived, true, 'Library and history now show archived sermons too');
+
+    // With no query there is nothing to search again: the switch only changes the shared choice, and stays on.
+    const idle = await mountApp(f, 'editor', { hash: '#/search' });
+    flipArchived(idle, true);
+    await settle();
+    assert.equal(idle.app.state.includeArchived, true);
+    assert.equal(archivedSwitchOf(idle).checked, true, 'the switch stays on');
+    idle.go('#/library');
+    assert.equal(archivedSwitchOf(idle).hasAttribute('checked'), true, 'Library shows the same choice');
   } finally { f.db.close(); }
 });

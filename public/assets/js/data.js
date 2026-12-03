@@ -23,12 +23,13 @@ const unique = items => [...new Map(items.map(item => [item.id, item])).values()
 export function createLibraryClient(api, workspaceId) {
   const base = `/api/workspaces/${workspaceId}`;
   return {
-    /** All sermons (archived included), all preaching events, and all places with the No location fallback. */
-    async loadLibrary() {
+    /** All sermons (archived included, so the switch can show them), all preaching events, and all places with the No location fallback. Place counts leave archived sermons out unless includeArchived. */
+    async loadLibrary({ includeArchived = false } = {}) {
+      const flag = `include_archived=${includeArchived ? 'true' : 'false'}`;
       const [sermons, events, placeData] = await Promise.all([
         listAll(api, `${base}/sermons?archived=include`, 'sermons', SERMON_PAGE),
-        listAll(api, `${base}/events`, 'events', EVENT_PAGE),
-        api.get(`${base}/places`)
+        listAll(api, `${base}/events?${flag}`, 'events', EVENT_PAGE),
+        api.get(`${base}/places?${flag}`)
       ]);
       return {
         sermons: unique(sermons),
@@ -45,8 +46,8 @@ export function createLibraryClient(api, workspaceId) {
     logPreaching: (id, fields) => api.post(`${base}/sermons/${id}/events`, fields),
     updateEvent: (id, fields) => api.patch(`${base}/events/${id}`, fields),
     deleteEvent: id => api.delete(`${base}/events/${id}`),
-    async loadPlaces() {
-      const data = await api.get(`${base}/places`);
+    async loadPlaces({ includeArchived = false } = {}) {
+      const data = await api.get(`${base}/places?include_archived=${includeArchived ? 'true' : 'false'}`);
       return { places: Array.isArray(data?.places) ? data.places : [], fallback: data?.fallback || emptyFallback() };
     },
     async listPlaces() { return (await api.get(`${base}/places`)).places || []; },

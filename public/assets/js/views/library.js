@@ -4,7 +4,7 @@
 import { h } from '../dom.js';
 import { VIEWS, VIEW_LABELS, locationHref } from '../router.js';
 import {
-  LOCATION_SORTS, directoryLocations, directoryTotals, filterAndSortLocations, placeSubtitle
+  LOCATION_SORTS, directoryLocations, directoryTotals, filterAndSortLocations, placeSubtitle, visibleLibrary
 } from '../locations-model.js';
 import { formatWhenShort, plural } from '../format.js';
 import { canEdit } from '../permissions.js';
@@ -87,6 +87,16 @@ function locationTable(items, { navigate }) {
       }))));
 }
 
+/** The "Include archived" switch shared by Library, location history and search. Off by default. */
+export function archivedSwitch({ checked, onChange, id = 'include-archived' }) {
+  const input = h('input', {
+    id, type: 'checkbox', role: 'switch', checked: Boolean(checked),
+    'data-include-archived': '', 'data-focus-key': id,
+    onchange: event => onChange(Boolean(event.target.checked))
+  });
+  return h('label', { class: 'check archived-switch', for: id }, input, ' Include archived');
+}
+
 export function viewSwitcher(active, onChange, ariaLabel = 'Display mode') {
   return h('div', { class: 'segmented view-switcher', role: 'group', 'aria-label': ariaLabel },
     ...VIEWS.map(view => h('button', {
@@ -102,7 +112,8 @@ export function libraryPage(ctx) {
   const activeView = VIEWS.includes(view) ? view : 'covers';
   const editor = canEdit(state.role);
   const allLocations = directoryLocations(state.places, state.fallback);
-  const totals = directoryTotals(state.places, state.items, state.events);
+  const visible = visibleLibrary(state.items, state.events, state.includeArchived);
+  const totals = directoryTotals(state.places, visible.items, visible.events);
 
   const results = h('div', { class: 'results', id: 'results' });
   const count = h('p', { class: 'result-count', id: 'result-count' });
@@ -187,6 +198,7 @@ export function libraryPage(ctx) {
           search)),
       h('div', { class: 'filter-right' },
         h('div', { class: 'filter-selects' }, sortSelect),
+        archivedSwitch({ checked: state.includeArchived, onChange: ctx.setIncludeArchived }),
         viewSwitcher(activeView, next => ctx.setLocationView(next), 'Library display mode'))),
     h('div', { class: 'results-meta' },
       count,

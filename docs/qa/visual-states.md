@@ -2,7 +2,7 @@
 
 Every state the visual review needs for the location-first UI, in Office state-step syntax. Each state loads its own URL, so no state depends on the one before it. The last step of a state is its `-> expect` selector, which must be visible (or focused, for `:focus`) before the capture.
 
-`name = navigate <path-or-hash> | click <selector> | type <selector> <text> | wait <ms> -> expect <selector>`, steps separated by `; `.
+`name = navigate <path-or-hash> ;; click <selector> ;; type <selector> <text> ;; select <selector> label:<option text> ;; wait <selector> -> expect <selector>`. Steps inside one state are separated by ` ;; ` and states by `; ` (a single `;` between steps would split the state in two). `wait` takes a selector, not a number of milliseconds: it waits for that element to become visible. Office pauses 400 ms after every step and checks `expect` right after the last one, so a state that depends on an asynchronous result needs a `wait <selector>` step before the `expect`.
 
 ## How these were verified
 
@@ -12,7 +12,7 @@ Run against the theme preview, at 1280x800 and 390x844 (the navigation states al
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
 ```
 
-Every `click` and `type` selector matched exactly one element, every `expect` selector became visible, and no state made the page scroll sideways, at those widths. The rail toggle is not offered on a phone, so its click behavior (expand, collapse, persistence across reload) is covered by the unit test in tests/ui-shell.test.mjs and not by a captured state.
+Every `click`, `type` and `select` selector matched exactly one element, every `wait` and `expect` selector became visible, and no state made the page scroll sideways, at those widths. The check parses the states with Office's own `office.visual.states` and runs each step with the same Playwright calls Office uses. The rail toggle is not offered on a phone, so its click behavior (expand, collapse, persistence across reload) is covered by the unit test in tests/ui-shell.test.mjs and not by a captured state.
 
 ## Conventions
 
@@ -20,63 +20,65 @@ Every `click` and `type` selector matched exactly one element, every `expect` se
 - **`&state=<name>`** is ignored by the app. It makes the address unique, so the browser loads a fresh document and a dialog left open by an earlier state cannot carry over. Keep it.
 - **`&preview_rail=<collapsed|expanded>`** sets the stored side rail choice before the app starts, so a navigation state does not depend on the state before it.
 - **`navigate`** takes a path with query and hash (`/?preview=...#/library`). A bare hash (`#/library`) works only when the fixture and layout are already right.
-- **`type` on a `<select>`** picks the option by its visible label (`#location-sort`, `[name=date_precision]`, `[name=target_place_id]`). Every other `type` fills a text or date input (dates as `YYYY-MM-DD`).
+- **`select`** picks a `<select>` option by its visible label: `select #location-sort label:Location A–Z` (also `[name=date_precision]` and `[name=target_place_id]`). `type` fills only a text or date input (dates as `YYYY-MM-DD`) and fails on a `<select>`.
 - **Not expressible in these steps:** choosing a file (PDF notes, thumbnail upload) and pressing Tab. The thumbnail control is covered by the cover swatches and by Lakeside Hall's seeded thumbnail with its Remove thumbnail button, and keyboard focus by the `:focus` expectations. The client-side file type and size checks are covered by unit tests.
-- **Seeded data** (`scripts/theme-preview-data.mjs`): Riverbend Chapel has Grace Enough for Today preached twice (Oct 18 and Jan 11, 2026), the same sermon also at Lakeside Hall, Harborview Hall is empty, one event has no place and one sermon has no event.
-- **Hooks:** `data-view` on each page root (`locations`, `location-history`, `locations-manage`, `search`, `sermon-detail`), `data-location-card`, `data-view-option`, `data-action`, `data-dialog` on each dialog (`add-preaching`, `edit-preaching`, `edit-sermon`, `new-sermon`, `new-location`, `edit-location`, `merge-location`, `archive-sermon`, `confirm`), `data-impact` on the merge preview, `data-empty-action` on the blank-workspace actions, `data-state="no-match"` on the search no-match message, `data-action="toggle-rail"` on the rail toggle and `html[data-rail]` for the rail choice.
+- **Seeded data** (`scripts/theme-preview-data.mjs`): Riverbend Chapel has Grace Enough for Today preached twice (Oct 18 and Jan 11, 2026), the same sermon also at Lakeside Hall, Harborview Hall is empty, one event has no place and one sermon has no event. The archived sermon The Old Well, Retired was preached once at Riverbend Chapel (Nov 23, 2025). It is left out of every count and list until the Include archived switch is on.
+- **Hooks:** `data-view` on each page root (`locations`, `location-history`, `locations-manage`, `search`, `sermon-detail`), `data-location-card`, `data-view-option`, `data-action`, `data-dialog` on each dialog (`add-preaching`, `edit-preaching`, `edit-sermon`, `new-sermon`, `new-location`, `edit-location`, `merge-location`, `archive-sermon`, `confirm`), `data-impact` on the merge preview, `data-empty-action` on the blank-workspace actions, `data-state="no-match"` on the search no-match message, `data-include-archived` on the Include archived switch (`#include-archived` on Library and history, `#search-archived` on search), `data-action="toggle-rail"` on the rail toggle and `html[data-rail]` for the rail choice.
 
 ## States
 
 ```text
 # Library: the location directory
-library-covers = navigate /?preview=default&preview_layout=a&state=library-covers#/library; click [data-view-option=covers] -> expect .library-covers
-library-quick-rows = navigate /?preview=default&preview_layout=a&state=library-quick-rows#/library; click [data-view-option=rows] -> expect .library-rows
-library-table = navigate /?preview=default&preview_layout=a&state=library-table#/library; click [data-view-option=table] -> expect .library-table
-library-sort-name = navigate /?preview=default&preview_layout=a&state=library-sort-name#/library; click [data-view-option=covers]; type #location-sort Location A–Z -> expect [data-location-card]
-library-sort-count = navigate /?preview=default&preview_layout=a&state=library-sort-count#/library; click [data-view-option=covers]; type #location-sort Most preachings -> expect [data-location-card]
-library-filter-alias = navigate /?preview=default&preview_layout=a&state=library-filter-alias#/library; click [data-view-option=covers]; type #location-search Riverbend Main -> expect [data-location-card]
-library-filter-no-match = navigate /?preview=default&preview_layout=a&state=library-filter-no-match#/library; type #location-search zzzz -> expect .state-empty
+library-covers = navigate /?preview=default&preview_layout=a&state=library-covers#/library ;; click [data-view-option=covers] -> expect .library-covers
+library-quick-rows = navigate /?preview=default&preview_layout=a&state=library-quick-rows#/library ;; click [data-view-option=rows] -> expect .library-rows
+library-table = navigate /?preview=default&preview_layout=a&state=library-table#/library ;; click [data-view-option=table] -> expect .library-table
+library-sort-name = navigate /?preview=default&preview_layout=a&state=library-sort-name#/library ;; click [data-view-option=covers] ;; select #location-sort label:Location A–Z -> expect [data-location-card]
+library-sort-count = navigate /?preview=default&preview_layout=a&state=library-sort-count#/library ;; click [data-view-option=covers] ;; select #location-sort label:Most preachings -> expect [data-location-card]
+library-filter-alias = navigate /?preview=default&preview_layout=a&state=library-filter-alias#/library ;; click [data-view-option=covers] ;; type #location-search Riverbend Main -> expect [data-location-card]
+library-filter-no-match = navigate /?preview=default&preview_layout=a&state=library-filter-no-match#/library ;; type #location-search zzzz -> expect .state-empty
+library-include-archived = navigate /?preview=default&preview_layout=a&state=library-include-archived#/library ;; click #include-archived -> expect #include-archived:checked
 
 # Location history
-history-table-repeated = navigate /?preview=default&preview_layout=a&state=history-table-repeated#/locations/d1000000-0000-4000-8000-000000000001; click [data-view-option=table] -> expect .history-table
-history-covers = navigate /?preview=default&preview_layout=a&state=history-covers#/locations/d1000000-0000-4000-8000-000000000001; click [data-view-option=covers] -> expect .history-covers
-history-quick-rows = navigate /?preview=default&preview_layout=a&state=history-quick-rows#/locations/d1000000-0000-4000-8000-000000000001; click [data-view-option=rows] -> expect .history-rows
-history-sermon-at-two-locations = navigate /?preview=default&preview_layout=a&state=history-sermon-at-two-locations#/locations/d1000000-0000-4000-8000-000000000002; click [data-view-option=table] -> expect .history-table
-history-no-location = navigate /?preview=default&preview_layout=a&state=history-no-location#/locations/none; click [data-view-option=table] -> expect [data-view=location-history]
+history-table-repeated = navigate /?preview=default&preview_layout=a&state=history-table-repeated#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-view-option=table] -> expect .history-table
+history-covers = navigate /?preview=default&preview_layout=a&state=history-covers#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-view-option=covers] -> expect .history-covers
+history-quick-rows = navigate /?preview=default&preview_layout=a&state=history-quick-rows#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-view-option=rows] -> expect .history-rows
+history-sermon-at-two-locations = navigate /?preview=default&preview_layout=a&state=history-sermon-at-two-locations#/locations/d1000000-0000-4000-8000-000000000002 ;; click [data-view-option=table] -> expect .history-table
+history-no-location = navigate /?preview=default&preview_layout=a&state=history-no-location#/locations/none ;; click [data-view-option=table] -> expect [data-view=location-history]
 history-empty-location = navigate /?preview=default&preview_layout=a&state=history-empty-location#/locations/d1000000-0000-4000-8000-000000000006 -> expect .state-empty
+history-include-archived = navigate /?preview=default&preview_layout=a&state=history-include-archived#/locations/d1000000-0000-4000-8000-000000000001 ;; click #include-archived -> expect [data-view=location-history] .pill-warn
 
 # Sermon detail
 detail-from-history = navigate /?preview=default&preview_layout=a&state=detail-from-history#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 -> expect [data-view=sermon-detail]
 detail-notes-tab = navigate /?preview=default&preview_layout=a&state=detail-notes-tab#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001&tab=notes -> expect [data-view=sermon-detail]
 detail-event-less = navigate /?preview=default&preview_layout=a&state=detail-event-less#/sermons/b1000000-0000-4000-8000-000000000010?loc=none -> expect [data-view=sermon-detail]
-detail-edit-sermon = navigate /?preview=default&preview_layout=a&state=detail-edit-sermon#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001; click [data-action=edit] -> expect [data-dialog=edit-sermon]
-detail-edit-occasion = navigate /?preview=default&preview_layout=a&state=detail-edit-occasion#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001; click [data-action=edit-event][data-event-id=b1000000-0000-4000-8000-000000000101] -> expect [data-dialog=edit-preaching]
-detail-archive-confirm = navigate /?preview=default&preview_layout=a&state=detail-archive-confirm#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001; click [data-action=archive] -> expect [data-dialog=archive-sermon]
-edit-sermon-from-history = navigate /?preview=default&preview_layout=a&state=edit-sermon-from-history#/locations/d1000000-0000-4000-8000-000000000001; click [data-action=edit-sermon][data-sermon-id=b1000000-0000-4000-8000-000000000001] -> expect [data-dialog=edit-sermon]
-edit-sermon-from-history-closed = navigate /?preview=default&preview_layout=a&state=edit-sermon-from-history-closed#/locations/d1000000-0000-4000-8000-000000000001; click [data-action=edit-sermon][data-sermon-id=b1000000-0000-4000-8000-000000000001]; click [data-action=cancel] -> expect #edit-sermon-b1000000-0000-4000-8000-000000000001:focus
-edit-sermon-from-history-covers = navigate /?preview=default&preview_layout=a&state=edit-sermon-from-history-covers#/locations/d1000000-0000-4000-8000-000000000001; click [data-view-option=covers]; click [data-action=edit-sermon][data-sermon-id=b1000000-0000-4000-8000-000000000001] -> expect [data-dialog=edit-sermon]
+detail-edit-sermon = navigate /?preview=default&preview_layout=a&state=detail-edit-sermon#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=edit] -> expect [data-dialog=edit-sermon]
+detail-edit-occasion = navigate /?preview=default&preview_layout=a&state=detail-edit-occasion#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=edit-event][data-event-id=b1000000-0000-4000-8000-000000000101] -> expect [data-dialog=edit-preaching]
+detail-archive-confirm = navigate /?preview=default&preview_layout=a&state=detail-archive-confirm#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=archive] -> expect [data-dialog=archive-sermon]
+edit-sermon-from-history = navigate /?preview=default&preview_layout=a&state=edit-sermon-from-history#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-action=edit-sermon][data-sermon-id=b1000000-0000-4000-8000-000000000001] -> expect [data-dialog=edit-sermon]
+edit-sermon-from-history-closed = navigate /?preview=default&preview_layout=a&state=edit-sermon-from-history-closed#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-action=edit-sermon][data-sermon-id=b1000000-0000-4000-8000-000000000001] ;; click [data-action=cancel] -> expect #edit-sermon-b1000000-0000-4000-8000-000000000001:focus
+edit-sermon-from-history-covers = navigate /?preview=default&preview_layout=a&state=edit-sermon-from-history-covers#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-view-option=covers] ;; click [data-action=edit-sermon][data-sermon-id=b1000000-0000-4000-8000-000000000001] -> expect [data-dialog=edit-sermon]
 
 # Add preaching
-add-preaching-from-library = navigate /?preview=default&preview_layout=a&state=add-preaching-from-library#/library; click [data-action=add-preaching] -> expect [data-dialog=add-preaching]
-add-preaching-from-history = navigate /?preview=default&preview_layout=a&state=add-preaching-from-history#/locations/d1000000-0000-4000-8000-000000000001; click [data-action=add-preaching] -> expect [data-dialog=add-preaching]
-add-preaching-from-detail = navigate /?preview=default&preview_layout=a&state=add-preaching-from-detail#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001; click [data-action=log] -> expect [data-dialog=add-preaching]
-add-preaching-new-sermon-month = navigate /?preview=default&preview_layout=a&state=add-preaching-new-sermon-month#/library; click [data-action=add-preaching]; type [name=title] Capture sermon; type [name=date_precision] Month only -> expect [name=preached_on_month]
-add-preaching-validation = navigate /?preview=default&preview_layout=a&state=add-preaching-validation#/library; click [data-action=add-preaching]; click [data-action=submit] -> expect [data-dialog=add-preaching] .field-error:not([hidden])
-add-preaching-duplicate = navigate /?preview=default&preview_layout=a&state=add-preaching-duplicate#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001; click [data-action=log]; type [name=preached_on] 2026-10-18; click [data-action=submit]; wait 800 -> expect [data-dialog=add-preaching] .form-error:not([hidden])
-add-preaching-pending = navigate /?preview=slow&preview_layout=a&state=add-preaching-pending#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001; click [data-action=log]; type [name=preached_on] 2026-11-15; click [data-action=submit]; wait 300 -> expect [data-action=submit][disabled]
-add-preaching-cancel-focus-return = navigate /?preview=default&preview_layout=a&state=add-preaching-cancel-focus-return#/library; click [data-action=add-preaching]; click [data-action=cancel] -> expect [data-action=add-preaching]:focus
+add-preaching-from-library = navigate /?preview=default&preview_layout=a&state=add-preaching-from-library#/library ;; click [data-action=add-preaching] -> expect [data-dialog=add-preaching]
+add-preaching-from-history = navigate /?preview=default&preview_layout=a&state=add-preaching-from-history#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-action=add-preaching] -> expect [data-dialog=add-preaching]
+add-preaching-from-detail = navigate /?preview=default&preview_layout=a&state=add-preaching-from-detail#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=log] -> expect [data-dialog=add-preaching]
+add-preaching-new-sermon-month = navigate /?preview=default&preview_layout=a&state=add-preaching-new-sermon-month#/library ;; click [data-action=add-preaching] ;; type [name=title] Capture sermon ;; select [name=date_precision] label:Month only -> expect [name=preached_on_month]
+add-preaching-validation = navigate /?preview=default&preview_layout=a&state=add-preaching-validation#/library ;; click [data-action=add-preaching] ;; click [data-action=submit] -> expect [data-dialog=add-preaching] .field-error:not([hidden])
+add-preaching-duplicate = navigate /?preview=default&preview_layout=a&state=add-preaching-duplicate#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=log] ;; type [name=preached_on] 2026-10-18 ;; click [data-action=submit] ;; wait [data-dialog=add-preaching] .form-error:not([hidden]) -> expect [data-dialog=add-preaching] .form-error:not([hidden])
+add-preaching-pending = navigate /?preview=slow&preview_layout=a&state=add-preaching-pending#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=log] ;; type [name=preached_on] 2026-11-15 ;; click [data-action=submit] ;; wait [data-action=submit][disabled] -> expect [data-action=submit][disabled]
+add-preaching-cancel-focus-return = navigate /?preview=default&preview_layout=a&state=add-preaching-cancel-focus-return#/library ;; click [data-action=add-preaching] ;; click [data-action=cancel] -> expect [data-action=add-preaching]:focus
 
 # Locations management
 locations-manage = navigate /?preview=default&preview_layout=a&state=locations-manage#/locations -> expect [data-view=locations-manage]
-locations-manage-no-match = navigate /?preview=default&preview_layout=a&state=locations-manage-no-match#/locations; type #manage-location-search zzzz -> expect .state-empty
-location-new = navigate /?preview=default&preview_layout=a&state=location-new#/locations; click [data-action=new-location] -> expect [data-dialog=new-location]
-location-new-validation = navigate /?preview=default&preview_layout=a&state=location-new-validation#/locations; click [data-action=new-location]; click [data-action=submit] -> expect [data-dialog=new-location] .field-error:not([hidden])
-location-new-cover-pick = navigate /?preview=default&preview_layout=a&state=location-new-cover-pick#/locations; click [data-action=new-location]; click [data-cover-swatch="3"] -> expect [data-cover-swatch="3"][aria-pressed=true]
-location-edit = navigate /?preview=default&preview_layout=a&state=location-edit#/locations; click [data-action=edit-location][data-location-id=d1000000-0000-4000-8000-000000000001] -> expect [data-dialog=edit-location]
-location-edit-thumbnail = navigate /?preview=default&preview_layout=a&state=location-edit-thumbnail#/locations; click [data-action=edit-location][data-location-id=d1000000-0000-4000-8000-000000000002] -> expect [data-action=remove-thumbnail]:not([hidden])
-location-merge-preview = navigate /?preview=default&preview_layout=a&state=location-merge-preview#/locations; click [data-action=merge-location][data-location-id=d1000000-0000-4000-8000-000000000006]; type [name=target_place_id] Riverbend Chapel; click [data-action=preview]; wait 600 -> expect [data-impact]
-location-new-pending-and-saved = navigate /?preview=slow&preview_layout=a&state=location-new-pending-and-saved#/locations; click [data-action=new-location]; type [name=display_name] Capture Hall; click [data-action=submit]; wait 300 -> expect [data-action=submit][disabled]
-location-saved = navigate /?preview=slow&preview_layout=a&state=location-saved#/locations; click [data-action=new-location]; type [name=display_name] Saved Hall; click [data-action=submit]; wait 4500 -> expect [data-location-row]
+locations-manage-no-match = navigate /?preview=default&preview_layout=a&state=locations-manage-no-match#/locations ;; type #manage-location-search zzzz -> expect .state-empty
+location-new = navigate /?preview=default&preview_layout=a&state=location-new#/locations ;; click [data-action=new-location] -> expect [data-dialog=new-location]
+location-new-validation = navigate /?preview=default&preview_layout=a&state=location-new-validation#/locations ;; click [data-action=new-location] ;; click [data-action=submit] -> expect [data-dialog=new-location] .field-error:not([hidden])
+location-new-cover-pick = navigate /?preview=default&preview_layout=a&state=location-new-cover-pick#/locations ;; click [data-action=new-location] ;; click [data-cover-swatch="3"] -> expect [data-cover-swatch="3"][aria-pressed=true]
+location-edit = navigate /?preview=default&preview_layout=a&state=location-edit#/locations ;; click [data-action=edit-location][data-location-id=d1000000-0000-4000-8000-000000000001] -> expect [data-dialog=edit-location]
+location-edit-thumbnail = navigate /?preview=default&preview_layout=a&state=location-edit-thumbnail#/locations ;; click [data-action=edit-location][data-location-id=d1000000-0000-4000-8000-000000000002] -> expect [data-action=remove-thumbnail]:not([hidden])
+location-merge-preview = navigate /?preview=default&preview_layout=a&state=location-merge-preview#/locations ;; click [data-action=merge-location][data-location-id=d1000000-0000-4000-8000-000000000006] ;; select [name=target_place_id] label:Riverbend Chapel ;; click [data-action=preview] ;; wait [data-impact] -> expect [data-impact]
+location-new-pending-and-saved = navigate /?preview=slow&preview_layout=a&state=location-new-pending-and-saved#/locations ;; click [data-action=new-location] ;; type [name=display_name] Capture Hall ;; click [data-action=submit] ;; wait [data-action=submit][disabled] -> expect [data-action=submit][disabled]
+location-saved = navigate /?preview=slow&preview_layout=a&state=location-saved#/locations ;; click [data-action=new-location] ;; type [name=display_name] Saved Hall ;; click [data-action=submit] ;; wait [data-location-row] -> expect [data-location-row]
 
 # Viewer (read-only)
 viewer-library = navigate /?preview=viewer&preview_layout=a&state=viewer-library#/library -> expect [data-view=locations]
@@ -87,15 +89,16 @@ viewer-locations = navigate /?preview=viewer&preview_layout=a&state=viewer-locat
 # Search
 search-grouped = navigate /?preview=default&preview_layout=a&state=search-grouped#/search?q=grace&scope=everything -> expect [data-search-location]
 search-no-match = navigate /?preview=default&preview_layout=a&state=search-no-match#/search?q=zzzzqqq&scope=everything -> expect [data-state=no-match]
-search-typed = navigate /?preview=default&preview_layout=a&state=search-typed#/search; type #search-q grace; click button[type=submit]; wait 800 -> expect [data-search-location]
+search-typed = navigate /?preview=default&preview_layout=a&state=search-typed#/search ;; type #search-q grace ;; click button[type=submit] ;; wait [data-search-location] -> expect [data-search-location]
+search-include-archived = navigate /?preview=default&preview_layout=a&state=search-include-archived#/search?q=Old%20Well&scope=everything ;; click #search-archived ;; wait [data-search-location] -> expect [data-search-location]
 
 # Navigation and layouts
 nav-side-rail = navigate /?preview=default&preview_layout=a&state=nav-side-rail#/library -> expect [data-nav=library][aria-current=page]
 nav-top-bar = navigate /?preview=default&preview_layout=c&state=nav-top-bar#/library -> expect [data-nav=library][aria-current=page]
 nav-original = navigate /?preview=default&preview_layout=original&state=nav-original#/library -> expect [data-nav=library][aria-current=page]
-nav-locations-selected = navigate /?preview=default&preview_layout=a&state=nav-locations-selected#/locations; click [data-nav=locations] -> expect [data-nav=locations][aria-current=page]
+nav-locations-selected = navigate /?preview=default&preview_layout=a&state=nav-locations-selected#/locations ;; click [data-nav=locations] -> expect [data-nav=locations][aria-current=page]
 nav-tooltip-and-focus = navigate /?preview=default&preview_layout=a&state=nav-tooltip-and-focus#/library -> expect [data-nav=search][title]
-focus-on-typed-filter = navigate /?preview=default&preview_layout=a&state=focus-on-typed-filter#/library; type #location-search river -> expect #location-search:focus
+focus-on-typed-filter = navigate /?preview=default&preview_layout=a&state=focus-on-typed-filter#/library ;; type #location-search river -> expect #location-search:focus
 
 # Feedback states
 state-loading = navigate /?preview=loading&preview_layout=a&state=state-loading#/library -> expect .state-loading
@@ -106,8 +109,8 @@ state-no-workspace = navigate /?preview=no-workspace&preview_layout=a&state=stat
 blank-workspace = navigate /?preview=blank&preview_layout=a&state=blank-workspace#/library -> expect [data-empty-action=add-sermon]
 blank-workspace-top-bar = navigate /?preview=blank&preview_layout=c&state=blank-workspace-top-bar#/library -> expect [data-empty-action=add-sermon]
 blank-workspace-original = navigate /?preview=blank&preview_layout=original&state=blank-workspace-original#/library -> expect [data-empty-action=add-sermon]
-blank-workspace-add-sermon = navigate /?preview=blank&preview_layout=a&state=blank-workspace-add-sermon#/library; click [data-empty-action=add-sermon] -> expect [data-dialog=new-sermon]
-blank-workspace-add-location = navigate /?preview=blank&preview_layout=a&state=blank-workspace-add-location#/library; click [data-empty-action=add-location] -> expect [data-dialog=new-location]
+blank-workspace-add-sermon = navigate /?preview=blank&preview_layout=a&state=blank-workspace-add-sermon#/library ;; click [data-empty-action=add-sermon] -> expect [data-dialog=new-sermon]
+blank-workspace-add-location = navigate /?preview=blank&preview_layout=a&state=blank-workspace-add-location#/library ;; click [data-empty-action=add-location] -> expect [data-dialog=new-location]
 
 # Navigation: expandable side rail and top bar
 rail-collapsed = navigate /?preview=default&preview_layout=a&preview_rail=collapsed&state=rail-collapsed#/library -> expect html[data-rail=collapsed] [data-nav=library]
@@ -129,6 +132,7 @@ top-bar-search = navigate /?preview=default&preview_layout=c&state=top-bar-searc
 | `library-sort-count` | Sort by preaching count. |
 | `library-filter-alias` | Filter matches an alias (Riverbend Main finds Riverbend Chapel). |
 | `library-filter-no-match` | No-match state for the location filter. |
+| `library-include-archived` | The Include archived switch turned on in the Library header. It is off by default, labelled, a native checkbox with `role="switch"`, and the place counts are fetched again with `include_archived=true`. |
 
 ### Location history
 
@@ -140,6 +144,7 @@ top-bar-search = navigate /?preview=default&preview_layout=c&state=top-bar-searc
 | `history-sermon-at-two-locations` | Lakeside Hall: Grace Enough for Today also appears here (a sermon at two locations). |
 | `history-no-location` | No location fallback: the NULL-place event and the event-less sermon. |
 | `history-empty-location` | A location with no preachings: empty state with an Add preaching action. |
+| `history-include-archived` | Riverbend Chapel's history with the switch on: the archived sermon The Old Well, Retired appears as a row flagged Archived. With the switch off (every other history state) it is absent. |
 
 ### Sermon detail
 
@@ -199,6 +204,7 @@ top-bar-search = navigate /?preview=default&preview_layout=c&state=top-bar-searc
 | `search-grouped` | Results grouped by location; a sermon shows every location and date. |
 | `search-no-match` | No-match search state. |
 | `search-typed` | Typing into the search box. |
+| `search-include-archived` | Search for "Old Well" with the Include archived switch turned on: the archived sermon is found and flagged. Without the switch the same query finds nothing. |
 
 ### Navigation and layouts
 
