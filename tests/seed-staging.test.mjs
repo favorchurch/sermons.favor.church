@@ -179,8 +179,11 @@ test('the seed covers every location case through the real places API', async ()
   const events = f.call('GET', f.w(`/events?sermon_id=${seed.seedId(workspace.id, 'sermon:repeat')}&place_id=${placeId('hilltop')}`), 'viewer');
   assert.equal((await events).json.events.length, 3);
   const hilltop = byId[placeId('hilltop')];
-  assert.deepEqual([hilltop.event_count, hilltop.sermon_count], [6, 4], '3 repeat events + shepherd, well and quiet; 4 unique sermons');
-  assert.deepEqual([hilltop.first_preached_on, hilltop.last_preached_on], ['2025-11-09', '2026-08-16']);
+  // The seeded "quiet" sermon is archived, so it counts only with include_archived=true.
+  assert.deepEqual([hilltop.event_count, hilltop.sermon_count], [5, 3], '3 repeat events + shepherd and well; 3 unique live sermons');
+  const withArchived = (await f.call('GET', f.w('/places?include_archived=true'), 'viewer')).json.places.find(p => p.id === placeId('hilltop'));
+  assert.deepEqual([withArchived.event_count, withArchived.sermon_count], [6, 4], 'the archived quiet sermon adds one event and one sermon');
+  assert.deepEqual([withArchived.first_preached_on, withArchived.last_preached_on], ['2025-11-09', '2026-08-16']);
   // One sermon preached at two locations appears under both.
   const grace = seed.seedId(workspace.id, 'sermon:grace');
   const graceEvents = (await f.call('GET', f.w(`/events?sermon_id=${grace}`), 'viewer')).json.events;

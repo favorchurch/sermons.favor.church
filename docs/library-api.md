@@ -23,11 +23,11 @@ All routes live under `/api/workspaces/:workspaceId`. Ids are UUIDs.
 | GET/POST | `/sermons/:id/versions` | `label`, `source_type` (`google_doc`\|`pdf`\|`external`), `source_url` (https), `google_document_id` |
 | PATCH | `/sermons/:id/versions/:vid` | `label`; source fields only while `indexing_state` is `not_indexed` (else `409 source_locked`) |
 | GET/POST | `/sermons/:id/events` | `preached_on`, `date_precision`, `raw_date`, `occasion`, `version_id`, `place_id` (a place of this workspace, or `null` for no location). POST refuses an exact repeat of an existing occasion (same sermon, `place_id` or null, `preached_on`, `raw_date` and `date_precision`) with `409 duplicate_occasion`; `version_id` and `occasion` are not part of that identity |
-| GET | `/events` | calendar and filters: `year`, `month` (needs `year`), `sermon_id`, `place_id` (`none` lists events with no location), `limit`, `offset` |
+| GET | `/events` | calendar and filters: `year`, `month` (needs `year`), `sermon_id`, `place_id` (`none` lists events with no location), `include_archived` (`true`/`false`; with a `place_id` filter, archived sermons' events are listed only when `true`), `limit`, `offset` |
 | GET/PATCH/DELETE | `/events/:eid` | |
-| GET | `/places` | every place, empty ones included, plus `fallback` (see Locations) |
+| GET | `/places` | every place, empty ones included, plus `fallback` (see Locations). `include_archived=true` counts archived sermons too |
 | POST | `/places` | `display_name` (required, 120), optional `city` (120), `country` (120), `cover` (integer 0-5, a preset colour theme). A blank `city` or `country` is stored as null |
-| GET | `/places/:id` | one place, same shape as a list entry |
+| GET | `/places/:id` | one place, same shape as a list entry; takes `include_archived` like the list |
 | PATCH | `/places/:id` | any of `display_name`, `city`, `country`, `cover` (`null` clears the last three); `400 empty_update` for an empty body. Changes metadata in place: the place id, its aliases and its events are untouched. A name that matches another place's name or alias (any case) is `409 name_in_use`. A name-only edit audits as `place.rename`, anything else as `place.update` |
 | POST | `/places/:id/thumbnail` | raw image body, Editor and above. See Place thumbnails |
 | GET | `/places/:id/thumbnail` | any member; streams the image. `404` when the place has none |
@@ -55,7 +55,7 @@ A place is a location. Each place in `GET /places` and `GET /places/:id` carries
 | `sermon_count` | unique sermons preached at this place (a sermon preached five times here counts once) |
 | `first_preached_on`, `first_date_precision`, `last_preached_on`, `last_date_precision` | earliest and latest recorded date, with the precision it was recorded at. Only `exact`, `month` and `year` dates qualify: `unknown` and `needs_review` dates never become first or last. On the same day the more precise date is reported. All four are `null` when no event qualifies |
 
-A place with no events is listed with `event_count` 0, `sermon_count` 0 and null dates. Counts cover events of sermons that are not deleted; archived sermons count. They are computed on read.
+A place with no events is listed with `event_count` 0, `sermon_count` 0 and null dates. Counts cover events of sermons that are not deleted. Archived sermons are left out by default (counts, `first_*` and `last_*` dates, and the fallback below) and are included only with `include_archived=true` on `GET /places` or `GET /places/:id`. The only accepted values are `true` and `false`; anything else is `400`. Merge previews and merge counts are unaffected and still count every event. Counts are computed on read.
 
 `GET /places` also returns `fallback`, the summary for preaching with no location. It is computed on read and creates no place row or other record:
 
@@ -66,7 +66,9 @@ A place with no events is listed with `event_count` 0, `sermon_count` 0 and null
 | `eventless_sermon_count` | sermons that have no event at all (a subset of `sermon_count`) |
 | `first_preached_on`, `first_date_precision`, `last_preached_on`, `last_date_precision` | as for a place, over the null-place events |
 
-List the fallback's events with `GET /events?place_id=none`.
+The fallback follows the same `include_archived` switch: archived sermons' null-place events and archived event-less sermons count only with `include_archived=true`.
+
+List the fallback's events with `GET /events?place_id=none`. A location's history, `GET /events?place_id=:id` or `place_id=none`, also leaves out events of archived sermons unless `include_archived=true`. Without a `place_id` filter the calendar still lists archived sermons' events, each flagged with `sermon_archived`.
 
 ## Place thumbnails
 
