@@ -263,7 +263,8 @@ function libraryFixtureSql() {
     VALUES(${q(id)},${q(w)},${q(sermon)},${q(label)},${q(type)},${q(doc)},${q(state)},${state === 'not_indexed' ? 'NULL' : q(ownerId)},${state === 'not_indexed' ? 'NULL' : 'CURRENT_TIMESTAMP'})`);
   version(VERSION.alpha, W.alpha, SERMON.alpha, 'QA original', 'google_doc', 'indexed', A.owner.id, `qa-doc-alpha-${RUN}`);
   version(VERSION.alphaRevoked, W.alpha, SERMON.alpha, 'QA revoked copy', 'google_doc', 'revoked', A.owner.id, `qa-doc-revoked-${RUN}`);
-  version(VERSION.alphaPdf, W.alpha, SERMON.alpha, 'QA pdf', 'pdf', 'not_indexed', null, null);  version(VERSION.beta, W.beta, SERMON.beta, 'QA original', 'google_doc', 'indexed', A.outsider.id, `qa-doc-beta-${RUN}`);
+  version(VERSION.alphaPdf, W.alpha, SERMON.alpha, 'QA pdf', 'pdf', 'not_indexed', null, null);
+  version(VERSION.beta, W.beta, SERMON.beta, 'QA original', 'google_doc', 'indexed', A.outsider.id, `qa-doc-beta-${RUN}`);
   const note = (w, sermon, v, body) => s.push(`INSERT INTO note_texts(workspace_id,sermon_id,version_id,body,consent_at)
     SELECT workspace_id,sermon_id,id,${q(body)},index_consent_at FROM sermon_versions WHERE workspace_id=${q(w)} AND id=${q(v)}`);
   note(W.alpha, SERMON.alpha, VERSION.alpha, NOTE.alpha);
@@ -428,7 +429,7 @@ async function qaRequestRules() {
   const put = await http('PUT', '/api/me', { cookie });
   check('CSRF-5', 'Unsupported method (PUT) -> 405', put.status === 405, `status ${put.status}`);
   const del = await http('DELETE', '/api/me', { cookie });
-  check('CSRF-5b','DELETE on a route with no delete handler -> 404 and the session survives', del.status === 404 && (await http('GET', '/api/me', { cookie })).status === 200, `status ${del.status}`);
+  check('CSRF-5b', 'DELETE on a route with no delete handler -> 404 and the session survives', del.status === 404 && (await http('GET', '/api/me', { cookie })).status === 200, `status ${del.status}`);
   const text = await http('POST', `/api/workspaces/${W.alpha}/invitations`, { cookie, body: 'email=x', json: false, headers: { 'content-type': 'text/plain' } });
   check('CSRF-6', 'Non-JSON invitation body -> 400', text.status === 400, `status ${text.status}`);
   const big = await http('POST', `/api/workspaces/${W.alpha}/invitations`, { cookie, body: { email: email('big'), role: 'viewer', pad: 'x'.repeat(9000) } });
@@ -623,7 +624,7 @@ const STATE_SQL = `SELECT
   (SELECT COUNT(*) FROM import_review_batches WHERE workspace_id IN (${q(W.alpha)}, ${q(W.beta)})) AS imports,
   (SELECT COUNT(*) FROM note_texts WHERE workspace_id IN (${q(W.alpha)}, ${q(W.beta)})) AS notes,
   (SELECT COUNT(*) FROM audit_events WHERE workspace_id IN (${q(W.alpha)}, ${q(W.beta)})) AS audits`;
-const expectedState =() => ({
+const expectedState = () => ({
   a_title: `QA alpha sermon ${RUN}`, a_active: 1, b_title: `QA beta sermon ${RUN}`, b_active: 1, sermons: 2, versions: 4, a_label: 'QA original',
   pdf_state: 'not_indexed:-', a_state: 'indexed', b_state: 'indexed', events: 2, a_event: `QA alpha occasion/${PLACE.alpha}`, b_event: `QA beta occasion/${PLACE.beta}`,
   places: 3, a_place: `QA alpha hall ${RUN}`, b_place: `QA beta hall ${RUN}`, merges: 0, imports: 0, notes: 3, audits: 0
@@ -765,7 +766,7 @@ async function qaSearchNoLeak() {
 }
 
 // ---------- leak scan ----------
-function scanForLeaks(label,{ headers, text: body, expected = [] }) {
+function scanForLeaks(label, { headers, text: body, expected = [] }) {
   const hits = [];
   const exempt = line => /^(location|set-cookie):/i.test(line) ? expected.reduce((l, s) => l.split(s).join(''), line) : line;
   const text = headers.split('\n').map(exempt).join('\n') + '\n' + body;
@@ -799,8 +800,8 @@ async function main({ readConfig = () => readFile(join(ROOT, 'wrangler.jsonc'), 
   await loadOwnerTriggers();
   const [migrated] = await d1Rows(`SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('sermon_scripture_refs', 'place_merges', 'import_review_rows', 'note_texts', 'note_reference_tokens')`);
   if (migrated.n !== 5) throw new Error('the staging D1 is missing migrations 0004-0006 (library, notes index, import review). Apply them and deploy the matching Worker first: pnpm exec wrangler d1 migrations apply DB --env staging --remote');
-  const [located] = await d1Rows(`SELECT COUNT(*) AS n FROM pragma_table_info('places') WHERE name IN ('city', 'country', 'cover', 'thumbnail_key', 'thumbnail_content_type', 'thumbnail_updated_at')`);
-  if (located.n !== 6) throw new Error('the staging D1 is missing migration 0010 (location metadata and thumbnails). Apply it and deploy the matching Worker first: pnpm exec wrangler d1 migrations apply DB --env staging --remote');
+  const [located] = await d1Rows(`SELECT COUNT(*) AS n FROM pragma_table_info('places') WHERE name IN ('city', 'country', 'cover', 'thumbnail_key', 'thumbnail_content_type', 'thumbnail_updated_at', 'thumbnail_version')`);
+  if (located.n !== 7) throw new Error('the staging D1 is missing migration 0010 (location metadata and thumbnails). Apply it and deploy the matching Worker first: pnpm exec wrangler d1 migrations apply DB --env staging --remote');
   results.length = 0; // a second in-process run (the tests) must not inherit the first run's rows
   console.log(`Staging auth QA against ${ORIGIN} (staging D1 only)`);
   console.log('Removing leftover synthetic rows, then seeding...');

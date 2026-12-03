@@ -10,7 +10,7 @@ import {
 
 type PlaceRow = {
   id: string; display_name: string; city: string | null; country: string | null; cover: number | null;
-  created_at: string; updated_at: string | null; thumbnail_content_type: string | null; thumbnail_updated_at: string | null;
+  created_at: string; updated_at: string | null; thumbnail_content_type: string | null; thumbnail_version: number;
   thumbnail_key: string | null; alias_json: string; total_event_count: number;
   event_count: number; sermon_count: number; first_json: string | null; last_json: string | null;
 };
@@ -29,7 +29,7 @@ const IN_PLACE = 'e.workspace_id = p.workspace_id AND e.place_id = p.id';
 const NO_PLACE = 'e.workspace_id = ?1 AND e.place_id IS NULL';
 
 const PLACE_SELECT = `SELECT p.id, p.display_name, p.city, p.country, p.cover, p.created_at, p.updated_at,
-    p.thumbnail_content_type, p.thumbnail_updated_at, p.thumbnail_key,
+    p.thumbnail_content_type, p.thumbnail_version, p.thumbnail_key,
     (SELECT json_group_array(alias) FROM (SELECT a.alias FROM place_aliases a
       WHERE a.workspace_id = p.workspace_id AND a.place_id = p.id ORDER BY a.alias COLLATE NOCASE)) AS alias_json,
     (SELECT COUNT(*) FROM preaching_events e WHERE e.workspace_id = p.workspace_id AND e.place_id = p.id) AS total_event_count,
@@ -50,10 +50,14 @@ function dateFields(firstJson: string | null, lastJson: string | null) {
   };
 }
 
-/** Client view of a place. Never carries the storage key; `has_thumbnail` says whether the thumbnail route has bytes. */
+/** Client view of a place. Never carries the storage key; `has_thumbnail` says whether the thumbnail route has bytes and `thumbnail_version` (null without one) changes on every upload. */
 function placeDto(row: PlaceRow) {
-  const { alias_json, first_json, last_json, thumbnail_key, thumbnail_content_type, total_event_count, ...rest } = row;
-  return { ...rest, aliases: JSON.parse(alias_json) as string[], has_thumbnail: thumbnail_key !== null, ...dateFields(first_json, last_json) };
+  const { alias_json, first_json, last_json, thumbnail_key, thumbnail_content_type, thumbnail_version, total_event_count, ...rest } = row;
+  const has_thumbnail = thumbnail_key !== null;
+  return {
+    ...rest, aliases: JSON.parse(alias_json) as string[], has_thumbnail,
+    thumbnail_version: has_thumbnail ? thumbnail_version : null, ...dateFields(first_json, last_json)
+  };
 }
 
 export async function loadPlace(c: Ctx, id: string): Promise<PlaceRow | null> {

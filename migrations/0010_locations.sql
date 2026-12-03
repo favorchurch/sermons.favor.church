@@ -10,5 +10,7 @@ ALTER TABLE places ADD COLUMN thumbnail_key TEXT;
 ALTER TABLE places ADD COLUMN thumbnail_content_type TEXT
   CHECK(thumbnail_content_type IS NULL OR thumbnail_content_type IN ('image/png', 'image/jpeg', 'image/webp'));
 ALTER TABLE places ADD COLUMN thumbnail_updated_at TEXT;
+-- thumbnail_version only ever goes up (one per upload, never reset), so a client can tell a replaced image apart.
+ALTER TABLE places ADD COLUMN thumbnail_version INTEGER NOT NULL DEFAULT 0 CHECK(thumbnail_version >= 0);
 CREATE INDEX idx_preaching_place_sermon ON preaching_events(workspace_id, place_id, sermon_id);
 CREATE INDEX idx_preaching_sermon_occasion ON preaching_events(workspace_id, sermon_id, place_id, preached_on);
