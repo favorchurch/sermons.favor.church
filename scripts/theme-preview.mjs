@@ -194,6 +194,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const options = parseArgs(process.argv.slice(2));
     const { server, db } = await createPreviewServer(options);
     server.on('close', () => db.close());
+    server.once('error', error => { console.error(error instanceof Error ? error.message : 'Unable to start theme preview'); db.close(); process.exitCode = 1; });
     server.listen(options.port, '127.0.0.1', () => console.log(`Theme preview at http://127.0.0.1:${options.port}/ (${options.signedOut ? 'signed out' : 'preview owner'}, layout ${options.layout}${options.empty ? ', empty' : ''})`));
     for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => server.close());
   } catch (error) {

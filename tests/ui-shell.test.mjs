@@ -1550,3 +1550,264 @@ test('Add preaching: a duplicate occasion is a message on the form, the button c
     assert.equal(f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE workspace_id = ?', [ids.w1])[0].n, before);
   } finally { f.db.close(); }
 });
+
+
+// ---------------------------------------------------------------- directory totals, sort and filter, pending save, thumbnails
+
+const { filterAndSortLocations, validateThumbnailFile } = await import(J('locations-model.js'));
+const SERMON_B = 'c0000000-0000-4000-8000-0000000000b3';
+function seedTotals(f) {
+  f.db.execute('UPDATE places SET city = ?, country = ? WHERE id = ?', ['Manila', 'Philippines', ids.place1]);
+  f.db.execute('INSERT INTO sermons(id,workspace_id,title) VALUES (?,?,?)', [SERMON_B, ids.w1, 'Second Sermon']);
+  const insert = (n, sermon, place, day) => f.db.execute('INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?,?)',
+    ['f0000000-0000-4000-8000-0000000000c' + n, ids.w1, sermon, null, place, day, 'exact']);
+  insert(1, ids.sermon1, ids.place1, '2025-06-01');
+  insert(2, SERMON_B, ids.place1, '2025-04-01');
+  insert(3, ids.sermon1, null, '2024-01-07');
+}
+
+test('Library shows unique sermons, preaching totals, city, country and dates in every view, and No location appears last without an edit control', async () => {
+  const f = await fixture();
+  try {
+    seedTotals(f);
+    const dom = await mountApp(f, 'editor', { hash: '#/library' });
+    const cards = all(dom.root, e => e.hasAttribute('data-location-card'));
+    assert.deepEqual(cards.map(c => c.getAttribute('data-location-id')), [ids.place1, 'none'], 'No location is listed, and last');
+    assert.match(textOf(cards[0]), /Manila, Philippines/);
+    assert.match(textOf(cards[0]), /2 sermons · 3 preachings/);
+    assert.match(textOf(cards[0]), /Last preached Jun 1, 2025/);
+    assert.match(textOf(cards[1]), /No location/);
+    assert.match(textOf(cards[1]), /1 sermon · 1 preaching/);
+    assert.equal(all(cards[0], e => e.getAttribute('data-action') === 'edit-location').length, 1, 'a real location can be edited');
+    assert.equal(all(cards[1], e => e.getAttribute('data-action') === 'edit-location').length, 0, 'the fallback cannot');
+
+    dom.go('#/library/rows');
+    const rows = all(dom.root, e => e.hasClass('quick-row'));
+    assert.equal(rows.length, 2);
+    assert.match(textOf(rows[0]), /Manila, Philippines/);
+    assert.match(textOf(rows[0]), /2 sermons/);
+    assert.match(textOf(rows[0]), /3 preachings/);
+
+    dom.go('#/library/table');
+    const tr = all(dom.root, e => e.tag === 'tr' && e.hasClass('clickable-row'))[0];
+    const cell = label => textOf(one(tr, e => e.getAttribute('data-label') === label)).trim();
+    assert.deepEqual([cell('Unique sermons'), cell('Preachings'), cell('First preached'), cell('Last preached')], ['2', '3', 'Mar 9, 2025', 'Jun 1, 2025']);
+  } finally { f.db.close(); }
+});
+
+test('filterAndSortLocations sorts by recent, name and preaching count, filters by name, city and alias, and keeps No location last', () => {
+  const place = (id, display_name, event_count, sermon_count, last, extra = {}) => ({
+    id, display_name, event_count, sermon_count, last_preached_on: last, last_date_precision: last ? 'exact' : 'unknown', isFallback: false, ...extra
+  });
+  const list = () => [
+    place('b', 'Bravo Hall', 5, 2, '2026-01-01', { city: 'Cebu', aliases: ['The Bravo'] }),
+    place('a', 'Alpha Chapel', 1, 1, '2026-03-01'),
+    place('c', 'Charlie Center', 3, 3, '2026-02-01'),
+    place('d', 'Delta Empty', 0, 0, null),
+    place('none', 'No location', 9, 9, '2027-01-01', { isFallback: true })
+  ];
+  const order = options => filterAndSortLocations(list(), options).map(p => p.id).join(',');
+  assert.equal(order({ sort: 'recent' }), 'a,c,b,d,none');
+  assert.equal(order({ sort: 'name' }), 'a,b,c,d,none');
+  assert.equal(order({ sort: 'count' }), 'b,c,a,d,none');
+  assert.equal(order({ query: 'charlie' }), 'c', 'by display name');
+  assert.equal(order({ query: 'CEB' }), 'b', 'by city, case-insensitive and partial');
+  assert.equal(order({ query: 'the bravo' }), 'b', 'by alias');
+  assert.equal(order({ query: 'zzz' }), '');
+});
+
+test('validateThumbnailFile accepts PNG, JPEG and WebP up to 2 MB and refuses other types and larger files', () => {
+  const MB = 1024 * 1024;
+  for (const type of ['image/png', 'image/jpeg', 'image/webp']) assert.equal(validateThumbnailFile({ type, size: 2 * MB }), '');
+  assert.equal(validateThumbnailFile(null), '');
+  assert.match(validateThumbnailFile({ type: 'image/gif', size: 10 }), /PNG, JPEG or WebP/);
+  assert.match(validateThumbnailFile({ type: 'image/png', size: 2 * MB + 1 }), /2 MB or smaller/);
+});
+
+test('Create location needs a name, saves city and country with no sermons, and checks a thumbnail before upload', async () => {
+  const f = await fixture();
+  try {
+    const dom = await mountApp(f, 'editor', { hash: '#/locations' });
+    one(dom.root, e => e.getAttribute('data-action') === 'new-location').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const form = one(dialog, e => e.tag === 'form');
+    form.dispatch('submit');
+    await until(() => /Enter a location name/.test(textOf(dialog)), 'the name error');
+    assert.ok(dialog.open);
+    assert.equal(f.db.query('SELECT COUNT(*) AS n FROM places WHERE workspace_id = ?', [ids.w1])[0].n, 1, 'nothing saved');
+
+    const file = one(dialog, e => e.getAttribute('type') === 'file');
+    file.files = [{ type: 'image/gif', size: 10, name: 'x.gif' }];
+    file.dispatch('change');
+    assert.equal(file.getAttribute('aria-invalid'), 'true');
+    assert.match(textOf(dialog), /PNG, JPEG or WebP/);
+    file.files = [{ type: 'image/png', size: 2 * 1024 * 1024 + 1, name: 'big.png' }];
+    file.dispatch('change');
+    assert.match(textOf(dialog), /2 MB or smaller/);
+
+    const named = name => one(dialog, e => e.getAttribute('name') === name);
+    named('display_name').value = 'Annex';
+    named('city').value = 'Cebu';
+    named('country').value = 'Philippines';
+    file.files = [];
+    file.dispatch('change');
+    form.dispatch('submit');
+    await until(() => !dialog.open, 'dialog closed');
+    const row = f.db.query("SELECT display_name, city, country FROM places WHERE workspace_id = ? AND display_name = 'Annex'", [ids.w1])[0];
+    assert.deepEqual({ ...row }, { display_name: 'Annex', city: 'Cebu', country: 'Philippines' });
+    await until(() => /Annex/.test(textOf(dom.root)), 'the new location is listed');
+  } finally { f.db.close(); }
+});
+
+test('Edit location is offered to an editor on a real location history, never on No location', async () => {
+  const f = await fixture();
+  try {
+    seedTotals(f);
+    const dom = await mountApp(f, 'editor', { hash: '#/locations/' + ids.place1 });
+    const edits = () => all(dom.root, e => e.getAttribute('data-action') === 'edit-location').length;
+    assert.equal(edits(), 1);
+    dom.go('#/locations/none');
+    assert.equal(edits(), 0, 'the fallback is never editable');
+    assert.equal(all(dom.root, e => e.getAttribute('data-action') === 'add-preaching').length, 1, 'but a preaching can still be added without a location');
+  } finally { f.db.close(); }
+});
+
+test('Add preaching disables its button while saving, and a second submit adds nothing', async () => {
+  const f = await fixture();
+  try {
+    const real = realApi(f, 'editor');
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    let posts = 0;
+    const api = { ...real, post: (path, ...rest) => (/\/events$/.test(path) ? (posts++, gate.then(() => real.post(path, ...rest))) : real.post(path, ...rest)) };
+    const dom = await mountApp(f, 'editor', { hash: '#/locations/' + ids.place1, api });
+    const before = f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE workspace_id = ?', [ids.w1])[0].n;
+    one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const choose = one(dialog, e => e.getAttribute('name') === 'sermon_id');
+    choose.value = ids.sermon1; choose.dispatch('change');
+    one(dialog, e => e.getAttribute('name') === 'preached_on').value = '2026-02-01';
+    const form = one(dialog, e => e.tag === 'form');
+    const save = one(dialog, e => e.tag === 'button' && textOf(e) === 'Save preaching');
+    form.dispatch('submit');
+    await until(() => posts === 1, 'the request is in flight');
+    assert.equal(save.hasAttribute('disabled'), true, 'disabled while pending');
+    form.dispatch('submit');
+    await settle();
+    assert.equal(posts, 1, 'a second submit does not send another request');
+    release();
+    await until(() => !dialog.open, 'dialog closed');
+    assert.equal(f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE workspace_id = ?', [ids.w1])[0].n, before + 1);
+  } finally { f.db.close(); }
+});
+
+
+// ---------------------------------------------------------------- review follow-ups: focus, partial saves, stale refresh, event place
+
+const { editEventDialog } = await import(J('views/dialogs.js'));
+
+test('changing the Library view keeps keyboard focus on the view button instead of jumping to the heading', async () => {
+  const f = await fixture();
+  try {
+    const dom = await mountApp(f, 'viewer', { hash: '#/library' });
+    const rowsButton = one(dom.root, e => e.getAttribute('data-view-option') === 'rows');
+    rowsButton.focus();
+    rowsButton.dispatch('click');
+    assert.ok(all(dom.root, e => e.hasClass('location-quick-row')).length > 0, 'Quick rows is showing');
+    assert.equal(dom.document.activeElement.getAttribute('data-view-option'), 'rows', 'focus stays on the button');
+  } finally { f.db.close(); }
+});
+
+test('Add preaching: a failed log after creating a sermon locks the draft, and closing still refreshes the lists', async () => {
+  const f = await fixture();
+  try {
+    const real = realApi(f, 'editor');
+    const api = { ...real, post: (path, ...rest) => (/\/events$/.test(path) ? Promise.reject(new ApiError(400, 'invalid_request', 'preached_on')) : real.post(path, ...rest)) };
+    const dom = await mountApp(f, 'editor', { hash: '#/library', api });
+    const before = dom.app.state.items.length;
+    one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const named = name => one(dialog, e => e.getAttribute('name') === name);
+    named('title').value = 'Draft That Stays';
+    named('preached_on').value = '2026-02-01';
+    one(dialog, e => e.tag === 'form').dispatch('submit');
+    await until(() => f.db.query("SELECT COUNT(*) AS n FROM sermons WHERE title = 'Draft That Stays'")[0].n === 1, 'the sermon was created');
+    await settle();
+    assert.ok(dialog.open, 'stays open on the failed log');
+    assert.equal(named('title').hasAttribute('disabled'), true, 'the created draft cannot be retitled by a retry');
+    assert.equal(dom.app.state.items.length, before, 'not refreshed yet');
+    one(dialog, e => e.tag === 'button' && textOf(e) === 'Cancel').dispatch('click');
+    await until(() => dom.app.state.items.length === before + 1, 'closing after a partial save refreshes the library');
+  } finally { f.db.close(); }
+});
+
+test('a location whose thumbnail upload failed is still listed after the dialog is closed', async () => {
+  const f = await fixture();
+  try {
+    const real = realApi(f, 'editor');
+    const api = { ...real, postBinary: () => Promise.reject(new ApiError(415, 'unsupported_media_type')) };
+    const dom = await mountApp(f, 'editor', { hash: '#/locations', api });
+    one(dom.root, e => e.getAttribute('data-action') === 'new-location').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    one(dialog, e => e.getAttribute('name') === 'display_name').value = 'Annex';
+    const file = one(dialog, e => e.getAttribute('type') === 'file');
+    file.files = [{ type: 'image/png', size: 10, name: 'a.png' }];
+    file.dispatch('change');
+    one(dialog, e => e.tag === 'form').dispatch('submit');
+    await until(() => file.getAttribute('aria-invalid') === 'true', 'the thumbnail error');
+    assert.ok(dialog.open);
+    assert.equal(f.db.query("SELECT COUNT(*) AS n FROM places WHERE display_name = 'Annex'")[0].n, 1, 'the location itself was saved');
+    assert.ok(!/Annex/.test(textOf(dom.root)), 'not listed yet');
+    one(dialog, e => e.tag === 'button' && textOf(e) === 'Cancel').dispatch('click');
+    await until(() => /Annex/.test(textOf(dom.root)), 'the saved location is listed');
+  } finally { f.db.close(); }
+});
+
+test('an older library refresh that lands late cannot overwrite a newer one', async () => {
+  const f = await fixture();
+  try {
+    const real = realApi(f, 'editor');
+    let placeReads = 0;
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const api = {
+      ...real,
+      get: (path, ...rest) => {
+        const answer = real.get(path, ...rest);
+        if (/\/places$/.test(path) && ++placeReads === 2) return answer.then(value => gate.then(() => value)); // the first refresh, held
+        return answer;
+      }
+    };
+    const dom = await mountApp(f, 'editor', { hash: '#/locations', api });
+    const create = async name => {
+      one(dom.root, e => e.getAttribute('data-action') === 'new-location').dispatch('click');
+      const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+      one(dialog, e => e.getAttribute('name') === 'display_name').value = name;
+      one(dialog, e => e.tag === 'form').dispatch('submit');
+      await until(() => !dialog.open, 'dialog closed');
+    };
+    await create('Annex'); // its refresh is the held read: it only sees Annex
+    await until(() => placeReads === 2, 'the first refresh is in flight');
+    await create('Bravo'); // its refresh finishes first and sees both
+    await until(() => dom.app.state.places.some(p => p.display_name === 'Bravo'), 'the newer refresh applied');
+    release();
+    await settle(); await settle();
+    assert.ok(dom.app.state.places.some(p => p.display_name === 'Bravo'), 'the stale answer did not replace the newer list');
+  } finally { f.db.close(); }
+});
+
+test('Edit preaching keeps an event on its own location even when the places list lacks it', async () => {
+  const f = await fixture();
+  try {
+    const dom = await mountApp(f, 'editor', { hash: '#/library' });
+    const sent = [];
+    const event = { id: ids.event1, place_id: ids.place1, place_name: 'Harbor Chapel', preached_on: '2025-03-09', date_precision: 'exact', occasion: '' };
+    editEventDialog({ client: { updateEvent: async (id, fields) => { sent.push(fields); } }, event, places: [], onSaved() {} });
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    one(dialog, e => e.getAttribute('name') === 'occasion').value = 'Easter';
+    one(dialog, e => e.tag === 'form').dispatch('submit');
+    await until(() => sent.length === 1, 'saved');
+    assert.equal(sent[0].place_id, ids.place1, 'the location is not silently cleared');
+    assert.equal(sent[0].occasion, 'Easter');
+  } finally { f.db.close(); }
+});

@@ -28,6 +28,7 @@ export function actions(dialogApi, submitLabel, { danger = false, cancelFirst = 
 export function wireForm({ form, submit, formError, fields, save, dialog, onDone }) {
   form.addEventListener('submit', async event => {
     event.preventDefault();
+    if (form.getAttribute('aria-busy') === 'true') return; // a save is already running: Enter must not send it twice
     formError.textContent = '';
     formError.setAttribute('hidden', '');
     Object.values(fields).forEach(f => f.setError(''));
@@ -179,7 +180,7 @@ async function attachPdfAsNewVersion(client, sermonId, file, dateStr) {
  * Preselects contextual location/sermon, lets the user pick an existing sermon or create one,
  * pick a location (or No location), date with precision, and optional PDF notes.
  */
-export function addPreachingDialog({ client, places = [], sermons = [], defaultPlaceId = null, defaultSermonId = null, defaultDate = localToday(), onSaved }) {
+export function addPreachingDialog({ client, places = [], sermons = [], defaultPlaceId = null, defaultSermonId = null, defaultDate = localToday(), onSaved, onPartial }) {
   const initialPlace = defaultPlaceId && defaultPlaceId !== NO_LOCATION_ID ? defaultPlaceId : '';
   let knownPlaces = [...places];
   const placeChoices = list => [
@@ -269,6 +270,10 @@ export function addPreachingDialog({ client, places = [], sermons = [], defaultP
 
   let savedResult = null;
   let createdSermonId = null;
+  let wrote = false; // a location, sermon or preaching exists on the server even if a later step failed
+  let completed = false;
+  // Closing after a partial save still refreshes the lists, so what was created is visible.
+  opened.dialog.addEventListener('close', () => { if (wrote && !completed) onPartial?.(); });
 
   wireForm({
     form, submit, formError, dialog: opened,
@@ -302,6 +307,7 @@ export function addPreachingDialog({ client, places = [], sermons = [], defaultP
       let placeId = place.control.value || null;
       if (placeId === '__new__') {
         const created = await client.createPlace(newPlace.control.value);
+        wrote = true;
         knownPlaces = [...knownPlaces, created];
         place.control.replaceChildren(...placeChoices(knownPlaces));
         place.control.value = placeId = created.id;
@@ -315,6 +321,9 @@ export function addPreachingDialog({ client, places = [], sermons = [], defaultP
           ...(refs.length ? { scripture_references: refs } : {})
         });
         sermonId = createdSermonId = created.id;
+        wrote = true;
+        // The draft now exists: keep its title and choice fixed so a retry cannot silently reuse a stale title.
+        for (const control of [newTitle.control, newScripture.control, sermonSelect.control]) control.setAttribute('disabled', '');
       }
       // Log the occasion first so a 409 duplicate_occasion rejects cleanly before uploading any PDF.
       const logged = await client.logPreaching(sermonId, {
@@ -323,19 +332,29 @@ export function addPreachingDialog({ client, places = [], sermons = [], defaultP
         place_id: placeId,
         occasion: occasion.control.value
       });
+      wrote = true;
       if (pdfFile) {
+        let version = null;
         try {
-          const version = await attachPdfAsNewVersion(client, sermonId, pdfFile, preachedOn);
-          if (logged?.id && version?.id && client.updateEvent) {
-            await client.updateEvent(logged.id, { version_id: version.id });
-          }
+          version = await attachPdfAsNewVersion(client, sermonId, pdfFile, preachedOn);
         } catch (error) {
           // The preaching itself was already saved; surface the PDF upload failure clearly.
           savedResult = { sermonId, placeId: placeId || NO_LOCATION_ID, event: logged, pdfFailed: describeError(error) };
+          completed = true;
           return;
         }
+        if (logged?.id && version?.id && client.updateEvent) {
+          try {
+            await client.updateEvent(logged.id, { version_id: version.id });
+          } catch (error) {
+            savedResult = { sermonId, placeId: placeId || NO_LOCATION_ID, event: logged, pdfLinkFailed: describeError(error) };
+            completed = true;
+            return;
+          }
+        }
       }
-      savedResult = { sermonId, placeId: placeId || NO_LOCATION_ID, event: logged, pdfFailed: null };
+      savedResult = { sermonId, placeId: placeId || NO_LOCATION_ID, event: logged, pdfFailed: null, pdfLinkFailed: null };
+      completed = true;
     },
     onDone: () => onSaved?.(savedResult)
   });
@@ -358,11 +377,15 @@ export function logPreachingDialog({ client, sermon, places = [], defaultPlaceId
 /** Edit a single preaching occasion. Only this occasion is modified; sermon metadata stays untouched. */
 export function editEventDialog({ client, event, places = [], versions = [], onSaved }) {
   const initialPlace = event.place_id || '';
+  // The event's own location may be missing from a stale list; keep it selectable so a save never moves it to No location.
+  const knownPlaces = initialPlace && !places.some(p => p.id === initialPlace)
+    ? [...places, { id: initialPlace, display_name: event.place_name || 'Current location' }]
+    : places;
   const place = field({
     label: 'Location', name: 'place_id', autofocus: true,
     children: [
       h('option', { value: '', selected: !initialPlace }, 'No location'),
-      ...places.map(p => h('option', { value: p.id, selected: p.id === initialPlace }, p.display_name))
+      ...knownPlaces.map(p => h('option', { value: p.id, selected: p.id === initialPlace }, p.display_name))
     ]
   });
   place.control.value = initialPlace;
@@ -448,7 +471,7 @@ export function editEventDialog({ client, event, places = [], versions = [], onS
 }
 
 /** Create or edit a location: name, city, country, illustrated cover swatch, and optional thumbnail upload/remove. */
-export function locationDialog({ client, place = null, onSaved }) {
+export function locationDialog({ client, place = null, onSaved, onPartial }) {
   const editing = Boolean(place);
   const name = field({ label: 'Location name', name: 'display_name', value: place?.display_name || '', required: true, maxlength: 120, autofocus: true });
   const city = field({ label: 'City', name: 'city', value: place?.city || '', maxlength: 120 });
@@ -545,6 +568,10 @@ export function locationDialog({ client, place = null, onSaved }) {
   dialogApi.close = opened.close;
 
   let savedPlace = place;
+  let wrote = false;
+  let completed = false;
+  // A saved location whose thumbnail failed still shows up after the dialog is closed.
+  opened.dialog.addEventListener('close', () => { if (wrote && !completed) onPartial?.(savedPlace); });
 
   wireForm({
     form, submit, formError, dialog: opened,
@@ -563,7 +590,7 @@ export function locationDialog({ client, place = null, onSaved }) {
         display_name: name.control.value.trim(),
         city: city.control.value.trim() || null,
         country: country.control.value.trim() || null,
-        cover: selectedCover
+        ...(coverPicked || savedPlace?.id ? { cover: selectedCover } : {})
       };
       try {
         if (savedPlace?.id) {
@@ -573,6 +600,7 @@ export function locationDialog({ client, place = null, onSaved }) {
         } else {
           savedPlace = await client.createPlace(payload);
         }
+        wrote = true;
       } catch (error) {
         if (error instanceof ApiError && error.status === 409) {
           name.setError(describeError(error));
@@ -597,6 +625,7 @@ export function locationDialog({ client, place = null, onSaved }) {
       } else if (removeExisting && existingSrc) {
         await client.deletePlaceThumbnail(savedPlace.id);
       }
+      completed = true;
     },
     onDone: () => onSaved?.(savedPlace)
   });

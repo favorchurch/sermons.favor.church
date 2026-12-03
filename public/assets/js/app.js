@@ -251,12 +251,22 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   });
 
   /** Reload lists after a write without a loading screen. A failed refresh is reported, not fatal. */
+  let refreshSeq = 0;
   async function refreshLibrary() {
+    const seq = ++refreshSeq;
+    const workspaceId = state.workspaceId;
     try {
-      setLibrary(await client.loadLibrary());
+      const library = await client.loadLibrary();
+      // A newer refresh, or a switch to another workspace, makes this answer stale.
+      if (seq === refreshSeq && workspaceId === state.workspaceId) setLibrary(library);
     } catch {
       toast('Saved, but the list could not be refreshed. Reload the page to see the latest.');
     }
+  }
+
+  async function refreshAndRender() {
+    await refreshLibrary();
+    render();
   }
 
   async function loadDetail(id, quiet) {
@@ -362,8 +372,10 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       defaultPlaceId: placeId,
       defaultSermonId: sermonId,
       defaultDate: today(),
+      onPartial: refreshAndRender,
       onSaved: async result => {
         if (result?.pdfFailed) toast(`Preaching saved, but the PDF could not be uploaded. ${result.pdfFailed}`);
+        else if (result?.pdfLinkFailed) toast(`Preaching saved and the PDF was uploaded as a version, but it could not be linked to this preaching. ${result.pdfLinkFailed}`);
         else toast('Preaching saved.');
         await refreshLibrary();
         if (result?.sermonId) {
@@ -385,6 +397,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     return locationDialog({
       client,
       place,
+      onPartial: refreshAndRender,
       onSaved: async saved => {
         toast(place ? 'Location saved.' : 'Location created.');
         await refreshLibrary();
@@ -556,7 +569,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
 
   function render() {
     const route = currentRoute();
-    const signature = `${route.name}|${route.view || ''}|${route.id || ''}|${route.section || ''}|${route.tab || ''}`;
+    const signature = `${route.name}|${route.id || ''}|${route.section || ''}|${route.tab || ''}`;
     if (signature !== headerSignature) { renderHeader(); headerSignature = signature; }
     const focusKey = document.activeElement?.getAttribute?.('data-focus-key');
     const focused = rememberFocus();

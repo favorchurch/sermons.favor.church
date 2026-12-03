@@ -1807,3 +1807,28 @@ test('two-stage search: Inside notes never asks for the quick pass, Bible verses
     assert.equal(noteItems(dom.root).length, 1, 'and notes hits for the reference');
   });
 });
+
+
+test('search lists every location and date of a sermon, newest first, under each location group', async () => {
+  await withLibrary(async f => {
+    const annex = 'e0000000-0000-4000-8000-0000000000a9';
+    f.db.execute('INSERT INTO places(id,workspace_id,display_name) VALUES (?,?,?)', [annex, ids.w1, 'Annex Hall']);
+    const event = (n, place, day) => f.db.execute('INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?,?)',
+      ['f0000000-0000-4000-8000-0000000000d' + n, ids.w1, ids.sermon1, ids.version1, place, day, 'exact']);
+    event(1, ids.place1, '2025-06-01');
+    event(2, annex, '2024-02-02');
+    const dom = await mountApp(f, 'viewer', { hash: '#/search?q=John+3%3A16&scope=everything' });
+    await until(() => searchDone(dom), 'results');
+    const harbor = locationGroup(dom.root, ids.place1);
+    const annexGroup = locationGroup(dom.root, annex);
+    for (const group of [harbor, annexGroup]) {
+      assert.ok(sermonItems(group).some(item => /Alpha Hope Sermon/.test(textOf(item))), 'the sermon is listed under each location it was preached at');
+    }
+    const list = one(sermonItems(harbor).find(item => /Alpha Hope Sermon/.test(textOf(item))), e => e.hasClass('occurrence-list'));
+    const text = textOf(list);
+    assert.match(text, /Harbor Chapel/);
+    assert.match(text, /Annex Hall/, 'every location the sermon was preached at is listed');
+    assert.ok(/Jun(e)? 1, 2025/.test(text) && /Mar(ch)? 9, 2025/.test(text) && /Feb(ruary)? 2, 2024/.test(text), 'every date is listed');
+    assert.ok(text.search(/Jun(e)? 1, 2025/) < text.search(/Mar(ch)? 9, 2025/), 'newest first within a location');
+  });
+});
