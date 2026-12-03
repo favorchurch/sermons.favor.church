@@ -44,9 +44,9 @@ c.executescript(target.read_text())
 after = {t: c.execute(f'SELECT * FROM {t} ORDER BY id').fetchall() for t in tables}
 assert after == before, 'migration 0010 changed existing rows'
 assert {t: c.execute(f'SELECT COUNT(*) FROM {t}').fetchone()[0] for t in tables} == counts_before
-assert c.execute('SELECT id, workspace_id, display_name, created_at, updated_at FROM places ORDER BY id').fetchall() == place_before
-row = c.execute('SELECT city, country, cover, thumbnail_key, thumbnail_content_type, thumbnail_updated_at FROM places WHERE id=?', ('p1',)).fetchone()
-assert row == (None, None, None, None, None, None), row
+assert c.execute('SELECT id, workspace_id, display_name, created_at, updated_at FROM places ORDER BY id').fetchall()== place_before
+row = c.execute('SELECT city, country, cover, thumbnail_key, thumbnail_content_type, thumbnail_updated_at, thumbnail_version FROM places WHERE id=?', ('p1',)).fetchone()
+assert row == (None, None, None, None, None, None, 0), row
 
 # 3. Guards on the new columns.
 blocked = 0
@@ -62,9 +62,10 @@ expect_block("UPDATE places SET cover = 6 WHERE id = 'p1'")
 expect_block("UPDATE places SET cover = -1 WHERE id = 'p1'")
 expect_block("UPDATE places SET thumbnail_content_type = 'image/gif' WHERE id = 'p1'")
 expect_block("UPDATE places SET thumbnail_content_type = 'image/svg+xml' WHERE id = 'p1'")
+expect_block("UPDATE places SET thumbnail_version = -1 WHERE id = 'p1'")
 c.execute("UPDATE places SET cover = 5, city = 'Manila', thumbnail_content_type = 'image/webp' WHERE id = 'p1'")
 c.execute("UPDATE places SET cover = NULL WHERE id = 'p1'")
-assert blocked == 4, blocked
+assert blocked == 5, blocked
 assert c.execute('PRAGMA foreign_key_check').fetchall() == []
 indexes = {r[1] for r in c.execute("PRAGMA index_list('preaching_events')")}
 assert {'idx_preaching_place_sermon', 'idx_preaching_sermon_occasion'} <= indexes, indexes

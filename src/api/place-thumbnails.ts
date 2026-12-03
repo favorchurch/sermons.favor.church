@@ -59,7 +59,7 @@ export async function uploadThumbnail(c: Ctx): Promise<Response> {
   let results;
   try {
     results = await c.env.DB.batch([
-      c.env.DB.prepare(`UPDATE places SET thumbnail_key = ?, thumbnail_content_type = ?, thumbnail_updated_at = CURRENT_TIMESTAMP,
+      c.env.DB.prepare(`UPDATE places SET thumbnail_key = ?, thumbnail_content_type = ?, thumbnail_updated_at = CURRENT_TIMESTAMP, thumbnail_version = thumbnail_version + 1,
         updated_at = CURRENT_TIMESTAMP WHERE workspace_id = ? AND id = ?`).bind(key, actual, c.workspaceId, place.id),
       auditStatement(c, 'place.thumbnail_set', 'place', place.id, { bytes: bytes.byteLength, content_type: actual }, true)
     ]);
@@ -72,7 +72,9 @@ export async function uploadThumbnail(c: Ctx): Promise<Response> {
     return notFound();
   }
   if (place.thumbnail_key && place.thumbnail_key !== key) await deleteThumbnailObject(c, place.thumbnail_key);
-  return reply(200, { place_id: place.id, has_thumbnail: true, content_type: actual, bytes: bytes.byteLength });
+  const { thumbnail_version } = (await c.env.DB.prepare(`SELECT thumbnail_version FROM places WHERE workspace_id = ? AND id = ?`)
+    .bind(c.workspaceId, place.id).first<{ thumbnail_version: number }>())!;
+  return reply(200, { place_id: place.id, has_thumbnail: true, thumbnail_version, content_type: actual, bytes: bytes.byteLength });
 }
 
 /** GET /places/:placeId/thumbnail  (any member). Streams the stored image with the verified type. */

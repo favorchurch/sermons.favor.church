@@ -235,7 +235,7 @@ test('the address helpers tell a spelled-out view or scope from a bare route', (
   for (const hash of ['#/search', '#/search?q=x', '#/library/rows?scope=bible']) assert.equal(hasSearchScope(hash), false, hash);
 });
 
-// ----------------------------------------------------------------the app
+// ---------------------------------------------------------------- the app
 
 function realApi(f, actor, { offline = () => false, gateMe = null, calls = [] } = {}) {
   const fetchImpl = async (path, init) => {

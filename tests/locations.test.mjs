@@ -502,3 +502,78 @@ test('merging a place away deletes its thumbnail object; the target keeps its ow
   assert.ok(f.bucket.keys()[0].includes(ids.place1));
   assert.equal((await f.thumb('GET', 'viewer')).headers.get('content-type'), 'image/jpeg');
 }));
+// ---------------------------------------------------------------- thumbnail_version and has_pdf contracts
+
+test('places expose thumbnail_version (null without an image, never reset) and never the timestamp or key', () => withFixture(async f => {
+  const read = async () => (await f.places('viewer')).json.places.find(p => p.id === ids.place1);
+  const created = await f.call('POST', f.w('/places'), 'editor', { display_name: 'Fresh' });
+  assert.equal(created.json.thumbnail_version, null);
+  assert.equal(created.json.has_thumbnail, false);
+  assert.equal((await read()).thumbnail_version, null);
+
+  const first = await f.thumb('POST', 'editor', { bytes: PNG });
+  assert.equal(first.json.thumbnail_version, 1);
+  for (const place of [await read(), (await f.call('GET', f.w(`/places/${ids.place1}`), 'viewer')).json]) {
+    assert.equal(place.thumbnail_version, 1);
+    assert.equal(place.has_thumbnail, true);
+    assert.equal('thumbnail_updated_at' in place, false);
+    assert.equal('thumbnail_key' in place, false);
+  }
+  assert.equal((await f.call('PATCH', f.w(`/places/${ids.place1}`), 'editor', { city: 'Cebu' })).json.thumbnail_version, 1, 'an edit does not bump it');
+  assert.equal((await f.thumb('POST', 'editor', { bytes: JPEG, type: 'image/jpeg' })).json.thumbnail_version, 2);
+  assert.equal((await read()).thumbnail_version, 2);
+  assert.equal((await f.thumb('POST', 'editor', { bytes: JPEG, type: 'image/jpeg' })).json.thumbnail_version, 3, 'even identical bytes are a new version');
+  await f.thumb('DELETE', 'editor');
+  const gone = await read();
+  assert.deepEqual([gone.has_thumbnail, gone.thumbnail_version], [false, null]);
+  assert.equal((await f.thumb('POST', 'editor', { bytes: PNG })).json.thumbnail_version, 4, 'the counter is not reset by a delete');
+  // A refused upload changes nothing.
+  assert.equal((await f.thumb('POST', 'editor', { bytes: text('nope') })).status, 415);
+  assert.equal((await read()).thumbnail_version, 4);
+}));
+
+test('sermon rows carry has_pdf: true only for a stored PDF version whose access is not revoked', () => withFixture(async f => {
+  const addVersion = (id, sermon, type, { key = null, state = 'not_indexed', workspace = ids.w1 } = {}) => f.db.execute(
+    'INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,r2_object_key,indexing_state,google_document_id) VALUES (?,?,?,?,?,?,?,?)',
+    [id, workspace, sermon, 'v-' + id.slice(-3), type, key, state, type === 'google_doc' ? 'doc-' + id.slice(-8) + '-padding' : null]);
+  const vid = n => u('d', 200 + n);
+  const hasPdf = async sermon => {
+    const list = (await f.call('GET', f.w('/sermons?archived=include'), 'viewer')).json.sermons.find(s => s.id === sermon);
+    const detail = (await f.call('GET', f.w(`/sermons/${sermon}`), 'viewer')).json;
+    assert.equal(typeof list.has_pdf, 'boolean');
+    assert.equal(list.has_pdf, detail.has_pdf, 'list and detail agree');
+    return list.has_pdf;
+  };
+  // The fixture sermon has only a Google Doc version.
+  assert.equal(await hasPdf(ids.sermon1), false, 'a Google Doc is not a PDF');
+  addVersion(vid(1), ids.sermon1, 'pdf');
+  assert.equal(await hasPdf(ids.sermon1), false, 'a PDF version still waiting for its file');
+  f.db.execute('UPDATE sermon_versions SET r2_object_key = ?, indexing_state = ? WHERE id = ?', ['private/key-one.pdf', 'revoked', vid(1)]);
+  assert.equal(await hasPdf(ids.sermon1), false, 'a revoked PDF is not available');
+  f.db.execute('UPDATE sermon_versions SET indexing_state = ? WHERE id = ?', ['awaiting_consent', vid(1)]);
+  assert.equal(await hasPdf(ids.sermon1), true, 'a stored PDF awaiting consent can be downloaded');
+  for (const state of ['not_indexed', 'queued', 'indexed', 'failed']) {
+    f.db.execute('UPDATE sermon_versions SET indexing_state = ? WHERE id = ?', [state, vid(1)]);
+    assert.equal(await hasPdf(ids.sermon1), true, state);
+  }
+  // One revoked and one live PDF: available.
+  addVersion(vid(2), ids.sermon1, 'pdf', { key: 'private/key-two.pdf', state: 'revoked' });
+  assert.equal(await hasPdf(ids.sermon1), true);
+  f.db.execute('UPDATE sermon_versions SET indexing_state = ? WHERE id = ?', ['revoked', vid(1)]);
+  assert.equal(await hasPdf(ids.sermon1), false, 'every PDF revoked');
+  // A key on a non-PDF version does not count.
+  addVersion(vid(3), ids.sermon1, 'google_doc', { key: 'private/key-three.pdf' });
+  assert.equal(await hasPdf(ids.sermon1), false);
+  // Another sermon's or another workspace's PDF does not leak across.
+  f.seed.sermon(2, 'Other sermon');
+  addVersion(vid(4), sermonId(2), 'pdf', { key: 'private/key-four.pdf' });
+  assert.equal(await hasPdf(sermonId(2)), true);
+  assert.equal(await hasPdf(ids.sermon1), false);
+  addVersion(vid(5), ids.sermon2, 'pdf', { key: 'private/key-five.pdf', workspace: ids.w2 });
+  assert.equal(await hasPdf(ids.sermon1), false);
+  // Object keys never appear in a sermon response.
+  for (const path of ['/sermons?archived=include', `/sermons/${sermonId(2)}`, `/sermons/${ids.sermon1}`]) {
+    const res = await f.call('GET', f.w(path), 'viewer');
+    assert.ok(!res.text.includes('private/key') && !res.text.includes('r2_object_key'), path);
+  }
+}));

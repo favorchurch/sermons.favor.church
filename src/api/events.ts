@@ -53,7 +53,7 @@ export function normalizeWhen(preachedOn: unknown, precision: unknown): { preach
     firstOfYear = month === 1 && day === 1;
     stored = `${match[1]}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
   }
-  if (precision === undefined ||precision === null) {
+  if (precision === undefined || precision === null) {
     const inferred: Precision = shape === null ? 'unknown' : shape === 'day' ? 'exact' : shape;
     return { preached_on: stored, date_precision: inferred };
   }
