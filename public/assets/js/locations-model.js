@@ -108,19 +108,23 @@ function compareDatedDesc(aDate, aPrec, bDate, bPrec) {
   return 0;
 }
 
-/** Filter and sort locations; the No location fallback always stays at the end. */
+/**
+ * Filter and sort locations. Most preachings is strictly by count, the No location fallback included;
+ * the recent and name sorts keep the fallback at the end.
+ */
 export function filterAndSortLocations(list, { query = '', sort = 'recent' } = {}) {
   const shown = (list || []).filter(place => matchesLocationQuery(place, query));
   const byName = (a, b) => a.display_name.localeCompare(b.display_name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id);
+  const fallbackLast = (a, b) => Number(Boolean(a.isFallback)) - Number(Boolean(b.isFallback));
   return shown.sort((a, b) => {
-    if (a.isFallback && !b.isFallback) return 1;
-    if (!a.isFallback && b.isFallback) return -1;
-    if (sort === 'name') return byName(a, b);
     if (sort === 'count') {
       return (b.event_count - a.event_count) || (b.sermon_count - a.sermon_count) ||
         compareDatedDesc(a.last_preached_on, a.last_date_precision, b.last_preached_on, b.last_date_precision) ||
-        byName(a, b);
+        fallbackLast(a, b) || byName(a, b);
     }
+    const last = fallbackLast(a, b);
+    if (last) return last;
+    if (sort === 'name') return byName(a, b);
     return compareDatedDesc(a.last_preached_on, a.last_date_precision, b.last_preached_on, b.last_date_precision) || byName(a, b);
   });
 }

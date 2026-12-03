@@ -138,7 +138,7 @@ top-bar-search = navigate /?preview=default&preview_layout=c&state=top-bar-searc
 | `library-quick-rows` | Quick rows: compact thumbnail, name, city, counts, recent activity. |
 | `library-table` | Table: unique sermons, total preachings, first and last dates; stacked labelled rows on a phone. |
 | `library-sort-name` | Sort by name (the select also offers Most preachings). |
-| `library-sort-count` | Sort by preaching count. |
+| `library-sort-count` | Sort by preaching count, strictly by count: No location (1 preaching) sorts ahead of the empty Harborview Hall (0). Recent and name sorts keep No location last. |
 | `library-filter-alias` | Filter matches an alias (Riverbend Main finds Riverbend Chapel). |
 | `library-filter-no-match` | No-match state for the location filter. |
 | `library-include-archived` | The Include archived switch turned on in the Library header. It is off by default, labelled, a native checkbox with `role="switch"`, and the place counts are fetched again with `include_archived=true`. |
@@ -194,7 +194,7 @@ top-bar-search = navigate /?preview=default&preview_layout=c&state=top-bar-searc
 | `location-new-cover-pick` | Choosing an illustrated cover. |
 | `location-edit` | Edit name, city, country, cover; no thumbnail yet. |
 | `location-edit-thumbnail` | Lakeside Hall has a stored thumbnail: preview and Remove thumbnail. |
-| `location-merge-preview` | Merge with the impact preview shown before the merge button is enabled. |
+| `location-merge-preview` | Merge with the impact preview shown before the merge button is enabled. Counts match the location rows and name archived preachings separately: Harborview Hall (0) into Riverbend Chapel reads "move 0 preachings … (5 in total afterwards, plus 1 archived)", and the Riverbend row shows 5. |
 | `location-new-pending-and-saved` | Pending save in the slow fixture: Create location disabled and "Saving…" shown (the next state shows the saved result). |
 | `location-saved` | The completed save: the dialog has closed, Saved Hall is listed, the toast "Location “Saved Hall” created." is shown (`#toast`, `role="status"`, announced politely) and focus is back on New location with its ring. The slow fixture starts fresh on each page load, so the desktop and phone captures each create Saved Hall once. |
 

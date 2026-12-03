@@ -790,6 +790,31 @@ test('places: edit renames with conflicts shown on the field and the library ref
   });
 });
 
+test('places: merge preview counts preachings as the rows do and names archived ones separately (F24)', async () => {
+  await withFixture(async f => {
+    const target = 'e0000000-0000-4000-8000-0000000000c1', archived = 'c0000000-0000-4000-8000-0000000000c1';
+    f.db.execute('INSERT INTO places(id,workspace_id,display_name) VALUES (?,?,?)', [target, ids.w1, 'Main Campus']);
+    f.db.execute('INSERT INTO sermons(id,workspace_id,title,archived_at) VALUES (?,?,?,CURRENT_TIMESTAMP)', [archived, ids.w1, 'Archived Talk']);
+    f.db.execute('INSERT INTO preaching_events(id,workspace_id,sermon_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?),(?,?,?,?,?,?),(?,?,?,?,?,?)', [
+      'f0000000-0000-4000-8000-0000000000c1', ids.w1, ids.sermon1, target, '2025-05-04', 'exact',
+      'f0000000-0000-4000-8000-0000000000c2', ids.w1, archived, target, '2024-05-04', 'exact',
+      'f0000000-0000-4000-8000-0000000000c3', ids.w1, archived, ids.place1, '2024-06-04', 'exact']);
+    const dom = await mountApp(f, 'admin', { hash: '#/locations' });
+    await until(() => locationRows(dom).length === 3, 'two places plus fallback');
+    assert.match(textOf(locationRow(dom, ids.place1)), /^Harbor Chapel11Mar 9, 2025/, 'Harbor row: 1 unique sermon, 1 preaching, archived left out');
+    byAction(locationRow(dom, ids.place1), 'merge-location')[0].dispatch('click');
+    const dialog = openDialog(dom);
+    const select = one(dialog, e => e.tag === 'select');
+    select.value = target;
+    select.dispatch('change');
+    byAction(dialog, 'preview')[0].dispatch('click');
+    await until(() => all(dialog, e => e.hasClass('impact')).length === 1, 'impact shown');
+    const impact = textOf(one(dialog, e => e.hasClass('impact')));
+    // The rows show 1 (Harbor) and 1 (Main Campus); the API counts 2 and 4 with archived sermons.
+    assert.match(impact, /move 1 preaching \(plus 1 archived\) to “Main Campus” \(2 in total afterwards, plus 2 archived\)/);
+  });
+});
+
 test('places: merge needs a preview of the impact before it can run', async () => {
   await withFixture(async f => {
     const target = 'e0000000-0000-4000-8000-0000000000b1', other = 'e0000000-0000-4000-8000-0000000000b2';

@@ -1670,7 +1670,7 @@ test('Library shows unique sermons, preaching totals, city, country and dates in
   } finally { f.db.close(); }
 });
 
-test('filterAndSortLocations sorts by recent, name and preaching count, filters by name, city and alias, and keeps No location last', () => {
+test('filterAndSortLocations sorts by recent, name and preaching count, filters by name, city and alias, and keeps No location last except in the count sort', () => {
   const place = (id, display_name, event_count, sermon_count, last, extra = {}) => ({
     id, display_name, event_count, sermon_count, last_preached_on: last, last_date_precision: last ? 'exact' : 'unknown', isFallback: false, ...extra
   });
@@ -1684,7 +1684,12 @@ test('filterAndSortLocations sorts by recent, name and preaching count, filters 
   const order = options => filterAndSortLocations(list(), options).map(p => p.id).join(',');
   assert.equal(order({ sort: 'recent' }), 'a,c,b,d,none');
   assert.equal(order({ sort: 'name' }), 'a,b,c,d,none');
-  assert.equal(order({ sort: 'count' }), 'b,c,a,d,none');
+  assert.equal(order({ sort: 'count' }), 'none,b,c,a,d', 'Most preachings is strictly by count, the fallback included');
+  const small = [place('h', 'Harborview', 0, 0, null), place('none', 'No location', 1, 1, '2025-01-01', { isFallback: true })];
+  assert.deepEqual(filterAndSortLocations(small, { sort: 'count' }).map(p => p.id), ['none', 'h'], 'one preaching precedes zero');
+  assert.deepEqual(filterAndSortLocations(small, { sort: 'name' }).map(p => p.id), ['h', 'none']);
+  const tie = [place('none', 'No location', 2, 1, '2025-01-01', { isFallback: true }), place('t', 'Tied', 2, 1, '2025-01-01')];
+  assert.deepEqual(filterAndSortLocations(tie, { sort: 'count' }).map(p => p.id), ['t', 'none'], 'a full tie keeps the fallback after');
   assert.equal(order({ query: 'charlie' }), 'c', 'by display name');
   assert.equal(order({ query: 'CEB' }), 'b', 'by city, case-insensitive and partial');
   assert.equal(order({ query: 'the bravo' }), 'b', 'by alias');

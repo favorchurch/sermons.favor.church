@@ -638,12 +638,28 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
   return opened;
 }
 
-function impactBox(impact) {
+/**
+ * The preview API counts every event, archived sermons included, while location rows count only
+ * active ones by default. Phrase the moved and resulting counts as the rows show them and name the
+ * archived remainder, so the preview never disagrees with the visible row.
+ */
+export function mergeImpactCounts(impact, place, targetPlace) {
+  const moved = impact.events_to_move || 0;
+  const total = impact.resulting_event_count || 0;
+  if (!targetPlace) return { moved, movedArchived: 0, total, totalArchived: 0 };
+  const shownMoved = Math.min(moved, place?.event_count || 0);
+  const shownTotal = Math.min(total, shownMoved + (targetPlace.event_count || 0));
+  return { moved: shownMoved, movedArchived: moved - shownMoved, total: shownTotal, totalArchived: total - shownTotal };
+}
+
+function impactBox(impact, place, targetPlace) {
   const aliases = impact.aliases_to_move || [];
+  const counts = mergeImpactCounts(impact, place, targetPlace);
+  const plusArchived = n => n > 0 ? `, plus ${n} archived` : '';
   return h('div', { class: 'impact', role: 'status', 'data-impact': '' },
     h('p', null, h('strong', null, `Merging “${impact.source.display_name}” into “${impact.target.display_name}” will:`)),
     h('ul', { class: 'bullets' },
-      h('li', null, `move ${plural(impact.events_to_move, 'preaching')} to “${impact.target.display_name}” (${impact.resulting_event_count} in total afterwards)`),
+      h('li', null, `move ${plural(counts.moved, 'preaching')}${counts.movedArchived > 0 ? ` (plus ${counts.movedArchived} archived)` : ''} to “${impact.target.display_name}” (${counts.total} in total afterwards${plusArchived(counts.totalArchived)})`),
       h('li', null, aliases.length ? `move ${plural(aliases.length, 'alias', 'aliases')}: ${aliases.join(', ')}` : 'move no existing aliases'),
       h('li', null, `keep “${impact.new_alias}” as an alias, so imports using that name still match`),
       h('li', null, `delete the location “${impact.source.display_name}”`)),
@@ -676,7 +692,7 @@ export function mergeLocationDialog({ client, place, others, onDone }) {
       const impact = await client.previewMerge(place.id, chosen);
       if (target.control.value !== chosen) return;
       previewed = chosen;
-      preview.replaceChildren(impactBox(impact));
+      preview.replaceChildren(impactBox(impact, place, others.find(p => p.id === chosen)));
       submit.removeAttribute('disabled');
     } catch (error) {
       formError.textContent = describeError(error);
