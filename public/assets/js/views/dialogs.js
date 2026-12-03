@@ -21,7 +21,9 @@ export function actions(dialogApi, submitLabel, { danger = false, cancelFirst = 
   const submit = h('button', { type: 'submit', class: 'btn ' + (danger ? 'btn-danger' : 'btn-primary'), 'data-action': 'submit' }, submitLabel);
   // For destructive confirmations the safe choice gets focus, so Enter cannot archive by accident.
   const cancel = h('button', { type: 'button', class: 'btn', 'data-autofocus': cancelFirst, 'data-action': 'cancel', onclick: () => dialogApi.close() }, 'Cancel');
-  return { submit, cancel, node: h('div', { class: 'dialog-actions' }, cancel, submit) };
+  // The live region is in place before a save starts, so its "Saving…" text is announced when it appears.
+  const status = h('span', { class: 'form-status', role: 'status', 'data-form-status': '' });
+  return { submit, cancel, node: h('div', { class: 'dialog-actions' }, status, cancel, submit) };
 }
 
 /** Wire a form: run `save`, map failures to inline messages, close on success. */
@@ -34,11 +36,15 @@ export function wireForm({ form, submit, formError, fields, save, dialog, onDone
     Object.values(fields).forEach(f => f.setError(''));
     submit.setAttribute('disabled', '');
     form.setAttribute('aria-busy', 'true');
+    // A short visible status beside the disabled button while the save is pending, also read out by a screen reader.
+    const status = form.querySelector('[data-form-status]');
+    if (status) status.textContent = 'Saving…';
     try {
       await save();
       dialog.close();
       await onDone?.();
     } catch (error) {
+      if (status) status.textContent = '';
       submit.removeAttribute('disabled');
       form.removeAttribute('aria-busy');
       if (error instanceof Handled) return;

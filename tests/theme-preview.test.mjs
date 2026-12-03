@@ -44,6 +44,40 @@ test('preview routes through the real handler, has prototype seed data, and reje
   } finally { await new Promise(resolve => server.close(resolve)); db.close(); }
 });
 
+test('preview_focus focuses a listed nav control, unknown targets fail, the slow fixture resets per page load, and Sermon 1 has PDF notes', async () => {
+  const { server, db } = await createPreviewServer({ layout: 'a' });
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const page = await (await fetch(base + '/?preview=default&preview_focus=nav-search')).text();
+    assert.match(page, /<script src="\/__preview\/focus-nav-search\.js"><\/script>/);
+    const stub = await fetch(base + '/__preview/focus-nav-search.js');
+    assert.equal(stub.status, 200);
+    assert.match(stub.headers.get('content-type'), /javascript/);
+    assert.match(await stub.text(), /"\[data-nav=search\]"/);
+    assert.equal((await fetch(base + '/?preview_focus=%5Bonclick%5D')).status, 400, 'only listed targets');
+    assert.doesNotMatch(await (await fetch(base + '/?preview=default')).text(), /__preview\/focus-/);
+
+    const pdf = db.query("SELECT r2_object_key FROM sermon_versions WHERE sermon_id = 'b1000000-0000-4000-8000-000000000001' AND source_type = 'pdf'");
+    assert.equal(pdf.length, 1, 'Grace Enough for Today has stored PDF notes');
+    const listed = await (await fetch(base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/sermons')).json();
+    const find = value => (Array.isArray(value) ? value.map(find).find(Boolean)
+      : value && typeof value === 'object' ? (value.id === 'b1000000-0000-4000-8000-000000000001' && 'has_pdf' in value ? value : Object.values(value).map(find).find(Boolean)) : null);
+    assert.equal(find(listed)?.has_pdf, true, 'the API reports its PDF notes, so history shows the indicator');
+
+    // A location created in the slow fixture is gone after the next page load, so the save can be captured again.
+    await fetch(base + '/?preview=slow');
+    const created = await fetch(base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/places', {
+      method: 'POST', headers: { 'content-type': 'application/json', cookie: 'sb_preview=slow' }, body: JSON.stringify({ display_name: 'Reset Hall' })
+    });
+    assert.equal(created.status, 201);
+    const places = async () => (await (await fetch(base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/places', { headers: { cookie: 'sb_preview=slow' } })).json());
+    assert.match(JSON.stringify(await places()), /Reset Hall/);
+    await fetch(base + '/?preview=slow');
+    assert.doesNotMatch(JSON.stringify(await places()), /Reset Hall/);
+  } finally { await new Promise(resolve => server.close(resolve)); db.close(); }
+});
+
 test('signed-out and empty preview modes work, and src never imports the preview server', async () => {
   const preview = await createPreviewServer({ signedOut: true, empty: true, layout: 'original' });
   try {

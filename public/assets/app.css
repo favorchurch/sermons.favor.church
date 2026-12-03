@@ -514,3 +514,12 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
   .btn:hover, .btn:active, .sermon-card:hover, .sermon-card:focus-within { transform: none; }
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Tooltip for icon-only controls (tooltip.js): one fixed element, so it is never clipped by a scrolling nav. */
+.nav-tooltip { position: fixed; z-index: 400; pointer-events: none; max-width: min(240px, calc(100vw - 16px)); padding: 5px 9px; border-radius: 6px; background: var(--ink); color: #fff; font-size: 13px; font-weight: 600; line-height: 1.3; white-space: nowrap; box-shadow: 0 6px 18px #0002; }
+.nav-tooltip[hidden] { display: none; }
+/* Focus given back to a dialog's opener stays visible even after a close with the mouse (focusWithRing in dom.js). */
+[data-focus-return]:focus { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* "Saving…" beside a dialog's disabled submit button while the save is pending. */
+.form-status { margin-right: auto; align-self: center; color: var(--muted); font-size: 14px; font-weight: 600; }
+.form-status:empty { display: none; }

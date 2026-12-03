@@ -395,7 +395,8 @@ test('every role sees icon-only Library, Search, Locations and Settings with acc
       const links = all(nav, e => e.tag === 'a');
       assert.deepEqual(links.map(textOf), ['Library', 'Search', 'Locations', 'Settings']);
       assert.deepEqual(links.map(a => a.getAttribute('aria-label')), ['Library', 'Search', 'Locations', 'Settings']);
-      assert.deepEqual(links.map(a => a.getAttribute('title')), ['Library', 'Search', 'Locations', 'Settings']);
+      assert.deepEqual(links.map(a => a.getAttribute('data-tip')), ['Library', 'Search', 'Locations', 'Settings']);
+      assert.ok(links.every(a => a.getAttribute('title') === null), 'no native title: it would show a second tooltip');
       assert.ok(!links.some(a => /calendar/i.test(a.getAttribute('href') + textOf(a))));
       assert.equal(textOf(one(nav, e => e.getAttribute('aria-current') === 'page')), 'Library');
       dom.go('#/search');
@@ -405,6 +406,32 @@ test('every role sees icon-only Library, Search, Locations and Settings with acc
       dom.go('#/settings/workspace');
       assert.equal(textOf(one(dom.header, e => e.tag === 'a' && e.getAttribute('aria-current') === 'page')), 'Settings');
     }
+  });
+});
+
+test('a nav icon shows an accessible tooltip on focus and hover, and hides it on Escape, blur and mouse leave (F15)', async () => {
+  await withFixture(async f => {
+    const dom = await mountApp(f, 'viewer');
+    const link = one(dom.header, e => e.tag === 'a' && e.getAttribute('data-nav') === 'search');
+    const tipShown = () => all(dom.document.body, e => e.getAttribute('role') === 'tooltip' && !e.hasAttribute('hidden'));
+    assert.equal(tipShown().length, 0, 'no tooltip before focus');
+    link.focus();
+    link.dispatch('focus');
+    const [tip] = tipShown();
+    assert.ok(tip, 'keyboard focus shows a tooltip');
+    assert.equal(textOf(tip), 'Search');
+    assert.equal(link.getAttribute('aria-describedby'), tip.getAttribute('id'), 'the tooltip describes its control');
+    link.dispatch('keydown', { key: 'Escape' });
+    assert.equal(tipShown().length, 0, 'Escape dismisses it');
+    assert.equal(link.getAttribute('aria-describedby'), null);
+    link.dispatch('focus');
+    link.dispatch('blur');
+    assert.equal(tipShown().length, 0, 'blur hides it');
+    const other = one(dom.header, e => e.tag === 'a' && e.getAttribute('data-nav') === 'locations');
+    other.dispatch('mouseenter');
+    assert.equal(textOf(tipShown()[0]), 'Locations', 'hover shows it too');
+    other.dispatch('mouseleave');
+    assert.equal(tipShown().length, 0, 'leaving hides it');
   });
 });
 

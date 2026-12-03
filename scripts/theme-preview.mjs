@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { handleRequest } from '../src/auth/app.ts';
 import { randomToken, sha256, SESSION_COOKIE } from '../src/auth/security.ts';
 import { DatabaseMock } from '../tests/helpers/d1.mjs';
-import { PREVIEW_OWNER, seedPreviewData } from './theme-preview-data.mjs';
+import { PREVIEW_OWNER, PREVIEW_PDF_KEY, seedPreviewData } from './theme-preview-data.mjs';
 
 const root = resolve(fileURLToPath(new URL('../public/', import.meta.url)));
 const mime = { '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
@@ -18,6 +18,8 @@ const SLOW_WRITE_MS = 3500;
 // A 1x1 sage PNG: the preview's one seeded location thumbnail (stretched by the covers).
 const PREVIEW_THUMBNAIL = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
 const PREVIEW_THUMBNAIL_PLACE = 'd1000000-0000-4000-8000-000000000002';
+// A one-page blank PDF stored for the seeded PDF notes version, so its notes link opens a real file.
+const PREVIEW_PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
 const FIXTURE_COOKIE = 'sb_preview';
 const LAYOUT_COOKIE = 'sb_layout';
 /** The library list calls the Library view makes: GET /api/workspaces/<id>/sermons and /events. */
@@ -30,6 +32,29 @@ const LOADING_STUB_PATH = '/__preview/loading-stub.js';
 // ?preview_rail=collapsed|expanded sets the stored side rail state before the app starts, so a capture does not depend on the page before it.
 const RAIL_STATES = ['collapsed', 'expanded'];
 const railStubPath = state => `/__preview/rail-${state}.js`;
+// ?preview_focus=<target> puts keyboard-style focus on one navigation control once the app has rendered, so a capture
+// can show its focus ring and tooltip (Office states cannot press Tab). A script focus before any click matches
+// :focus-visible, the same as Tab. The control is focused again for a few seconds if a re-render replaces it.
+export const FOCUS_TARGETS = {
+  'nav-library': '[data-nav=library]',
+  'nav-search': '[data-nav=search]',
+  'nav-locations': '[data-nav=locations]',
+  'nav-settings': '[data-nav=settings]',
+  'rail-toggle': '[data-action=toggle-rail]',
+  'quick-layout': '[data-quick-layout]'
+};
+const focusStubPath = target => `/__preview/focus-${target}.js`;
+const focusStub = target => `const selector = ${JSON.stringify(FOCUS_TARGETS[target])};
+const started = Date.now();
+const stop = () => clearInterval(timer);
+const timer = setInterval(() => {
+  const el = document.querySelector(selector);
+  if (el && document.querySelector('main [data-view]') && document.activeElement !== el) el.focus({ focusVisible: true });
+  if (Date.now() - started > 3000) stop();
+}, 100);
+addEventListener('pointerdown', stop, { once: true });
+addEventListener('keydown', stop, { once: true });
+`;
 const railStub = state => `try { localStorage.setItem('sb_rail', '${state}'); } catch { /* storage blocked */ }\n`;
 const LOADING_STUB = `const libraryList = ${LIBRARY_LIST};
 const realFetch = window.fetch.bind(window);
@@ -95,6 +120,9 @@ export async function createPreviewServer(options = {}) {
     db.execute('INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES (?,?,?)', [await sha256(token), PREVIEW_OWNER.id, Math.floor(Date.now() / 1000) + 3600]);
     const bucket = memoryBucket();
     if (store !== 'empty' && store !== 'no-workspace') await seedThumbnail(db, bucket);
+    if (db.query('SELECT 1 FROM sermon_versions WHERE r2_object_key = ?', [PREVIEW_PDF_KEY]).length) {
+      await bucket.put(PREVIEW_PDF_KEY, PREVIEW_PDF, { httpMetadata: { contentType: 'application/pdf' } });
+    }
     return { db, bucket, token, keepSaved: false };
   }
 
@@ -147,10 +175,19 @@ export async function createPreviewServer(options = {}) {
       if (queryLayout !== null && !LAYOUTS.includes(queryLayout)) return plain(outgoing, 400, 'Unknown preview layout');
       const queryRail = url.searchParams.get('preview_rail');
       if (queryRail !== null && !RAIL_STATES.includes(queryRail)) return plain(outgoing, 400, 'Unknown preview rail state');
+      const queryFocus = url.searchParams.get('preview_focus');
+      if (queryFocus !== null && !Object.hasOwn(FOCUS_TARGETS, queryFocus)) return plain(outgoing, 400, 'Unknown preview focus target');
+      const focusStubMatch = Object.keys(FOCUS_TARGETS).find(target => url.pathname === focusStubPath(target));
+      if (incoming.method === 'GET' && focusStubMatch) {
+        return outgoing.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(focusStub(focusStubMatch));
+      }
       const railStubMatch = RAIL_STATES.find(state => url.pathname === railStubPath(state));
       if (incoming.method === 'GET' && railStubMatch) {
         return outgoing.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(railStub(railStubMatch));
       }
+      // The slow fixture starts from fresh data on each page load, so a save captured at one size can be captured again
+      // at the next (a second "Saved Hall" would otherwise be a duplicate name).
+      if (incoming.method === 'GET' && url.pathname === '/' && queryFixture === 'slow') stores.delete('slow');
       const cookieFixture = readCookie(incoming.headers.cookie, FIXTURE_COOKIE);
       const cookieLayout = readCookie(incoming.headers.cookie, LAYOUT_COOKIE);
       const fixtureName = queryFixture ?? (FIXTURES.includes(cookieFixture) ? cookieFixture : 'default');
@@ -203,7 +240,7 @@ export async function createPreviewServer(options = {}) {
       if (setCookies.length) responseHeaders['set-cookie'] = setCookies;
       let payload = Buffer.from(await response.arrayBuffer());
       if ((response.headers.get('content-type') || '').startsWith('text/html')) {
-        const stubs = [fixtureName === 'loading' ? LOADING_STUB_PATH : null, queryRail ? railStubPath(queryRail) : null].filter(Boolean);
+        const stubs = [fixtureName === 'loading' ? LOADING_STUB_PATH : null, queryRail ? railStubPath(queryRail) : null, queryFocus ? focusStubPath(queryFocus) : null].filter(Boolean);
         if (stubs.length) payload = Buffer.from(payload.toString('utf8').replace('<head>', () => `<head>${stubs.map(path => `<script src="${path}"></script>`).join('')}`));
       }
       outgoing.writeHead(response.status, { ...responseHeaders, 'x-content-type-options': 'nosniff' });

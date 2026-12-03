@@ -19,10 +19,11 @@ Every `click`, `type` and `select` selector matched exactly one element, every `
 - **Fixtures and layouts** come from the query string, so each `navigate` carries `?preview=<fixture>&preview_layout=<a|c|original>`. Fixtures: `default`, `empty` (locations, no sermons), `blank` (no locations and no sermons), `error`, `loading`, `denied` (workspace access refused), `no-workspace`, `viewer` (the preview user is a Viewer) and `slow` (every write waits 3.5 s, so the pending state can be captured). `viewer`, `blank` and `slow` use their own database, so writes there never change the other fixtures.
 - **`&state=<name>`** is ignored by the app. It makes the address unique, so the browser loads a fresh document and a dialog left open by an earlier state cannot carry over. Keep it.
 - **`&preview_rail=<collapsed|expanded>`** sets the stored side rail choice before the app starts, so a navigation state does not depend on the state before it.
+- **`&preview_focus=<target>`** puts keyboard-style focus on one navigation control (see below). Unknown targets are refused.
 - **`navigate`** takes a path with query and hash (`/?preview=...#/library`). A bare hash (`#/library`) works only when the fixture and layout are already right.
 - **`select`** picks a `<select>` option by its visible label: `select #location-sort label:Location A–Z` (also `[name=date_precision]` and `[name=target_place_id]`). `type` fills only a text or date input (dates as `YYYY-MM-DD`) and fails on a `<select>`.
-- **Not expressible in these steps:** choosing a file (PDF notes, thumbnail upload) and pressing Tab. The thumbnail control is covered by the cover swatches and by Lakeside Hall's seeded thumbnail with its Remove thumbnail button, and keyboard focus by the `:focus` expectations. The client-side file type and size checks are covered by unit tests.
-- **Seeded data** (`scripts/theme-preview-data.mjs`): Riverbend Chapel has Grace Enough for Today preached twice (Oct 18 and Jan 11, 2026), the same sermon also at Lakeside Hall, Harborview Hall is empty, one event has no place and one sermon has no event. The archived sermon The Old Well, Retired was preached once at Riverbend Chapel (Nov 23, 2025). It is left out of every count and list until the Include archived switch is on.
+- **Not expressible in these steps:** choosing a file (PDF notes, thumbnail upload) and pressing a key. The thumbnail control is covered by the cover swatches and by Lakeside Hall's seeded thumbnail with its Remove thumbnail button. Keyboard focus comes from `&preview_focus=<nav-library|nav-search|nav-locations|nav-settings|rail-toggle|quick-layout>`, which focuses that control by script once the app has rendered; with no click before it, that focus matches `:focus-visible` exactly as Tab would. A dialog closed by a click returns focus to its opener with a `data-focus-return` ring, so the focus-return states show the same ring a keyboard close does. The client-side file type and size checks are covered by unit tests.
+- **Seeded data** (`scripts/theme-preview-data.mjs`): Riverbend Chapel has Grace Enough for Today preached twice (Oct 18 and Jan 11, 2026), the same sermon also at Lakeside Hall, Harborview Hall is empty, one event has no place and one sermon has no event. Grace Enough for Today also has stored PDF notes, so its history rows show the PDF notes indicator. The archived sermon The Old Well, Retired was preached once at Riverbend Chapel (Nov 23, 2025). It is left out of every count and list until the Include archived switch is on.
 - **Hooks:** `data-view` on each page root (`locations`, `location-history`, `locations-manage`, `search`, `sermon-detail`), `data-location-card`, `data-view-option`, `data-action`, `data-dialog` on each dialog (`add-preaching`, `edit-preaching`, `edit-sermon`, `new-sermon`, `new-location`, `edit-location`, `merge-location`, `archive-sermon`, `confirm`), `data-impact` on the merge preview, `data-empty-action` on the blank-workspace actions, `data-state="no-match"` on the search no-match message, `data-include-archived` on the Include archived switch (`#include-archived` on Library and history, `#search-archived` on search), `data-action="toggle-rail"` on the rail toggle and `html[data-rail]` for the rail choice.
 
 ## States
@@ -40,6 +41,7 @@ library-include-archived = navigate /?preview=default&preview_layout=a&state=lib
 
 # Location history
 history-table-repeated = navigate /?preview=default&preview_layout=a&state=history-table-repeated#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-view-option=table] -> expect .history-table
+history-pdf-notes = navigate /?preview=default&preview_layout=a&state=history-pdf-notes#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-view-option=table] -> expect .history-table .notes-badge
 history-covers = navigate /?preview=default&preview_layout=a&state=history-covers#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-view-option=covers] -> expect .history-covers
 history-quick-rows = navigate /?preview=default&preview_layout=a&state=history-quick-rows#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-view-option=rows] -> expect .history-rows
 history-sermon-at-two-locations = navigate /?preview=default&preview_layout=a&state=history-sermon-at-two-locations#/locations/d1000000-0000-4000-8000-000000000002 ;; click [data-view-option=table] -> expect .history-table
@@ -55,7 +57,7 @@ detail-edit-sermon = navigate /?preview=default&preview_layout=a&state=detail-ed
 detail-edit-occasion = navigate /?preview=default&preview_layout=a&state=detail-edit-occasion#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=edit-event][data-event-id=b1000000-0000-4000-8000-000000000101] -> expect [data-dialog=edit-preaching]
 detail-archive-confirm = navigate /?preview=default&preview_layout=a&state=detail-archive-confirm#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=archive] -> expect [data-dialog=archive-sermon]
 edit-sermon-from-history = navigate /?preview=default&preview_layout=a&state=edit-sermon-from-history#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-action=edit-sermon][data-sermon-id=b1000000-0000-4000-8000-000000000001] -> expect [data-dialog=edit-sermon]
-edit-sermon-from-history-closed = navigate /?preview=default&preview_layout=a&state=edit-sermon-from-history-closed#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-action=edit-sermon][data-sermon-id=b1000000-0000-4000-8000-000000000001] ;; click [data-action=cancel] -> expect #edit-sermon-b1000000-0000-4000-8000-000000000001:focus
+edit-sermon-from-history-closed = navigate /?preview=default&preview_layout=a&state=edit-sermon-from-history-closed#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-action=edit-sermon][data-sermon-id=b1000000-0000-4000-8000-000000000001] ;; click [data-action=cancel] -> expect #edit-sermon-b1000000-0000-4000-8000-000000000001[data-focus-return]:focus
 edit-sermon-from-history-covers = navigate /?preview=default&preview_layout=a&state=edit-sermon-from-history-covers#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-view-option=covers] ;; click [data-action=edit-sermon][data-sermon-id=b1000000-0000-4000-8000-000000000001] -> expect [data-dialog=edit-sermon]
 
 # Add preaching
@@ -65,8 +67,8 @@ add-preaching-from-detail = navigate /?preview=default&preview_layout=a&state=ad
 add-preaching-new-sermon-month = navigate /?preview=default&preview_layout=a&state=add-preaching-new-sermon-month#/library ;; click [data-action=add-preaching] ;; type [name=title] Capture sermon ;; select [name=date_precision] label:Month only -> expect [name=preached_on_month]
 add-preaching-validation = navigate /?preview=default&preview_layout=a&state=add-preaching-validation#/library ;; click [data-action=add-preaching] ;; click [data-action=submit] -> expect [data-dialog=add-preaching] .field-error:not([hidden])
 add-preaching-duplicate = navigate /?preview=default&preview_layout=a&state=add-preaching-duplicate#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=log] ;; type [name=preached_on] 2026-10-18 ;; click [data-action=submit] ;; wait [data-dialog=add-preaching] .form-error:not([hidden]) -> expect [data-dialog=add-preaching] .form-error:not([hidden])
-add-preaching-pending = navigate /?preview=slow&preview_layout=a&state=add-preaching-pending#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=log] ;; type [name=preached_on] 2026-11-15 ;; click [data-action=submit] ;; wait [data-action=submit][disabled] -> expect [data-action=submit][disabled]
-add-preaching-cancel-focus-return = navigate /?preview=default&preview_layout=a&state=add-preaching-cancel-focus-return#/library ;; click [data-action=add-preaching] ;; click [data-action=cancel] -> expect [data-action=add-preaching]:focus
+add-preaching-pending = navigate /?preview=slow&preview_layout=a&state=add-preaching-pending#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=log] ;; type [name=preached_on] 2026-11-15 ;; click [data-action=submit] ;; wait [data-form-status]:not(:empty) -> expect [data-action=submit][disabled]
+add-preaching-cancel-focus-return = navigate /?preview=default&preview_layout=a&state=add-preaching-cancel-focus-return#/library ;; click [data-action=add-preaching] ;; click [data-action=cancel] -> expect [data-action=add-preaching][data-focus-return]:focus
 
 # Locations management
 locations-manage = navigate /?preview=default&preview_layout=a&state=locations-manage#/locations -> expect [data-view=locations-manage]
@@ -77,8 +79,8 @@ location-new-cover-pick = navigate /?preview=default&preview_layout=a&state=loca
 location-edit = navigate /?preview=default&preview_layout=a&state=location-edit#/locations ;; click [data-action=edit-location][data-location-id=d1000000-0000-4000-8000-000000000001] -> expect [data-dialog=edit-location]
 location-edit-thumbnail = navigate /?preview=default&preview_layout=a&state=location-edit-thumbnail#/locations ;; click [data-action=edit-location][data-location-id=d1000000-0000-4000-8000-000000000002] -> expect [data-action=remove-thumbnail]:not([hidden])
 location-merge-preview = navigate /?preview=default&preview_layout=a&state=location-merge-preview#/locations ;; click [data-action=merge-location][data-location-id=d1000000-0000-4000-8000-000000000006] ;; select [name=target_place_id] label:Riverbend Chapel ;; click [data-action=preview] ;; wait [data-impact] -> expect [data-impact]
-location-new-pending-and-saved = navigate /?preview=slow&preview_layout=a&state=location-new-pending-and-saved#/locations ;; click [data-action=new-location] ;; type [name=display_name] Capture Hall ;; click [data-action=submit] ;; wait [data-action=submit][disabled] -> expect [data-action=submit][disabled]
-location-saved = navigate /?preview=slow&preview_layout=a&state=location-saved#/locations ;; click [data-action=new-location] ;; type [name=display_name] Saved Hall ;; click [data-action=submit] ;; wait [data-location-row] -> expect [data-location-row]
+location-new-pending-and-saved = navigate /?preview=slow&preview_layout=a&state=location-new-pending-and-saved#/locations ;; click [data-action=new-location] ;; type [name=display_name] Capture Hall ;; click [data-action=submit] ;; wait [data-form-status]:not(:empty) -> expect [data-action=submit][disabled]
+location-saved = navigate /?preview=slow&preview_layout=a&state=location-saved#/locations ;; click [data-action=new-location] ;; type [name=display_name] Saved Hall ;; click [data-action=submit] ;; wait #toast:not(:empty) -> expect #toast:not(:empty)
 
 # Viewer (read-only)
 viewer-library = navigate /?preview=viewer&preview_layout=a&state=viewer-library#/library -> expect [data-view=locations]
@@ -91,13 +93,20 @@ search-grouped = navigate /?preview=default&preview_layout=a&state=search-groupe
 search-no-match = navigate /?preview=default&preview_layout=a&state=search-no-match#/search?q=zzzzqqq&scope=everything -> expect [data-state=no-match]
 search-typed = navigate /?preview=default&preview_layout=a&state=search-typed#/search ;; type #search-q grace ;; click button[type=submit] ;; wait [data-search-location] -> expect [data-search-location]
 search-include-archived = navigate /?preview=default&preview_layout=a&state=search-include-archived#/search?q=Old%20Well&scope=everything ;; click #search-archived ;; wait [data-search-location] -> expect [data-search-location]
+search-passage-metadata = navigate /?preview=default&preview_layout=a&state=search-passage-metadata#/search?q=John%204&scope=everything -> expect [data-result-kind=metadata]
+search-to-detail = navigate /?preview=default&preview_layout=a&state=search-to-detail#/search?q=grace&scope=everything ;; wait [data-search-location] ;; click [data-search-location="d1000000-0000-4000-8000-000000000001"] [data-result-kind=metadata] .result-title ;; wait [data-view=sermon-detail] -> expect .breadcrumb a[href^="#/search"]
+search-detail-return = navigate /?preview=default&preview_layout=a&state=search-detail-return#/search?q=grace&scope=everything ;; wait [data-search-location] ;; click [data-search-location="d1000000-0000-4000-8000-000000000001"] [data-result-kind=metadata] .result-title ;; wait [data-view=sermon-detail] ;; click .breadcrumb a[href^="#/search"] ;; wait [data-search-location] -> expect #search-q[value=grace]
 
 # Navigation and layouts
 nav-side-rail = navigate /?preview=default&preview_layout=a&state=nav-side-rail#/library -> expect [data-nav=library][aria-current=page]
 nav-top-bar = navigate /?preview=default&preview_layout=c&state=nav-top-bar#/library -> expect [data-nav=library][aria-current=page]
 nav-original = navigate /?preview=default&preview_layout=original&state=nav-original#/library -> expect [data-nav=library][aria-current=page]
 nav-locations-selected = navigate /?preview=default&preview_layout=a&state=nav-locations-selected#/locations ;; click [data-nav=locations] -> expect [data-nav=locations][aria-current=page]
-nav-tooltip-and-focus = navigate /?preview=default&preview_layout=a&state=nav-tooltip-and-focus#/library -> expect [data-nav=search][title]
+nav-tooltip-and-focus = navigate /?preview=default&preview_layout=a&preview_rail=collapsed&preview_focus=nav-search&state=nav-tooltip-and-focus#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=search]:focus
+nav-tooltip-and-focus-rail-expanded = navigate /?preview=default&preview_layout=a&preview_rail=expanded&preview_focus=nav-search&state=nav-tooltip-and-focus-rail-expanded#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=search]:focus
+nav-tooltip-and-focus-top-bar = navigate /?preview=default&preview_layout=c&preview_focus=nav-search&state=nav-tooltip-and-focus-top-bar#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=search]:focus
+nav-tooltip-and-focus-original = navigate /?preview=default&preview_layout=original&preview_focus=nav-search&state=nav-tooltip-and-focus-original#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=search]:focus
+nav-tooltip-hover = navigate /?preview=default&preview_layout=c&state=nav-tooltip-hover#/library ;; hover [data-nav=locations] ;; wait .nav-tooltip:not([hidden]) -> expect .nav-tooltip:not([hidden])
 focus-on-typed-filter = navigate /?preview=default&preview_layout=a&state=focus-on-typed-filter#/library ;; type #location-search river -> expect #location-search:focus
 
 # Feedback states
@@ -139,6 +148,7 @@ top-bar-search = navigate /?preview=default&preview_layout=c&state=top-bar-searc
 | State | What it shows |
 | --- | --- |
 | `history-table-repeated` | Table (the default for a history). Riverbend Chapel: Grace Enough for Today is one row with two dates (Oct 18 and Jan 11, 2026), the count there and PDF notes availability. |
+| `history-pdf-notes` | Riverbend Chapel in Table: Grace Enough for Today has stored PDF notes, so its Notes cell shows the "PDF notes" indicator; the other rows show a dash. On a phone it is the Notes line of the stacked row. |
 | `history-covers` | Covers in a history. |
 | `history-quick-rows` | Quick rows in a history. |
 | `history-sermon-at-two-locations` | Lakeside Hall: Grace Enough for Today also appears here (a sermon at two locations). |
@@ -157,7 +167,7 @@ top-bar-search = navigate /?preview=default&preview_layout=c&state=top-bar-searc
 | `detail-edit-occasion` | Edit one occasion: changes only that occasion. |
 | `detail-archive-confirm` | Archive confirmation with focus on Cancel. |
 | `edit-sermon-from-history` | Edit sermon opened from a location history row: the editor sits over the history (the address stays #/locations/<id>, never Settings), loaded with the whole sermon. |
-| `edit-sermon-from-history-closed` | Closing the editor returns focus to the row’s Edit button, in the same history view. |
+| `edit-sermon-from-history-closed` | Cancel closes the editor and focus returns to the row’s Edit button in the same history view, with a visible focus ring (`data-focus-return`). The ring shows whichever way the dialog closed (Escape, Cancel or Close); Office steps cannot press keys, so the state closes it with Cancel. |
 | `edit-sermon-from-history-covers` | The same editor from a history card. |
 
 ### Add preaching
@@ -170,8 +180,8 @@ top-bar-search = navigate /?preview=default&preview_layout=c&state=top-bar-searc
 | `add-preaching-new-sermon-month` | New sermon with a month-only date. |
 | `add-preaching-validation` | Validation messages for missing title and date (inline field errors). |
 | `add-preaching-duplicate` | A 409 duplicate_occasion shown as a validation message on the form (“This sermon is already logged for that location and date.”); the dialog stays open and can retry. |
-| `add-preaching-pending` | Submit disabled while the write is pending (the slow fixture holds writes for 3.5 s). |
-| `add-preaching-cancel-focus-return` | Focus returns to the opener when the dialog closes. |
+| `add-preaching-pending` | Submit disabled and "Saving…" shown beside the buttons in a `role="status"` region while the write is pending (the slow fixture holds writes for 3.5 s). |
+| `add-preaching-cancel-focus-return` | Cancel closes Add preaching and focus returns to the Add preaching button with a visible focus ring. |
 
 ### Locations management
 
@@ -185,8 +195,8 @@ top-bar-search = navigate /?preview=default&preview_layout=c&state=top-bar-searc
 | `location-edit` | Edit name, city, country, cover; no thumbnail yet. |
 | `location-edit-thumbnail` | Lakeside Hall has a stored thumbnail: preview and Remove thumbnail. |
 | `location-merge-preview` | Merge with the impact preview shown before the merge button is enabled. |
-| `location-new-pending-and-saved` | Pending save in the slow fixture (the next state shows the saved result). |
-| `location-saved` | The dialog closed, the new location is listed, focus is back on the opener. |
+| `location-new-pending-and-saved` | Pending save in the slow fixture: Create location disabled and "Saving…" shown (the next state shows the saved result). |
+| `location-saved` | The completed save: the dialog has closed, Saved Hall is listed, the toast "Location “Saved Hall” created." is shown (`#toast`, `role="status"`, announced politely) and focus is back on New location with its ring. The slow fixture starts fresh on each page load, so the desktop and phone captures each create Saved Hall once. |
 
 ### Viewer (read-only)
 
@@ -205,6 +215,9 @@ top-bar-search = navigate /?preview=default&preview_layout=c&state=top-bar-searc
 | `search-no-match` | No-match search state. |
 | `search-typed` | Typing into the search box. |
 | `search-include-archived` | Search for "Old Well" with the Include archived switch turned on: the archived sermon is found and flagged. Without the switch the same query finds nothing. |
+| `search-passage-metadata` | Search for "John 4": Mercy at the Well is a Sermon metadata result with the "Sermon passage" pill and "Its notes were not read for this result", kept apart from Found in notes results. |
+| `search-to-detail` | A Riverbend Chapel result opened from search: sermon detail with the breadcrumb Search > Riverbend Chapel > Sermon details. |
+| `search-detail-return` | Search, open a result, then the Search breadcrumb: back on the search page with the query "grace", the Everything scope and the grouped results kept. |
 
 ### Navigation and layouts
 
@@ -214,7 +227,11 @@ top-bar-search = navigate /?preview=default&preview_layout=c&state=top-bar-searc
 | `nav-top-bar` | Top bar layout. |
 | `nav-original` | Original layout. |
 | `nav-locations-selected` | aria-current moves to Locations. |
-| `nav-tooltip-and-focus` | Each icon carries a tooltip (title) and an accessible name (aria-label); the same on the side rail, top bar and Original layouts. |
+| `nav-tooltip-and-focus` | Side rail (collapsed): the Search icon has keyboard focus (`preview_focus`), with its focus ring and its tooltip "Search" beside it. The tooltip is a `role="tooltip"` element named by the link's `aria-describedby`, shown on keyboard focus and hover, hidden on Escape, blur and mouse leave. On a phone the rail is the compact icon top bar and the tooltip sits below the icon. |
+| `nav-tooltip-and-focus-rail-expanded` | The same with the side rail expanded (labels shown beside the icons on desktop). |
+| `nav-tooltip-and-focus-top-bar` | The same in the Top bar layout: focus ring and tooltip below the icon. On a phone the focus ring is not clipped by the bar, which scrolls sideways. |
+| `nav-tooltip-and-focus-original` | The same in the Original layout. |
+| `nav-tooltip-hover` | Hovering the Locations icon in the Top bar layout shows its tooltip. |
 | `focus-on-typed-filter` | The filter keeps keyboard focus while the results update (visible focus ring). |
 
 ### Feedback states

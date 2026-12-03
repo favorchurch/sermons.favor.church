@@ -6,6 +6,7 @@ import { ROLE_LABELS } from '../permissions.js';
 import { LIBRARY_HREF, LOCATIONS_HREF, SEARCH_HREF, SETTINGS_HREF } from '../router.js';
 import { lineIcon } from './covers.js';
 import { applyRail, readRail, saveRail } from '../rail.js';
+import { setTip, withTip } from '../tooltip.js';
 
 const NAV = [
   ['library', 'Library', LIBRARY_HREF, 'library'],
@@ -22,23 +23,22 @@ function navActiveKey(route) {
 function iconNav(route, className = 'theme-nav', extra = null, id = null) {
   const active = navActiveKey(route);
   return h('nav', { class: className, id, 'aria-label': 'Main' },
-    ...NAV.map(([key, label, target, icon]) => h('a', {
+    ...NAV.map(([key, label, target, icon]) => withTip(h('a', {
       class: 'nav-icon-link',
       href: target,
       'data-nav': key,
       'aria-label': label,
-      title: label,
       'aria-current': key === active ? 'page' : null
     },
     lineIcon(icon, 20),
     // Hidden from view while the rail is collapsed, shown beside the icon once it is expanded.
-    h('span', { class: 'nav-label' }, label))),
+    h('span', { class: 'nav-label' }, label)), label)),
     extra);
 }
 
 /** Expand or collapse the side rail. A real button with a state, so the keyboard and a screen reader get the same control. */
 function railToggle(navId, layoutSwitch = null) {
-  const button = h('button', { type: 'button', class: 'nav-icon-btn rail-toggle', 'data-action': 'toggle-rail', 'aria-controls': navId });
+  const button = withTip(h('button', { type: 'button', class: 'nav-icon-btn rail-toggle', 'data-action': 'toggle-rail', 'aria-controls': navId }), '');
   const show = state => {
     const expanded = state === 'expanded';
     const label = expanded ? 'Collapse navigation' : 'Expand navigation';
@@ -53,7 +53,7 @@ function railToggle(navId, layoutSwitch = null) {
       } else layoutSwitch.removeAttribute('hidden');
     }
     button.setAttribute('aria-label', label);
-    button.setAttribute('title', label);
+    setTip(button, label);
     button.replaceChildren(lineIcon(expanded ? 'panelLeftClose' : 'panelLeftOpen', 20), h('span', { class: 'nav-label' }, expanded ? 'Collapse' : 'Expand'));
   };
   button.addEventListener('click', () => {
@@ -185,15 +185,14 @@ function layoutToggle(ctx, placement, { options = [['a', 'Side rail'], ['c', 'To
 function quickLayoutIconButton(ctx) {
   const next = ctx.state.layout === 'a' ? 'c' : 'a';
   const label = next === 'c' ? 'Switch to top bar navigation' : 'Switch to side rail navigation';
-  return h('button', {
+  return withTip(h('button', {
     type: 'button',
     class: 'nav-icon-btn',
     'data-quick-layout': next,
     'aria-label': label,
-    title: label,
     disabled: Boolean(ctx.state.layoutSaving),
     onclick: () => ctx.changeLayout(next, 'header')
-  }, lineIcon(next === 'c' ? 'top' : 'rail', 20));
+  }, lineIcon(next === 'c' ? 'top' : 'rail', 20)), label);
 }
 
 function personBlock(state, current, extraClass = '') {

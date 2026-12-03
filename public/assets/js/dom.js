@@ -46,6 +46,18 @@ export function closeOpenDialogs() {
   for (const dialog of [...openDialogs]) if (dialog.open) dialog.close();
 }
 
+/**
+ * Focus an element and mark it so the focus ring shows whichever way the dialog was closed.
+ * A browser only draws :focus-visible after keyboard use, so a close by mouse (Cancel, Close) would
+ * return focus to the opener with no visible sign. The mark goes when focus leaves.
+ */
+export function focusWithRing(el) {
+  el.focus();
+  if (typeof el.setAttribute !== 'function') return;
+  el.setAttribute('data-focus-return', '');
+  el.addEventListener?.('blur', () => el.removeAttribute('data-focus-return'), { once: true });
+}
+
 export function openDialog({ title, body, name }) {
   const opener = document.activeElement;
   const saved = rememberFocus();
@@ -66,9 +78,9 @@ export function openDialog({ title, body, name }) {
   dialog.addEventListener('close', () => {
     openDialogs.delete(dialog);
     dialog.remove();
-    if (opener && typeof opener.focus === 'function' && opener.isConnected !== false) opener.focus();
+    if (opener && typeof opener.focus === 'function' && opener.isConnected !== false) focusWithRing(opener);
     // The page behind the dialog was re-rendered while it was open, so the opener is gone: focus its replacement.
-    else if (saved) restoreFocus(document.body.querySelector('main') || document.body, saved);
+    else if (saved) restoreFocus(document.body.querySelector('main') || document.body, saved, focusWithRing);
   });
   document.body.append(dialog);
   openDialogs.add(dialog);
@@ -93,7 +105,7 @@ export function rememberFocus() {
   if (!el || el === document.body || !el.closest) return null;
   const main = el.closest('main');
   if (!main) return null;
-  const saved = { id: el.getAttribute('id'), tag: tagOf(el), name: el.getAttribute('name'), text: nameOf(el) };
+  const saved = { id: el.getAttribute('id'), tag: tagOf(el), name: el.getAttribute('name'), text: nameOf(el), ring: el.hasAttribute('data-focus-return') };
   saved.nth = Math.max(0, [...main.querySelectorAll(saved.tag)].filter(item => sameControl(item, saved)).indexOf(el));
   return saved;
 }
@@ -103,7 +115,7 @@ export function rememberFocus() {
  * tag with the same name or label (the same position among identical ones, or the last one left if the
  * list got shorter). Failing that, the page heading, so focus is never dropped on <body>.
  */
-export function restoreFocus(root, saved) {
+export function restoreFocus(root, saved, focus = el => el.focus()) {
   const active = document.activeElement;
   if (!saved || (active && active !== document.body && active.isConnected)) return false;
   const byId = saved.id ? root.querySelector(`[id="${saved.id.replace(/(["\\])/g, '\\$1')}"]`) : null;
@@ -111,7 +123,8 @@ export function restoreFocus(root, saved) {
   const target = byId || same[Math.min(saved.nth ?? 0, same.length - 1)]
     || root.querySelector('#sermon-title') || root.querySelector('#page-title');
   if (!target) return false;
-  target.focus();
+  // A replacement for a control that showed a returned-focus ring keeps showing it.
+  (saved.ring ? focusWithRing : focus)(target);
   return true;
 }
 

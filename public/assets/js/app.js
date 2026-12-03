@@ -436,7 +436,8 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       place,
       onPartial: refreshAndRender,
       onSaved: async saved => {
-        toast(place ? 'Location saved.' : 'Location created.');
+        const name = saved?.display_name || place?.display_name;
+        toast(place ? 'Location saved.' : name ? `Location “${name}” created.` : 'Location created.');
         await refreshLibrary();
         if (openOnCreate && !place && saved?.id) setHash(locationHref(saved.id));
         else render();

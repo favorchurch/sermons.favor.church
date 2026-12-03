@@ -527,7 +527,7 @@ html[data-layout="a"] .theme-layout-settings .form-error, html[data-layout="c"] 
   /* A phone keeps the icon top bar: it never expands. On a very narrow screen the icons scroll inside the bar, so the page never grows sideways. */
   html[data-layout="a"] .rail-toggle { display: none; }
   html[data-layout="a"] .rail-controls { flex-direction: row; }
-  html[data-layout="a"] .theme-nav, html[data-layout="c"] .theme-nav { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  html[data-layout="a"] .theme-nav, html[data-layout="c"] .theme-nav { min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 4px; margin: -4px; /* room inside the scroller for a focus ring */ }
   html[data-layout="a"] .app-header {
     width: auto;
     height: auto;

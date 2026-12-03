@@ -1503,6 +1503,66 @@ test('QA15: a dialog whose opener was replaced while it was open still returns f
 });
 
 
+test('F18: closing a dialog with the mouse returns a visibly marked focus to its opener, and to a re-rendered replacement', async () => {
+  const { h, openDialog, rememberFocus, restoreFocus } = await import(J('dom.js'));
+  const document = new FakeDocument();
+  globalThis.document = document;
+  const main = document.make('main');
+  document.body.append(main);
+  const opener = document.make('button');
+  opener.append('Edit');
+  main.append(opener);
+  opener.focus();
+  const { close } = openDialog({ title: 'Edit sermon', body: h('p', null, 'Body') });
+  assert.notEqual(document.activeElement, opener, 'the dialog takes focus');
+  close();
+  assert.equal(document.activeElement, opener, 'focus goes back to the opener');
+  assert.equal(opener.hasAttribute('data-focus-return'), true, 'and is marked so its ring shows even after a mouse close');
+  // A re-render replaces the marked opener: the replacement keeps the visible ring.
+  const saved = rememberFocus();
+  const replacement = document.make('button');
+  replacement.append('Edit');
+  main.replaceChildren(replacement);
+  document.activeElement = document.body;
+  assert.equal(restoreFocus(main, saved), true);
+  assert.equal(document.activeElement, replacement);
+  assert.equal(replacement.hasAttribute('data-focus-return'), true, 'the replacement shows the ring too');
+  replacement.dispatch('blur');
+  assert.equal(replacement.hasAttribute('data-focus-return'), false, 'the mark goes when focus leaves');
+  // A control that only had ordinary focus is restored without the mark.
+  const plain = rememberFocus();
+  const again = document.make('button');
+  again.append('Edit');
+  main.replaceChildren(again);
+  document.activeElement = document.body;
+  restoreFocus(main, plain);
+  assert.equal(again.hasAttribute('data-focus-return'), false);
+});
+
+test('F20: a dialog form shows "Saving…" in a status region while its save is pending and clears it when the save fails', async () => {
+  const { h, openDialog } = await import(J('dom.js'));
+  const { actions, wireForm, formErrorBox } = await import(J('views/dialogs.js'));
+  const document = new FakeDocument();
+  globalThis.document = document;
+  const dialogApi = { close: () => {} };
+  const { submit, node } = actions(dialogApi, 'Create location');
+  const formError = formErrorBox();
+  const form = h('form', null, formError, node);
+  const opened = openDialog({ title: 'New location', body: form });
+  let fail;
+  wireForm({ form, submit, formError, fields: {}, dialog: opened, save: () => new Promise((_, reject) => { fail = reject; }) });
+  const status = form.querySelector('[data-form-status]');
+  assert.equal(status.getAttribute('role'), 'status', 'the status region exists before the save starts');
+  assert.equal(status.textContent, '');
+  form.dispatch('submit');
+  assert.equal(status.textContent, 'Saving…');
+  assert.equal(submit.hasAttribute('disabled'), true);
+  fail(new Error('network down'));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(status.textContent, '', 'the pending status goes when the save fails');
+  assert.equal(submit.hasAttribute('disabled'), false);
+});
+
 // ---------------------------------------------------------------- location history and Add preaching edge cases
 
 test('location history is one row per sermon listing every date preached there, newest first, and #/locations/none holds NULL-place events', async () => {

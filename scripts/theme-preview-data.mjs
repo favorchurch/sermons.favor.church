@@ -1,6 +1,8 @@
 // Local-only preview data with synthetic locations, cities, covers, and edge cases:
 // a sermon at two locations, repeated occasions at one location, an empty location,
 // a NULL-place event, an event-less sermon, and an archived sermon (hidden until "Include archived" is on).
+/** Storage key of the seeded PDF notes for Grace Enough for Today; the preview server stores a PDF under it. */
+export const PREVIEW_PDF_KEY = 'preview/grace-enough-for-today.pdf';
 export const PREVIEW_OWNER = { id: 'a1000000-0000-4000-8000-000000000001', email: 'preview@example.test', name: 'Preview Owner' };
 const uuid = n => `b1000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
@@ -75,6 +77,9 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
     [uuid(++eventSeq), workspaces[0].id, firstSermon, firstVersion, placeId('Riverbend Chapel'), '2026-01-11', 'New Year Sunday']);
   db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision,occasion) VALUES (?,?,?,?,?,?,'exact',?)",
     [uuid(++eventSeq), workspaces[0].id, firstSermon, firstVersion, placeId('Lakeside Hall'), '2026-08-23', 'Guest Sunday']);
+  // Sermon 1 also has stored PDF notes, so its history rows show the PDF notes indicator.
+  db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,r2_object_key,indexing_state) VALUES (?,?,?,'PDF notes','pdf',?,'not_indexed')",
+    ['e1000000-0000-4000-8000-000000000101', workspaces[0].id, firstSermon, PREVIEW_PDF_KEY]);
   // An archived sermon preached at Riverbend Chapel: counted and listed only with the Include archived switch on.
   const archivedId = uuid(++sermonNo);
   const archivedVersion = `e1000000-0000-4000-8000-${String(sermonNo).padStart(12, '0')}`;

@@ -464,7 +464,8 @@ test('shell renders A, C and Original with exact containers, workspace menu, Esc
       const navLinks = findAll(shell, node => node.tag === 'a' && node.hasAttribute('data-nav'));
       assert.deepEqual(navLinks.map(n => n.getAttribute('aria-label')), ['Library', 'Search', 'Locations', 'Settings'], `${layout} icon-only nav has 4 items and no Calendar`);
       for (const link of navLinks) {
-        assert.equal(link.getAttribute('title'), link.getAttribute('aria-label'), `${layout} nav tooltip matches accessible name`);
+        assert.equal(link.getAttribute('data-tip'), link.getAttribute('aria-label'), `${layout} nav tooltip matches accessible name`);
+        assert.equal(link.getAttribute('title'), null, `${layout} nav has no second, native tooltip`);
         assert.ok(findOne(link, n => n.tag === 'svg'), `${layout} nav item renders an icon`);
       }
       assert.equal(navLinks[0].getAttribute('aria-current'), 'page');
