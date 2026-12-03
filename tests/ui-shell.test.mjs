@@ -2028,9 +2028,10 @@ test('Include archived: the Library totals leave archived sermons out until the 
   } finally { f.db.close(); }
 });
 
-test('Include archived: search shows the same switch and sends archived=include, and the header search follows the choice', async () => {
+test('Include archived: search shows the same switch and sends include_archived, and the archived sermon only appears with it on', async () => {
   const f = await fixture();
   try {
+    f.db.execute('UPDATE sermons SET archived_at = CURRENT_TIMESTAMP WHERE id = ?', [ids.sermon1]);
     const { api, calls } = recording(f, 'editor');
     const dom = await mountApp(f, 'editor', { hash: '#/search?q=Alpha&scope=everything', api });
     await settle();
@@ -2038,9 +2039,11 @@ test('Include archived: search shows the same switch and sends archived=include,
     assert.equal(box.getAttribute('role'), 'switch');
     assert.equal(box.hasAttribute('checked'), false);
     assert.match(textOf(box.parent), /Include archived/);
-    assert.ok(calls.some(c => c.includes('/search') && c.includes('archived=exclude')));
+    assert.ok(calls.some(c => c.includes('/search') && c.includes('include_archived=false')));
+    assert.ok(!/Alpha Hope Sermon/.test(textOf(one(dom.root, e => e.getAttribute('id') === 'search-results'))), 'the archived sermon is left out by default');
     flipArchived(dom, true);
-    await until(() => calls.some(c => c.includes('/search') && c.includes('archived=include')), 'the search is sent again with archived sermons');
+    await until(() => calls.some(c => c.includes('/search') && c.includes('include_archived=true')), 'the search is sent again with archived sermons');
+    await until(() => /Alpha Hope Sermon/.test(textOf(one(dom.root, e => e.getAttribute('id') === 'search-results'))), 'the archived sermon is found with the switch on');
     assert.equal(dom.app.state.includeArchived, true, 'Library and history now show archived sermons too');
 
     // With no query there is nothing to search again: the switch only changes the shared choice, and stays on.
