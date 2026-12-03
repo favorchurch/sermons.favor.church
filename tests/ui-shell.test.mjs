@@ -1731,6 +1731,7 @@ test('Create location needs a name, saves city and country with no sermons, and 
     const row = f.db.query("SELECT display_name, city, country FROM places WHERE workspace_id = ? AND display_name = 'Annex'", [ids.w1])[0];
     assert.deepEqual({ ...row }, { display_name: 'Annex', city: 'Cebu', country: 'Philippines' });
     await until(() => /Annex/.test(textOf(dom.root)), 'the new location is listed');
+    assert.equal(textOf(dom.toast), 'Location “Annex” created.', 'the completed save is confirmed by name in the status toast (F16)');
   } finally { f.db.close(); }
 });
 
