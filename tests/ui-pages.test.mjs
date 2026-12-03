@@ -812,6 +812,29 @@ test('places: merge preview counts preachings as the rows do and names archived 
     const impact = textOf(one(dialog, e => e.hasClass('impact')));
     // The rows show 1 (Harbor) and 1 (Main Campus); the API counts 2 and 4 with archived sermons.
     assert.match(impact, /move 1 preaching \(plus 1 archived\) to “Main Campus” \(2 in total afterwards, plus 2 archived\)/);
+
+    // With Include archived on, the rows count archived preachings too, so the preview has no remainder.
+    byAction(dialog, 'cancel')[0].dispatch('click');
+    await until(() => noDialog(dom), 'merge dialog closed');
+    dom.go('#/library');
+    await until(() => all(dom.root, e => e.hasAttribute('data-include-archived')).length === 1, 'library switch');
+    const box = one(dom.root, e => e.hasAttribute('data-include-archived'));
+    box.checked = true;
+    box.dispatch('change');
+    await settle();
+    dom.go('#/locations');
+    await until(() => /^Harbor Chapel22/.test(textOf(locationRow(dom, ids.place1))), 'rows now count archived preachings');
+    assert.match(textOf(locationRow(dom, target)), /^Main Campus22/);
+    byAction(locationRow(dom, ids.place1), 'merge-location')[0].dispatch('click');
+    const again = openDialog(dom);
+    const select2 = one(again, e => e.tag === 'select');
+    select2.value = target;
+    select2.dispatch('change');
+    byAction(again, 'preview')[0].dispatch('click');
+    await until(() => all(again, e => e.hasClass('impact')).length === 1, 'impact shown again');
+    const full = textOf(one(again, e => e.hasClass('impact')));
+    assert.match(full, /move 2 preachings to “Main Campus” \(4 in total afterwards\)/);
+    assert.doesNotMatch(full, /archived/);
   });
 });
 

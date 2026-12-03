@@ -1688,6 +1688,9 @@ test('filterAndSortLocations sorts by recent, name and preaching count, filters 
   const small = [place('h', 'Harborview', 0, 0, null), place('none', 'No location', 1, 1, '2025-01-01', { isFallback: true })];
   assert.deepEqual(filterAndSortLocations(small, { sort: 'count' }).map(p => p.id), ['none', 'h'], 'one preaching precedes zero');
   assert.deepEqual(filterAndSortLocations(small, { sort: 'name' }).map(p => p.id), ['h', 'none']);
+  const zion = [place('none', 'No location', 1, 1, '2025-01-01', { isFallback: true }), place('z', 'Zion Hall', 0, 0, null)];
+  assert.deepEqual(filterAndSortLocations(zion, { sort: 'name' }).map(p => p.id), ['z', 'none'], 'name sort keeps the fallback last even after Z');
+  assert.deepEqual(filterAndSortLocations(zion, { sort: 'recent' }).map(p => p.id), ['z', 'none'], 'recent sort keeps the fallback last');
   const tie = [place('none', 'No location', 2, 1, '2025-01-01', { isFallback: true }), place('t', 'Tied', 2, 1, '2025-01-01')];
   assert.deepEqual(filterAndSortLocations(tie, { sort: 'count' }).map(p => p.id), ['t', 'none'], 'a full tie keeps the fallback after');
   assert.equal(order({ query: 'charlie' }), 'c', 'by display name');
