@@ -1,7 +1,7 @@
 /** Preaching events and the year/month calendar queries. Dates stay date-only strings, never timestamps. */
 import { reply } from '../auth/security.ts';
 import {
-  Conflict, Invalid, auditStatement, changes, intParam, notFound, optionalLine, readBody, uuidOrNull, uuidParam, type Ctx
+  Conflict, Invalid, auditStatement, boolParam, changes, intParam, notFound, optionalLine, readBody, uuidOrNull, uuidParam, type Ctx
 } from './http.ts';
 
 const PRECISIONS = ['exact', 'month', 'year', 'unknown', 'needs_review'] as const;
@@ -105,6 +105,9 @@ export async function listEvents(c: Ctx): Promise<Response> {
   if (sermonId) { where.push('e.sermon_id = ?'); args.push(sermonId); }
   if (placeId) { where.push('e.place_id = ?'); args.push(placeId); }
   if (noPlace) where.push('e.place_id IS NULL');
+  // A location's history leaves out archived sermons unless include_archived=true. The unfiltered calendar still shows them, flagged.
+  const includeArchived = boolParam(c.url, 'include_archived');
+  if ((placeId || noPlace) && !includeArchived) where.push('s.archived_at IS NULL');
   const rows = await c.env.DB.prepare(`${EVENT_SELECT} WHERE ${where.join(' AND ')}${ORDER} LIMIT ? OFFSET ?`)
     .bind(...args, limit, offset).all<EventRow>();
   return reply(200, { events: (rows.results || []).map(eventDto), limit, offset });

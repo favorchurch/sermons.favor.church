@@ -5,7 +5,7 @@ import { deleteThumbnailObject } from './place-thumbnails.ts';
 /** Highest preset cover theme index (0 to 5 inclusive). Matches the CHECK in migration 0010. */
 const MAX_COVER = 5;
 import {
-  Conflict, Invalid, auditStatement, changes, line, notFound, optionalLine, readBody, uuidParam, type Ctx
+  Conflict, Invalid, auditStatement, boolParam, changes, line, notFound, optionalLine, readBody, uuidParam, type Ctx
 } from './http.ts';
 
 type PlaceRow = {
@@ -15,27 +15,30 @@ type PlaceRow = {
   event_count: number; sermon_count: number; first_json: string | null; last_json: string | null;
 };
 
-/** Events that count toward a place: those of live sermons, the same set the event list shows. */
-const LIVE_EVENTS = `FROM preaching_events e JOIN sermons s ON s.workspace_id = e.workspace_id AND s.id = e.sermon_id AND s.deleted_at IS NULL`;
+/** Sermons that count toward a place: never deleted ones, and archived ones only with include_archived=true. */
+const countedSermon = (includeArchived: boolean) => `s.deleted_at IS NULL${includeArchived ? '' : ' AND s.archived_at IS NULL'}`;
+/** Events that count toward a place: those of counted sermons. */
+const liveEvents = (includeArchived: boolean) =>
+  `FROM preaching_events e JOIN sermons s ON s.workspace_id = e.workspace_id AND s.id = e.sermon_id AND ${countedSermon(includeArchived)}`;
 /** Only dates that were actually recorded: unknown and needs_review never become first or last. */
 const DATED = `e.preached_on IS NOT NULL AND e.date_precision IN ('exact', 'month', 'year')`;
 const PRECISION_RANK = `CASE e.date_precision WHEN 'exact' THEN 0 WHEN 'month' THEN 1 ELSE 2 END`;
 /** The earliest or latest qualifying date among the events picked by `scope`, as JSON {date, precision} or NULL. */
-const dateEdge = (scope: string, direction: 'ASC' | 'DESC') => `(SELECT json_object('date', x.preached_on, 'precision', x.date_precision) FROM (
-      SELECT e.preached_on, e.date_precision ${LIVE_EVENTS}
+const dateEdge = (scope: string, direction: 'ASC' | 'DESC', includeArchived: boolean) => `(SELECT json_object('date', x.preached_on, 'precision', x.date_precision) FROM (
+      SELECT e.preached_on, e.date_precision ${liveEvents(includeArchived)}
       WHERE ${scope} AND ${DATED}
       ORDER BY e.preached_on ${direction}, ${PRECISION_RANK}, e.id LIMIT 1) x)`;
 const IN_PLACE = 'e.workspace_id = p.workspace_id AND e.place_id = p.id';
 const NO_PLACE = 'e.workspace_id = ?1 AND e.place_id IS NULL';
 
-const PLACE_SELECT = `SELECT p.id, p.display_name, p.city, p.country, p.cover, p.created_at, p.updated_at,
+const placeSelect = (includeArchived: boolean) => `SELECT p.id, p.display_name, p.city, p.country, p.cover, p.created_at, p.updated_at,
     p.thumbnail_content_type, p.thumbnail_version, p.thumbnail_key,
     (SELECT json_group_array(alias) FROM (SELECT a.alias FROM place_aliases a
       WHERE a.workspace_id = p.workspace_id AND a.place_id = p.id ORDER BY a.alias COLLATE NOCASE)) AS alias_json,
     (SELECT COUNT(*) FROM preaching_events e WHERE e.workspace_id = p.workspace_id AND e.place_id = p.id) AS total_event_count,
-    (SELECT COUNT(*) ${LIVE_EVENTS} WHERE e.workspace_id = p.workspace_id AND e.place_id = p.id) AS event_count,
-    (SELECT COUNT(DISTINCT e.sermon_id) ${LIVE_EVENTS} WHERE e.workspace_id = p.workspace_id AND e.place_id = p.id) AS sermon_count,
-    ${dateEdge(IN_PLACE, 'ASC')} AS first_json, ${dateEdge(IN_PLACE, 'DESC')} AS last_json
+    (SELECT COUNT(*) ${liveEvents(includeArchived)} WHERE e.workspace_id = p.workspace_id AND e.place_id = p.id) AS event_count,
+    (SELECT COUNT(DISTINCT e.sermon_id) ${liveEvents(includeArchived)} WHERE e.workspace_id = p.workspace_id AND e.place_id = p.id) AS sermon_count,
+    ${dateEdge(IN_PLACE, 'ASC', includeArchived)} AS first_json, ${dateEdge(IN_PLACE, 'DESC', includeArchived)} AS last_json
   FROM places p`;
 
 type DateEdge = { date: string; precision: string } | null;
@@ -60,36 +63,39 @@ function placeDto(row: PlaceRow) {
   };
 }
 
-export async function loadPlace(c: Ctx, id: string): Promise<PlaceRow | null> {
-  return c.env.DB.prepare(`${PLACE_SELECT} WHERE p.workspace_id = ? AND p.id = ?`).bind(c.workspaceId, id).first<PlaceRow>();
+/** Counts and dates exclude archived sermons unless `includeArchived`. */
+export async function loadPlace(c: Ctx, id: string, includeArchived = false): Promise<PlaceRow | null> {
+  return c.env.DB.prepare(`${placeSelect(includeArchived)} WHERE p.workspace_id = ? AND p.id = ?`).bind(c.workspaceId, id).first<PlaceRow>();
 }
 
 /**
  * Preaching with no location: events whose place is NULL plus sermons that have no event at all.
- * Computed on read. No row is ever created for it.
+ * Computed on read. No row is ever created for it. Archived sermons count only with `includeArchived`.
  */
-async function fallbackSummary(c: Ctx) {
+async function fallbackSummary(c: Ctx, includeArchived: boolean) {
+  const counted = countedSermon(includeArchived);
   const row = await c.env.DB.prepare(`SELECT
-      (SELECT COUNT(*) ${LIVE_EVENTS} WHERE e.workspace_id = ?1 AND e.place_id IS NULL) AS event_count,
-      (SELECT COUNT(*) FROM sermons s WHERE s.workspace_id = ?1 AND s.deleted_at IS NULL AND NOT EXISTS (
+      (SELECT COUNT(*) ${liveEvents(includeArchived)} WHERE e.workspace_id = ?1 AND e.place_id IS NULL) AS event_count,
+      (SELECT COUNT(*) FROM sermons s WHERE s.workspace_id = ?1 AND ${counted} AND NOT EXISTS (
         SELECT 1 FROM preaching_events e WHERE e.workspace_id = s.workspace_id AND e.sermon_id = s.id)) AS eventless_sermon_count,
-      (SELECT COUNT(*) FROM sermons s WHERE s.workspace_id = ?1 AND s.deleted_at IS NULL AND (
+      (SELECT COUNT(*) FROM sermons s WHERE s.workspace_id = ?1 AND ${counted} AND (
         NOT EXISTS (SELECT 1 FROM preaching_events e WHERE e.workspace_id = s.workspace_id AND e.sermon_id = s.id) OR
         EXISTS (SELECT 1 FROM preaching_events e WHERE e.workspace_id = s.workspace_id AND e.sermon_id = s.id AND e.place_id IS NULL))) AS sermon_count,
-      ${dateEdge(NO_PLACE, 'ASC')} AS first_json, ${dateEdge(NO_PLACE, 'DESC')} AS last_json`)
+      ${dateEdge(NO_PLACE, 'ASC', includeArchived)} AS first_json, ${dateEdge(NO_PLACE, 'DESC', includeArchived)} AS last_json`)
     .bind(c.workspaceId).first<{ event_count: number; eventless_sermon_count: number; sermon_count: number; first_json: string | null; last_json: string | null }>();
   const { event_count, sermon_count, eventless_sermon_count, first_json, last_json } = row!;
   return { event_count, sermon_count, eventless_sermon_count, ...dateFields(first_json, last_json) };
 }
 
 export async function listPlaces(c: Ctx): Promise<Response> {
-  const rows = await c.env.DB.prepare(`${PLACE_SELECT} WHERE p.workspace_id = ? ORDER BY p.display_name COLLATE NOCASE LIMIT 500`)
+  const includeArchived = boolParam(c.url, 'include_archived');
+  const rows = await c.env.DB.prepare(`${placeSelect(includeArchived)} WHERE p.workspace_id = ? ORDER BY p.display_name COLLATE NOCASE LIMIT 500`)
     .bind(c.workspaceId).all<PlaceRow>();
-  return reply(200, { places: (rows.results || []).map(placeDto), fallback: await fallbackSummary(c) });
+  return reply(200, { places: (rows.results || []).map(placeDto), fallback: await fallbackSummary(c, includeArchived) });
 }
 
 export async function getPlace(c: Ctx): Promise<Response> {
-  const row = await loadPlace(c, c.params.placeId);
+  const row = await loadPlace(c, c.params.placeId, boolParam(c.url, 'include_archived'));
   return row ? reply(200, placeDto(row)) : notFound();
 }
 
