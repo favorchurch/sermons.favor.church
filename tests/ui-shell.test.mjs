@@ -1804,10 +1804,42 @@ test('Edit preaching keeps an event on its own location even when the places lis
     const event = { id: ids.event1, place_id: ids.place1, place_name: 'Harbor Chapel', preached_on: '2025-03-09', date_precision: 'exact', occasion: '' };
     editEventDialog({ client: { updateEvent: async (id, fields) => { sent.push(fields); } }, event, places: [], onSaved() {} });
     const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const option = all(one(dialog, e => e.getAttribute('name') === 'place_id'), e => e.tag === 'option' && e.getAttribute('value') === ids.place1);
+    assert.equal(option.length, 1, 'the event\'s own location is an option');
+    assert.match(textOf(option[0]), /Harbor Chapel/);
     one(dialog, e => e.getAttribute('name') === 'occasion').value = 'Easter';
     one(dialog, e => e.tag === 'form').dispatch('submit');
     await until(() => sent.length === 1, 'saved');
     assert.equal(sent[0].place_id, ids.place1, 'the location is not silently cleared');
     assert.equal(sent[0].occasion, 'Easter');
+  } finally { f.db.close(); }
+});
+
+
+test('Add preaching with a PDF says whether the upload or only the link to the preaching failed', async () => {
+  const f = await fixture();
+  try {
+    const real = realApi(f, 'editor');
+    const base = {
+      ...real,
+      postBinary: async () => ({}),
+      patch: (path, ...rest) => (/\/events\//.test(path) ? Promise.reject(new ApiError(500, 'server_error')) : real.patch(path, ...rest))
+    };
+    for (const [label, api, expected, not] of [
+      ['link fails', base, /could not be linked/, /could not be uploaded/],
+      ['upload fails', { ...base, postBinary: () => Promise.reject(new ApiError(413, 'payload_too_large')) }, /could not be uploaded/, /could not be linked/]
+    ]) {
+      const dom = await mountApp(f, 'editor', { hash: '#/locations/' + ids.place1, api });
+      one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
+      const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+      const choose = one(dialog, e => e.getAttribute('name') === 'sermon_id');
+      choose.value = ids.sermon1; choose.dispatch('change');
+      one(dialog, e => e.getAttribute('name') === 'preached_on').value = label === 'link fails' ? '2026-03-01' : '2026-03-02';
+      one(dialog, e => e.getAttribute('name') === 'pdf').files = [{ type: 'application/pdf', size: 10, name: 'notes.pdf' }];
+      one(dialog, e => e.tag === 'form').dispatch('submit');
+      await until(() => !dialog.open, label + ': dialog closed');
+      await until(() => expected.test(textOf(dom.toast)), label + ': toast');
+      assert.ok(!not.test(textOf(dom.toast)), label + ': names the right failure');
+    }
   } finally { f.db.close(); }
 });
