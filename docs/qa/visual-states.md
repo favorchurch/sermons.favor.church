@@ -12,13 +12,13 @@ Run against the theme preview, at 1280x800 and 390x844 (the navigation states al
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
 ```
 
-Every `click` and `type` selector matched exactly one element, every `expect` selector became visible, and no state made the page scroll sideways, at those widths. The three states named `...-desktop` click the rail toggle, which a phone does not offer, so they are desktop only.
+Every `click` and `type` selector matched exactly one element, every `expect` selector became visible, and no state made the page scroll sideways, at those widths. The rail toggle is not offered on a phone, so its click behavior (expand, collapse, persistence across reload) is covered by the unit test in tests/ui-shell.test.mjs and not by a captured state.
 
 ## Conventions
 
 - **Fixtures and layouts** come from the query string, so each `navigate` carries `?preview=<fixture>&preview_layout=<a|c|original>`. Fixtures: `default`, `empty` (locations, no sermons), `blank` (no locations and no sermons), `error`, `loading`, `denied` (workspace access refused), `no-workspace`, `viewer` (the preview user is a Viewer) and `slow` (every write waits 3.5 s, so the pending state can be captured). `viewer`, `blank` and `slow` use their own database, so writes there never change the other fixtures.
 - **`&state=<name>`** is ignored by the app. It makes the address unique, so the browser loads a fresh document and a dialog left open by an earlier state cannot carry over. Keep it.
-- **`&preview_rail=<collapsed|expanded>`** sets the stored side rail choice before the app starts, so a navigation state does not depend on the state before it. The rail choice is kept in `localStorage`, so the last state, `rail-persists-desktop`, leaves the preview expanded: keep it last.
+- **`&preview_rail=<collapsed|expanded>`** sets the stored side rail choice before the app starts, so a navigation state does not depend on the state before it.
 - **`navigate`** takes a path with query and hash (`/?preview=...#/library`). A bare hash (`#/library`) works only when the fixture and layout are already right.
 - **`type` on a `<select>`** picks the option by its visible label (`#location-sort`, `[name=date_precision]`, `[name=target_place_id]`). Every other `type` fills a text or date input (dates as `YYYY-MM-DD`).
 - **Not expressible in these steps:** choosing a file (PDF notes, thumbnail upload) and pressing Tab. The thumbnail control is covered by the cover swatches and by Lakeside Hall's seeded thumbnail with its Remove thumbnail button, and keyboard focus by the `:focus` expectations. The client-side file type and size checks are covered by unit tests.
@@ -114,10 +114,6 @@ rail-collapsed = navigate /?preview=default&preview_layout=a&preview_rail=collap
 rail-expanded = navigate /?preview=default&preview_layout=a&preview_rail=expanded&state=rail-expanded#/library -> expect html[data-rail=expanded] [data-nav=library]
 top-bar-no-expand = navigate /?preview=default&preview_layout=c&state=top-bar-no-expand#/library -> expect [data-nav=library][aria-current=page]
 top-bar-search = navigate /?preview=default&preview_layout=c&state=top-bar-search#/search -> expect [data-nav=search][aria-current=page]
-rail-collapsed-layout-switch-desktop = navigate /?preview=default&preview_layout=a&preview_rail=collapsed&state=rail-collapsed-layout-switch-desktop#/library -> expect [data-quick-layout=c]
-rail-toggle-expand-desktop = navigate /?preview=default&preview_layout=a&preview_rail=collapsed&state=rail-toggle-expand-desktop#/library; click [data-action=toggle-rail] -> expect [data-action=toggle-rail][aria-expanded=true]
-rail-toggle-collapse-desktop = navigate /?preview=default&preview_layout=a&preview_rail=expanded&state=rail-toggle-collapse-desktop#/library; click [data-action=toggle-rail] -> expect [data-action=toggle-rail][aria-expanded=false]
-rail-persists-desktop = navigate /?preview=default&preview_layout=a&preview_rail=collapsed&state=rail-persists-desktop#/library; click [data-action=toggle-rail]; navigate /?preview=default&preview_layout=a&state=rail-persists-desktop-reload#/locations -> expect [data-action=toggle-rail][aria-expanded=true]
 ```
 
 ## What each state shows
@@ -238,7 +234,3 @@ rail-persists-desktop = navigate /?preview=default&preview_layout=a&preview_rail
 | `rail-expanded` | Side rail expanded: each item shows icon and label and the canvas shifts with the rail (desktop). The Collapse navigation toggle stays at the foot, below the items, and the top-bar layout switch is hidden from view and from assistive tech. On a phone the stored choice changes nothing: the compact icon bar, no sideways scroll. |
 | `top-bar-no-expand` | Top-bar layout: no expand control at any width. On a phone its icons scroll horizontally inside the bar, and the page itself never scrolls sideways. |
 | `top-bar-search` | Top bar on another page: Search selected. |
-| `rail-collapsed-layout-switch-desktop` | Desktop only: with the rail collapsed the top-bar layout switch is shown beside the expand toggle at the foot of the rail (it is hidden once the rail is expanded, see rail-expanded). |
-| `rail-toggle-expand-desktop` | Desktop only (the toggle is not offered on a phone): clicking, or pressing Enter or Space on, the toggle at the foot of the rail expands it; the glyph becomes PanelLeftClose, the top-bar layout switch disappears, and focus stays on the toggle. |
-| `rail-toggle-collapse-desktop` | Desktop only: the toggle collapses the rail again; the glyph becomes PanelLeftOpen. |
-| `rail-persists-desktop` | Desktop only: the expanded rail survives a reload and a new page. This state leaves the preview expanded, so keep it last. |
