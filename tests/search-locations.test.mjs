@@ -15,9 +15,9 @@ const quick = (f, q, actor = 'owner', extra = '') => f.call('GET', f.w(`/search/
 const deep = (f, q, actor = 'owner', extra = '') => f.call('GET', f.w(`/search?q=${encodeURIComponent(q)}${extra}`), actor);
 const quickInW2 = (f, q) => f.call('GET', `/api/workspaces/${ids.w2}/search/quick?q=${encodeURIComponent(q)}`, 'owner2');
 
-function addEvent(f, n, { sermon = ids.sermon1, place = null, on = '2025-04-06', precision = 'exact', occasion = null, workspace = ids.w1 } = {}) {
-  f.db.execute('INSERT INTO preaching_events(id,workspace_id,sermon_id,place_id,preached_on,date_precision,occasion) VALUES (?,?,?,?,?,?,?)',
-    [uuid('f', n), workspace, sermon, place, on, precision, occasion]);
+function addEvent(f, n, { sermon = ids.sermon1, place = null, on = '2025-04-06', precision = 'exact', occasion = null, workspace = ids.w1, raw = null } = {}) {
+  f.db.execute('INSERT INTO preaching_events(id,workspace_id,sermon_id,place_id,preached_on,raw_date,date_precision,occasion) VALUES (?,?,?,?,?,?,?,?)',
+    [uuid('f', n), workspace, sermon, place, on, raw, precision, occasion]);
   return uuid('f', n);
 }
 const addAlias = (f, place, alias, workspace = ids.w1) =>
@@ -136,7 +136,7 @@ test('a location search never returns another workspace\'s places, sermons, coun
   });
 });
 
-test('location counts leave out deleted sermons, include archived sermons, and archived hits keep occasions', async () => {
+test('location counts leave out deleted sermons and, by default, archived sermons; archived=include and include_archived=true count them', async () => {
   await withFixture(async f => {
     addSermon(f, sermon3, 'Gone Sermon');
     addEvent(f, 13, { sermon: sermon3, place: ids.place1, on: '2025-06-01' });
@@ -145,15 +145,24 @@ test('location counts leave out deleted sermons, include archived sermons, and a
     const afterDelete = (await quick(f, 'harbor', 'viewer')).json.locations[0];
     assert.deepEqual([afterDelete.event_count, afterDelete.sermon_count], [1, 1]);
 
-    // Archived sermons still count in location counts, and carry occasions when archived=include.
+    // Archived sermons leave the location counts by default and count again when archived is included.
     await indexNotes(f, 'Archived notes mention harbor.');
     f.db.execute('UPDATE sermons SET archived_at=CURRENT_TIMESTAMP WHERE id=?', [ids.sermon1]);
-    for (const extra of ['', '&archived=exclude', '&archived=include']) {
+    const counts = [['', [0, 0]], ['&archived=exclude', [0, 0]], ['&include_archived=false', [0, 0]],
+      ['&archived=include', [1, 1]], ['&include_archived=true', [1, 1]]];
+    for (const [extra, expected] of counts) {
       for (const route of [quick, deep]) {
         const loc = (await route(f, 'harbor', 'viewer', extra)).json.locations[0];
-        assert.deepEqual([loc.event_count, loc.sermon_count], [1, 1], extra);
+        assert.deepEqual([loc.event_count, loc.sermon_count], expected, route.name + extra);
       }
     }
+    assert.equal((await quick(f, 'harbor', 'viewer', '&include_archived=maybe')).status, 400);
+    // The default also keeps archived sermons out of loadOccasions; the archived hit keeps its occasions when included.
+    assert.equal((await loadOccasions(f.env.DB, ids.w1, [ids.sermon1])).size, 0);
+    assert.equal((await loadOccasions(f.env.DB, ids.w1, [ids.sermon1], { includeArchived: true })).get(ids.sermon1)?.length, 1);
+    assert.equal((await quick(f, 'alpha', 'viewer')).json.sermonMatches.length, 0, 'archived hit is left out by default');
+    const qFlag = (await quick(f, 'alpha', 'viewer', '&include_archived=true')).json;
+    assert.deepEqual(qFlag.sermonMatches.map(h => h.occasions.length), [1]);
     const qInc = (await quick(f, 'alpha', 'viewer', '&archived=include')).json;
     assert.equal(qInc.sermonMatches.length, 1);
     assert.equal(qInc.sermonMatches[0].occasions.length, 1);
@@ -177,18 +186,19 @@ test('location counts leave out deleted sermons, include archived sermons, and a
 // occasions on sermon hits
 // ---------------------------------------------------------------------------------------
 
-test('every sermon hit carries all of its occasions with place names, oldest first, undated last', async () => {
+test('every sermon hit carries all of its occasions with place names and raw dates, most recent first, undated last', async () => {
   await withFixture(async f => {
     f.db.execute('INSERT INTO places(id,workspace_id,display_name) VALUES (?,?,?)', [place3, ids.w1, 'Hilltop Campus']);
-    addEvent(f, 21, { place: place3, on: '2025-09-14', occasion: 'Easter' });
-    addEvent(f, 22, { place: null, on: null, precision: 'unknown' });
+    addEvent(f, 21, { place: place3, on: '2025-09-14', occasion: 'Easter', raw: 'Sept 14, 2025' });
+    f.db.execute('UPDATE preaching_events SET raw_date=? WHERE id=?', ['Mar 9', ids.event1]);
+    addEvent(f, 22, { place: null, on: null, precision: 'unknown', raw: 'sometime in 2023' });
     addEvent(f, 23, { place: null, on: '2024-01-07' });
     await indexNotes(f, 'We read John 3:16 and talked about grace and the harbor.');
     const expected = [
-      { event_id: uuid('f', 23), place_id: null, place_name: null, preached_on: '2024-01-07', date_precision: 'exact', occasion: null },
-      { event_id: ids.event1, place_id: ids.place1, place_name: 'Harbor Chapel', preached_on: '2025-03-09', date_precision: 'exact', occasion: null },
-      { event_id: uuid('f', 21), place_id: place3, place_name: 'Hilltop Campus', preached_on: '2025-09-14', date_precision: 'exact', occasion: 'Easter' },
-      { event_id: uuid('f', 22), place_id: null, place_name: null, preached_on: null, date_precision: 'unknown', occasion: null }
+      { event_id: uuid('f', 21), place_id: place3, place_name: 'Hilltop Campus', preached_on: '2025-09-14', raw_date: 'Sept 14, 2025', date_precision: 'exact', occasion: 'Easter' },
+      { event_id: ids.event1, place_id: ids.place1, place_name: 'Harbor Chapel', preached_on: '2025-03-09', raw_date: 'Mar 9', date_precision: 'exact', occasion: null },
+      { event_id: uuid('f', 23), place_id: null, place_name: null, preached_on: '2024-01-07', raw_date: null, date_precision: 'exact', occasion: null },
+      { event_id: uuid('f', 22), place_id: null, place_name: null, preached_on: null, raw_date: 'sometime in 2023', date_precision: 'unknown', occasion: null }
     ];
     for (const q of ['John 3:16', 'grace']) {
       // the quick pass reads metadata only: it finds this sermon by passage or title, never by note text

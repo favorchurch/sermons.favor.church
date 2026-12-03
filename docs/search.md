@@ -9,7 +9,7 @@ another workspace's ids or text produce `404 {"error":"not_found"}` or empty arr
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/search?q=` | deep pass over indexed notes. `archived=exclude\|include` (default exclude), `limit` 1-50 (default 20) |
+| GET | `/search?q=` | deep pass over indexed notes. `archived=exclude\|include` (default exclude) or `include_archived=true`, `limit` 1-50 (default 20) |
 | GET | `/search/quick?q=` | quick pass over sermon metadata, same parameters, never reads note text |
 | GET | `/sermons/:sermonId/find-in-notes?q=` | per-version status for one sermon (archived sermons allowed) |
 
@@ -48,7 +48,7 @@ sermons never appear. Results are newest first.
     {"sermon_id": "…", "sermon_title": "…", "series_name": null, "scripture_references": ["John 3:14-17"],
      "tags": [], "archived": false, "matched_on": ["passage"], "passage": "John 3:14-17",
      "occasions": [{"event_id": "…", "place_id": "…", "place_name": "Harbor Chapel", "preached_on": "2025-03-09",
-       "date_precision": "exact", "occasion": null}]}
+       "raw_date": null, "date_precision": "exact", "occasion": null}]}
   ],
   "limit": 20
 }
@@ -69,14 +69,14 @@ sermons never appear. Results are newest first.
   "metadataMatches": [
     {"sermon_id": "…", "sermon_title": "…", "source": "sermon_passage", "label": "Sermon passage", "passage": "John 3:14-17",
      "occasions": [{"event_id": "…", "place_id": "…", "place_name": "Harbor Chapel", "preached_on": "2025-03-09",
-       "date_precision": "exact", "occasion": null}]}
+       "raw_date": null, "date_precision": "exact", "occasion": null}]}
   ],
   "notesMatches": [
     {"sermon_id": "…", "sermon_title": "…", "version_id": "…", "version_label": "Original", "source_type": "google_doc",
      "match_count": 2, "offset": 38,
      "excerpt": {"text": "…", "text_offset": 0, "highlights": [{"start": 29, "end": 38}]},
      "occasions": [{"event_id": "…", "place_id": "…", "place_name": "Harbor Chapel", "preached_on": "2025-03-09",
-       "date_precision": "exact", "occasion": null}]}
+       "raw_date": null, "date_precision": "exact", "occasion": null}]}
   ],
   "limit": 20
 }
@@ -109,8 +109,9 @@ returned but not searched. Results are ordered by display name and capped by `li
 
 - `matched_on` is `name` when the display name matches (`matched_alias` is then null), otherwise `alias` and
   `matched_alias` is the first matching alias.
-- `event_count` and `sermon_count` are the counts `GET /places` reports: events of sermons that are not deleted, and the
-  distinct sermons among them. Archived sermons count.
+- `event_count` and `sermon_count` count events of sermons that are not deleted, and the distinct sermons among them.
+  Unlike `GET /places`, archived sermons are left out unless `archived=include` or `include_archived=true`, so a place whose
+  sermons are all archived reports 0 and 0 by default.
 - The storage key of a thumbnail is never returned. Only `has_thumbnail` is.
 - A place from another workspace never appears, by name, alias or count. Reads no note text.
 - The "No location" group is not a place and is not searchable here.
@@ -118,8 +119,9 @@ returned but not searched. Results are ordered by display name and capped by `li
 ### `occasions`
 
 Every sermon hit (`sermonMatches` on the quick route, `metadataMatches` and `notesMatches` on the deep route) carries
-`occasions`: all of that sermon's preaching events in the workspace, in the order of the event list (oldest first, undated
-last). Each entry is `event_id`, `place_id`, `place_name`, `preached_on`, `date_precision` and `occasion`. The list is
+`occasions`: all of that sermon's preaching events in the workspace, most recent first by `preached_on` (undated last). Each entry is
+`event_id`, `place_id`, `place_name`, `preached_on`, `raw_date` (the date as recorded, or null), `date_precision` and
+`occasion`. Events of archived sermons are left out unless `archived=include` or `include_archived=true`. The list is
 the sermon's full set, not only the events at a matching place, so a client can group a hit under every location it was
 preached at. An event with no place has `place_id` and `place_name` null and groups under **No location**. A sermon with
 no event at all gets `[]` and also groups under **No location**. Two notes hits on one sermon repeat the same list.
