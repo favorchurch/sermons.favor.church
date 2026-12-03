@@ -1843,3 +1843,28 @@ test('Add preaching with a PDF says whether the upload or only the link to the p
     }
   } finally { f.db.close(); }
 });
+
+
+// ---------------------------------------------------------------- PDF notes availability comes from has_pdf
+
+const { sermonsForLocation } = await import(J('locations-model.js'));
+
+test('history marks PDF notes only for a sermon whose API row says has_pdf is true', () => {
+  const sermon = (id, extra) => ({ id, title: 'S ' + id, version_count: 1, ...extra });
+  const sermons = [sermon('a', { has_pdf: true }), sermon('b', { has_pdf: false }), sermon('c', {}), sermon('d', { has_pdf: 'yes' })];
+  const events = sermons.map(s => ({ id: 'e' + s.id, sermon_id: s.id, place_id: 'p1', preached_on: '2026-01-01', date_precision: 'exact' }));
+  const notes = Object.fromEntries(sermonsForLocation('p1', sermons, events).map(row => [row.sermon.id, row.hasNotes]));
+  assert.deepEqual(notes, { a: true, b: false, c: false, d: false }, 'a Google Doc, external or pending version (version_count only) is not PDF notes');
+});
+
+test('location history shows PDF notes only for sermons with a stored PDF', async () => {
+  const f = await fixture();
+  try {
+    const dom = await mountApp(f, 'viewer', { hash: '#/locations/' + ids.place1 });
+    const rowText = () => textOf(one(dom.root, e => e.tag === 'tr' && e.hasClass('clickable-row')));
+    assert.ok(!/PDF notes/.test(rowText()), 'a version without has_pdf is not PDF notes');
+    dom.app.state.items = dom.app.state.items.map(item => ({ ...item, has_pdf: true }));
+    dom.go('#/locations/' + ids.place1);
+    assert.match(rowText(), /PDF notes/);
+  } finally { f.db.close(); }
+});

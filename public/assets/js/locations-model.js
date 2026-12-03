@@ -178,7 +178,8 @@ export function sermonsForLocation(locationId, sermons, events) {
       events: sorted,
       countHere: sorted.length,
       lastHere: firstDated ? { date: firstDated.preached_on, precision: firstDated.date_precision } : null,
-      hasNotes: (sermon.version_count || 0) > 0
+      // Only a stored, accessible PDF counts. The API reports it as has_pdf; Google Doc, external and pending versions do not.
+      hasNotes: sermon.has_pdf === true
     };
   });
 

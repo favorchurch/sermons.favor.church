@@ -12,9 +12,8 @@ import { emptyState } from './states.js';
 
 function notesIndicator(row) {
   if (!row.hasNotes) return h('span', { class: 'muted' }, '—');
-  const count = row.sermon.version_count || 1;
-  return h('span', { class: 'notes-badge', title: plural(count, 'version') },
-    lineIcon('file', 14), count > 1 ? `Notes (${count})` : 'Notes');
+  return h('span', { class: 'notes-badge', title: 'A PDF is stored for this sermon' },
+    lineIcon('file', 14), 'PDF notes');
 }
 
 function datesList(row) {
@@ -84,7 +83,7 @@ function historyCovers(rows, locId) {
           h('h3', null, h('a', { class: 'card-link', href }, sermon.title)),
           sermon.scripture_references?.length ? h('p', { class: 'card-scripture' }, sermon.scripture_references.join(' · ')) : null,
           h('p', { class: 'card-meta' }, lastText),
-          h('p', { class: 'card-meta' }, `${plural(row.countHere, 'preaching')} here`, row.hasNotes ? ' · Notes' : ''),
+          h('p', { class: 'card-meta' }, `${plural(row.countHere, 'preaching')} here`, row.hasNotes ? ' · PDF notes' : ''),
           sermon.archived_at ? h('span', { class: 'pill pill-warn' }, 'Archived') : null));
     }));
 }
