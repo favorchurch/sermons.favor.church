@@ -187,7 +187,12 @@ export async function createPreviewServer(options = {}) {
       }
       // The slow fixture starts from fresh data on each page load, so a save captured at one size can be captured again
       // at the next (a second "Saved Hall" would otherwise be a duplicate name).
-      if (incoming.method === 'GET' && url.pathname === '/' && queryFixture === 'slow') stores.delete('slow');
+      if (incoming.method === 'GET' && url.pathname === '/' && queryFixture === 'slow' && stores.has('slow')) {
+        const old = stores.get('slow');
+        stores.delete('slow');
+        // Close the replaced database once any slow write still running against it has finished.
+        setTimeout(() => Promise.resolve(old).then(fixture => fixture.db.close()).catch(() => {}), SLOW_WRITE_MS + 1000).unref?.();
+      }
       const cookieFixture = readCookie(incoming.headers.cookie, FIXTURE_COOKIE);
       const cookieLayout = readCookie(incoming.headers.cookie, LAYOUT_COOKIE);
       const fixtureName = queryFixture ?? (FIXTURES.includes(cookieFixture) ? cookieFixture : 'default');

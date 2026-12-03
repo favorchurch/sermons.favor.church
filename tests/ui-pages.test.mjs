@@ -432,6 +432,26 @@ test('a nav icon shows an accessible tooltip on focus and hover, and hides it on
     assert.equal(textOf(tipShown()[0]), 'Locations', 'hover shows it too');
     other.dispatch('mouseleave');
     assert.equal(tipShown().length, 0, 'leaving hides it');
+
+    // A mouse click focuses the link without :focus-visible: no tooltip from that focus.
+    link.matches = selector => selector !== ':focus-visible';
+    link.focus();
+    link.dispatch('focus');
+    assert.equal(tipShown().length, 0, 'click focus shows no tooltip');
+    link.dispatch('mouseenter');
+    link.dispatch('mouseleave');
+    assert.equal(tipShown().length, 0, 'after a click, moving the pointer away hides it even though the link keeps focus');
+    // Keyboard focus keeps it while the pointer passes over and away.
+    link.matches = () => true;
+    link.dispatch('focus');
+    link.dispatch('mouseleave');
+    assert.equal(textOf(tipShown()[0]), 'Search', 'a keyboard-focused control keeps its tooltip when the pointer leaves');
+    other.dispatch('mouseenter');
+    assert.equal(link.getAttribute('aria-describedby'), null, 'the tooltip moved to the hovered control');
+    assert.equal(textOf(tipShown()[0]), 'Locations');
+    // A header re-render replaces the owner, which then never gets blur or mouseleave: the tooltip goes with it.
+    dom.go('#/search');
+    assert.equal(tipShown().length, 0, 'navigating re-renders the header and hides the tooltip');
   });
 });
 

@@ -12,6 +12,7 @@ import { createPrefs } from './prefs.js';
 import { summarise } from './library-model.js';
 import { NO_LOCATION_ID, emptyFallback, fallbackLocation } from './locations-model.js';
 import { header, workspaceBar } from './views/shell.js';
+import { hideTip } from './tooltip.js';
 import { libraryPage } from './views/library.js';
 import { locationHistoryPage } from './views/location-history.js';
 import { locationsManagePage } from './views/locations.js';
@@ -98,6 +99,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   }
 
   function renderHeader() {
+    hideTip(); // its control is about to be replaced, so it would never get its blur or mouseleave
     mount(headerRoot, header({
       state, route: currentRoute(), switchWorkspace, newWorkspace, signOut, changeLayout,
       search: q => runSearch({ q, scope: 'everything', archived: state.includeArchived })

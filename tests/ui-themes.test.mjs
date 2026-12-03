@@ -1012,6 +1012,8 @@ test('side rail expands and collapses with a labelled toggle, remembers the choi
     assert.equal(toggle.tag, 'button', 'a real button, so Enter and Space work');
     assert.equal(toggle.getAttribute('aria-expanded'), 'false', 'collapsed by default');
     assert.equal(toggle.getAttribute('aria-label'), 'Expand navigation');
+    assert.equal(toggle.getAttribute('data-tip'), 'Expand navigation', 'its tooltip says what it does');
+    assert.equal(toggle.getAttribute('title'), null, 'no second, native tooltip');
     assert.equal(findOne(shell, node => node.tag === 'nav').getAttribute('id'), toggle.getAttribute('aria-controls'), 'it controls the navigation');
     const glyph = () => findAll(toggleOf(shell), node => node.tag === 'path').map(node => node.getAttribute('d'));
     assert.deepEqual(glyph(), ['M9 3v18', 'm14 9 3 3-3 3'], 'collapsed: lucide PanelLeftOpen');

@@ -1518,6 +1518,20 @@ test('F18: closing a dialog with the mouse returns a visibly marked focus to its
   close();
   assert.equal(document.activeElement, opener, 'focus goes back to the opener');
   assert.equal(opener.hasAttribute('data-focus-return'), true, 'and is marked so its ring shows even after a mouse close');
+  opener.dispatch('blur');
+  // The page re-rendered while the dialog was open (a save refreshed the list): the replacement gets focus and the ring.
+  opener.focus();
+  const second = openDialog({ title: 'Edit sermon', body: h('p', null, 'Body') });
+  const rerendered = document.make('button');
+  rerendered.append('Edit');
+  main.replaceChildren(rerendered);
+  document.activeElement = document.body;
+  second.close();
+  assert.equal(document.activeElement, rerendered);
+  assert.equal(rerendered.hasAttribute('data-focus-return'), true, 'a re-rendered opener still shows where focus went back');
+  main.replaceChildren(opener);
+  opener.focus();
+  opener.setAttribute('data-focus-return', ''); // focus was given back with the ring, as after the first close
   // A re-render replaces the marked opener: the replacement keeps the visible ring.
   const saved = rememberFocus();
   const replacement = document.make('button');

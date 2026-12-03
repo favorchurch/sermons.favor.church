@@ -53,7 +53,8 @@ export function closeOpenDialogs() {
  */
 export function focusWithRing(el) {
   el.focus();
-  if (typeof el.setAttribute !== 'function') return;
+  // A control that could not take focus (hidden by now, or <body>) is left unmarked, or the ring would show later.
+  if (typeof el.setAttribute !== 'function' || document.activeElement !== el || el === document.body) return;
   el.setAttribute('data-focus-return', '');
   el.addEventListener?.('blur', () => el.removeAttribute('data-focus-return'), { once: true });
 }

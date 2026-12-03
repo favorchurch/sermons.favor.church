@@ -4,7 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request as httpRequest } from 'node:http';
-import { createPreviewServer, parseArgs } from '../scripts/theme-preview.mjs';
+import { createPreviewServer, FOCUS_TARGETS, parseArgs } from '../scripts/theme-preview.mjs';
 import { PREVIEW_OWNER } from '../scripts/theme-preview-data.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
@@ -64,6 +64,12 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
     const find = value => (Array.isArray(value) ? value.map(find).find(Boolean)
       : value && typeof value === 'object' ? (value.id === 'b1000000-0000-4000-8000-000000000001' && 'has_pdf' in value ? value : Object.values(value).map(find).find(Boolean)) : null);
     assert.equal(find(listed)?.has_pdf, true, 'the API reports its PDF notes, so history shows the indicator');
+
+    const stored = await fetch(base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/sermons/b1000000-0000-4000-8000-000000000001/versions/e1000000-0000-4000-8000-000000000101/pdf');
+    assert.equal(stored.status, 200, 'the seeded PDF notes open');
+    assert.match(stored.headers.get('content-type') || '', /application\/pdf/);
+    assert.match(Buffer.from(await stored.arrayBuffer()).toString('latin1', 0, 5), /^%PDF-/);
+    for (const target of Object.keys(FOCUS_TARGETS)) assert.equal((await fetch(base + '/__preview/focus-' + target + '.js')).status, 200, target);
 
     // A location created in the slow fixture is gone after the next page load, so the save can be captured again.
     await fetch(base + '/?preview=slow');

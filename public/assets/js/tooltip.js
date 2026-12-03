@@ -44,9 +44,9 @@ export function showTip(el) {
   place(el, node);
 }
 
-/** Hide the tooltip; with an element, only when that element owns it. */
+/** Hide the tooltip; with an element, only when that element owns it (or its owner was re-rendered away). */
 export function hideTip(el = null) {
-  if (el && owner !== el) return;
+  if (el && owner !== el && owner?.isConnected !== false) return;
   owner?.removeAttribute('aria-describedby');
   owner = null;
   tip?.setAttribute('hidden', '');
@@ -59,7 +59,8 @@ export function withTip(el, label) {
   setTip(el, label);
   el.removeAttribute('title');
   el.addEventListener('mouseenter', () => showTip(el));
-  el.addEventListener('mouseleave', () => { if (globalThis.document?.activeElement !== el) hideTip(el); });
+  // Leaving with the pointer keeps the tooltip only while the control has keyboard focus (not after a click).
+  el.addEventListener('mouseleave', () => { if (globalThis.document?.activeElement !== el || !focusVisible(el)) hideTip(el); });
   // A mouse click focuses too; only keyboard (or script) focus shows the tooltip, or it would stay up after a click.
   el.addEventListener('focus', () => { if (focusVisible(el)) showTip(el); });
   el.addEventListener('blur', () => hideTip(el));
@@ -70,7 +71,7 @@ export function withTip(el, label) {
 /** Change a control's tooltip text, and the shown tooltip when it is this control's. */
 export function setTip(el, label) {
   el.setAttribute('data-tip', label);
-  if (owner === el && tip) tip.textContent = label;
+  if (owner === el && tip) { tip.textContent = label; place(el, tip); }
 }
 
 globalThis.addEventListener?.('hashchange', () => hideTip());
