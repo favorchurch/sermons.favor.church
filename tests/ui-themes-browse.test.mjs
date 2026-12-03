@@ -527,3 +527,53 @@ test('layout C series filter pills constrain and wrap long labels', async () => 
   assert.match(pillRules, /overflow-wrap:\s*anywhere;/);
   assert.doesNotMatch(pillRules, /display:\s*(?:inline-)?flex;/);
 });
+
+test('F28: a quick-row thumbnail photo gets the same dark scrim as the card cover', async () => {
+  const { locationMiniArt, locationCoverArt } = await import('../public/assets/js/views/covers.js');
+  installFakeDom('a');
+  try {
+    const client = { placeThumbnailHref: (id, v) => `/thumbs/${id}?v=${v}` };
+    const place = { id: 'p1', display_name: 'Lakeside Hall', has_thumbnail: true, thumbnail_updated_at: '2026-11-01' };
+    const wrap = node => ({ children: [node] });
+    assert.ok(findOne(wrap(locationCoverArt(place, client)), n => n.hasClass('location-cover-scrim'), 'card cover has the scrim'));
+    const mini = wrap(locationMiniArt(place, client));
+    findOne(mini, n => n.hasClass('location-mini-img'), 'the photo is shown');
+    findOne(mini, n => n.hasClass('location-cover-scrim'), 'the quick-row thumbnail darkens the photo like the card cover');
+    const illustrated = wrap(locationMiniArt({ id: 'p2', display_name: 'Harborview Hall' }, client));
+    assert.equal(findAll(illustrated, n => n.hasClass('location-cover-scrim')).length, 0, 'an illustrated thumbnail keeps its flat palette');
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test('F25, F27, F29: one centred column for every page, a sticky phone dialog footer, and a full-height rail panel', async () => {
+  const strip = css => css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const [browse, layout, app] = await Promise.all(['themes/browse.css', 'themes/layout.css', 'app.css']
+    .map(async name => strip(await readFile(join(root, 'public/assets', name), 'utf8'))));
+
+  // F25: Search and Settings share the Library's centred max-width column, in both layouts.
+  const column = [...browse.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .find(([, selector, body]) => /\.browse-page/.test(selector) && /max-width:\s*1120px/.test(body) && /margin:\s*0 auto/.test(body));
+  assert.ok(column, 'the shared column rule exists');
+  for (const layoutKey of ['a', 'c']) {
+    for (const cls of ['browse-page', 'search-page', 'settings']) {
+      assert.match(column[1], new RegExp(`html\\[data-layout="${layoutKey}"\\] :is\\([^)]*\\.${cls}\\b`), `${cls} in layout ${layoutKey}`);
+    }
+  }
+
+  // F27: on a phone the form message and the actions stick to the bottom of the dialog; on desktop they do not.
+  const phone = extractMediaBlock(app, '@media (max-width: 720px)');
+  assert.match(phone, /\.dialog-footer\s*\{[^}]*position:\s*sticky;[^}]*bottom:/);
+  const desktopFooter = app.match(/(?:^|\n)\.dialog-footer\s*\{([^}]*)\}/);
+  assert.ok(desktopFooter, 'base footer rule');
+  assert.doesNotMatch(desktopFooter[1], /sticky/);
+
+  // F29: the rail is full viewport height, its panel is painted down the whole page on desktop,
+  // and the phone top bar does not inherit the full height.
+  const rail = layout.match(/html\[data-layout="a"\] \.theme-rail\s*\{([^}]*)\}/);
+  assert.match(rail[1], /min-height:\s*100dvh;/);
+  const wide = extractMediaBlock(layout, '@media (min-width: 721px)');
+  assert.match(wide, /html\[data-layout="a"\] body\s*\{[^}]*linear-gradient\(to right, var\(--theme-paper\)[^}]*var\(--rail-w/);
+  const narrow = extractMediaBlock(layout, '@media (max-width: 720px)');
+  assert.match(narrow, /html\[data-layout="a"\] \.theme-rail\s*\{[^}]*min-height:\s*0;/);
+});

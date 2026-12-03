@@ -177,9 +177,24 @@ export function shapeSearch({ scope, quick, deep, q = '' }) {
   const pending = (showSermons && waiting(quick)) || waiting(deep);
   const label = reference ? `Bible reference ${query.label}` : `“${q}”`;
   const total = sermons.length + notes.length + (sermons.length === 0 && notes.length === 0 ? rawLocations.length : 0);
-  const summary = `${total} ${total === 1 ? 'result' : 'results'}${pending ? ' so far' : ''} for ${label}`;
+  const summary = `${countPhrase(sermons, notes, locationGroups)}${pending ? ' so far' : ''} for ${label}`;
   const notice = needsReference ? `“${q}” is not a Bible reference. Try a reference like John 3:16, or switch to Everything.` : '';
   return { reference, needsReference, notice, showSermons, sermons, notes, locations: rawLocations, locationGroups, pending, label, total, summary };
+}
+
+/**
+ * The count line, worded to match the cards: one sermon listed under several locations is still one
+ * sermon ("1 sermon in 3 locations"). Groups that only matched by location name are counted after.
+ */
+function countPhrase(sermons, notes, groups) {
+  if (!groups.length) return '0 results'; // nothing is listed (e.g. "Bible verses" with a query that is not a reference)
+  const sermonCount = new Set([...sermons, ...notes].map(hit => hit.sermon_id)).size;
+  const withHits = groups.filter(g => g.sermons.length + g.notes.length > 0).length;
+  const locationOnly = groups.length - withHits;
+  const places = (n, what = 'location') => `${n} ${n === 1 ? what : what + 's'}`;
+  if (sermonCount === 0) return places(groups.length, 'matching location');
+  const head = `${sermonCount} ${sermonCount === 1 ? 'sermon' : 'sermons'} in ${places(withHits)}`;
+  return locationOnly ? `${head}, plus ${places(locationOnly, 'matching location')}` : head;
 }
 
 export const NOTE_REASONS = {

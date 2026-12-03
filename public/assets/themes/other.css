@@ -102,6 +102,9 @@ html[data-layout="a"] :is(.search-page, .settings, .dialog, .state-form) .field 
 html[data-layout="c"] :is(.search-page, .settings, .dialog, .state-form) .field [aria-invalid="true"] { border-color: var(--o-bad-text); box-shadow: 0 0 0 1px var(--o-bad-text); }
 html[data-layout="a"] :is(.search-page, .settings, .dialog, .state-form) .hint,
 html[data-layout="c"] :is(.search-page, .settings, .dialog, .state-form) .hint { font-size: 13px; color: var(--theme-muted); }
+/* The sticky phone footer of a dialog (app.css) takes the layout's paper and rule colours. */
+html[data-layout="a"] .dialog-footer,
+html[data-layout="c"] .dialog-footer { --dialog-bg: var(--theme-paper); border-top-color: var(--theme-line); }
 html[data-layout="a"] :is(.search-page, .settings, .dialog, .state-form) :is(.field-error, .form-error),
 html[data-layout="c"] :is(.search-page, .settings, .dialog, .state-form) :is(.field-error, .form-error) { font-size: 13px; font-weight: 600; }
 html[data-layout="a"] :is(.search-page, .settings, .dialog, .state-form) .form-error,
@@ -440,7 +443,7 @@ html[data-layout="c"] .search-options .segmented button { flex: 1; padding: 0 8p
   html[data-layout="a"] .search-results .result-item,
 html[data-layout="c"] .search-results .result-item { padding: 16px; }
   html[data-layout="a"] .dialog,
-html[data-layout="c"] .dialog { width: calc(100vw - 16px); max-width: none; padding: 20px; }
+html[data-layout="c"] .dialog { width: calc(100vw - 16px); max-width: none; --dialog-pad: 20px; }
   html[data-layout="a"] .dialog-actions,
 html[data-layout="c"] .dialog-actions { flex-direction: column; }
   html[data-layout="a"] .dialog-actions .btn,

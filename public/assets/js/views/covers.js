@@ -266,8 +266,10 @@ export function locationMiniArt(place, client, { size = 'sm' } = {}) {
   const icon = place?.isFallback ? 'pin' : 'church';
   const cls = `location-mini location-mini-${size}${src ? ' has-photo' : ` cover-${palette}`}`;
   if (src) {
+    // Same treatment as the card cover: the photo under the dark scrim, so a thumbnail reads as the card does.
     return h('span', { class: cls, 'aria-hidden': 'true' },
-      h('img', { class: 'location-mini-img', src, alt: '' }));
+      h('img', { class: 'location-mini-img', src, alt: '' }),
+      h('span', { class: 'location-cover-scrim' }));
   }
   return h('span', { class: cls, 'aria-hidden': 'true' }, lineIcon(icon, size === 'lg' ? 24 : 18));
 }

@@ -58,13 +58,16 @@ export function wireForm({ form, submit, formError, fields, save, dialog, onDone
 
 export const formErrorBox = () => h('p', { class: 'form-error', role: 'alert', tabindex: '-1', hidden: true });
 
+/** The form-level message and the action row as one block, so on a phone they stay in view together (sticky footer). */
+export const dialogFooter = (formError, actionsNode) => h('div', { class: 'dialog-footer' }, formError, actionsNode);
+
 export function newDraftDialog({ client, onCreated }) {
   const title = field({ label: 'Title', name: 'title', required: true, maxlength: 200, autofocus: true, hint: 'Just a title is enough. You can add the rest later.' });
   const formError = formErrorBox();
   let created = null;
   const dialogApi = { close: () => {} };
   const { submit, node } = actions(dialogApi, 'Create draft');
-  const form = h('form', { novalidate: true }, title.wrapper, formError, node);
+  const form = h('form', { novalidate: true }, title.wrapper, dialogFooter(formError, node));
   const opened = openDialog({ title: 'New sermon draft', body: form, name: 'new-sermon' });
   dialogApi.close = opened.close;
   wireForm({
@@ -92,7 +95,7 @@ export function newWorkspaceDialog({ create, onCreated }) {
   let created = null;
   const dialogApi = { close: () => {} };
   const { submit, node } = actions(dialogApi, 'Create workspace');
-  const form = h('form', { novalidate: true }, name.wrapper, formError, node);
+  const form = h('form', { novalidate: true }, name.wrapper, dialogFooter(formError, node));
   const opened = openDialog({ title: 'New workspace', body: form, name: 'new-workspace' });
   dialogApi.close = opened.close;
   wireForm({
@@ -124,7 +127,7 @@ export function editSermonDialog({ client, sermon, onSaved }) {
   const form = h('form', { novalidate: true },
     h('p', { class: 'hint' }, 'Changes apply to this sermon across all locations.'),
     ...Object.values(fields).map(f => f.wrapper),
-    formError, node);
+    dialogFooter(formError, node));
   const opened = openDialog({ title: 'Edit sermon', body: form, name: 'edit-sermon' });
   dialogApi.close = opened.close;
   wireForm({
@@ -260,7 +263,7 @@ export function addPreachingDialog({ client, places = [], sermons = [], defaultP
     sermonSelect.wrapper, newSermonGroup,
     precision.wrapper, day.wrapper, month.wrapper, year.wrapper,
     occasion.wrapper, pdf.wrapper,
-    formError, node);
+    dialogFooter(formError, node));
   const opened = openDialog({ title: 'Add preaching', body: form, name: 'add-preaching' });
   dialogApi.close = opened.close;
 
@@ -445,7 +448,7 @@ export function editEventDialog({ client, event, places = [], versions = [], onS
     h('p', { class: 'hint' }, 'Only this preaching occasion will be changed.'),
     place.wrapper, precision.wrapper, day.wrapper, month.wrapper, year.wrapper, occasion.wrapper,
     version ? version.wrapper : null,
-    formError, node);
+    dialogFooter(formError, node));
   const opened = openDialog({ title: 'Edit preaching', body: form, name: 'edit-preaching' });
   dialogApi.close = opened.close;
 
@@ -569,7 +572,7 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
   const { submit, node } = actions(dialogApi, editing ? 'Save location' : 'Create location');
   const form = h('form', { novalidate: true },
     h('p', { class: 'hint' }, editing ? 'Existing preaching history will be preserved.' : 'Create a location even if it has no sermons yet.'),
-    name.wrapper, city.wrapper, country.wrapper, coverGroup, thumbInput.wrapper, formError, node);
+    name.wrapper, city.wrapper, country.wrapper, coverGroup, thumbInput.wrapper, dialogFooter(formError, node));
   const opened = openDialog({ title: editing ? 'Edit location' : 'New location', body: form, name: editing ? 'edit-location' : 'new-location' });
   dialogApi.close = opened.close;
 
@@ -701,7 +704,7 @@ export function mergeLocationDialog({ client, place, others, onDone }) {
   });
   const form = h('form', { novalidate: true },
     h('p', null, `Merge “${place.display_name}” (${plural(place.event_count, 'preaching')}) into another location.`),
-    target.wrapper, h('div', null, previewButton), preview, formError, node);
+    target.wrapper, h('div', null, previewButton), preview, dialogFooter(formError, node));
   const opened = openDialog({ title: 'Merge locations', body: form, name: 'merge-location' });
   dialogApi.close = opened.close;
   wireForm({
@@ -724,7 +727,7 @@ export function confirmArchiveDialog({ client, sermon, restore, onDone }) {
     h('p', null, restore
       ? `Restore “${sermon.title}” to the active library?`
       : `Archive “${sermon.title}”? It leaves the active library, but its ${times} and versions are kept and you can restore it at any time.`),
-    formError, node);
+    dialogFooter(formError, node));
   const opened = openDialog({ title: `${verb} this sermon?`, body: form, name: 'archive-sermon' });
   dialogApi.close = opened.close;
   wireForm({
@@ -742,7 +745,7 @@ export function confirmDialog({ title, body, confirmLabel, danger = false, save,
   const formError = formErrorBox();
   const dialogApi = { close: () => {} };
   const { submit, node } = actions(dialogApi, confirmLabel, { danger, cancelFirst: true });
-  const form = h('form', { novalidate: true }, ...[body].flat().map(item => typeof item === 'string' ? h('p', null, item) : item), formError, node);
+  const form = h('form', { novalidate: true }, ...[body].flat().map(item => typeof item === 'string' ? h('p', null, item) : item), dialogFooter(formError, node));
   const opened = openDialog({ title, body: form, name: 'confirm' });
   dialogApi.close = opened.close;
   wireForm({ form, submit, formError, fields: {}, dialog: opened, onDone, save });

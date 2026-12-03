@@ -45,7 +45,14 @@ html[data-layout="a"] .app-header {
   -webkit-backdrop-filter: none;
 }
 
-/* Layout A: compact icon-only side rail (matching the approved location-first prototype) */
+/* Layout A: compact icon-only side rail (matching the approved location-first prototype).
+   The page background paints the rail's panel and edge down the whole document, so a full-page capture or a long
+   page never shows the rail stopping at the first screen. Phones use a top bar instead (see the 720px block). */
+@media (min-width: 721px) {
+  html[data-layout="a"] body {
+    background: linear-gradient(to right, var(--theme-paper) calc(var(--rail-w, 64px) - 1px), var(--theme-line) calc(var(--rail-w, 64px) - 1px) var(--rail-w, 64px), var(--theme-ground) var(--rail-w, 64px));
+  }
+}
 html[data-layout="a"] .theme-rail {
   position: fixed;
   inset: 0 auto 0 0;
@@ -56,6 +63,8 @@ html[data-layout="a"] .theme-rail {
   gap: 9px;
   width: var(--rail-w, 64px);
   height: 100vh;
+  height: 100dvh;
+  min-height: 100dvh;
   padding: 15px 8px;
   overflow: visible;
   background: var(--theme-paper);
@@ -538,6 +547,7 @@ html[data-layout="a"] .theme-layout-settings .form-error, html[data-layout="c"] 
     inset: auto;
     width: 100%;
     height: auto;
+    min-height: 0;
     flex-direction: row;
     align-items: center;
     gap: 6px;

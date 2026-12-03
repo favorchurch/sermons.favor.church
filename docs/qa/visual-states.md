@@ -24,7 +24,7 @@ Every `click`, `type` and `select` selector matched exactly one element, every `
 - **`select`** picks a `<select>` option by its visible label: `select #location-sort label:Location A–Z` (also `[name=date_precision]` and `[name=target_place_id]`). `type` fills only a text or date input (dates as `YYYY-MM-DD`) and fails on a `<select>`.
 - **Not expressible in these steps:** choosing a file (PDF notes, thumbnail upload) and pressing a key. The thumbnail control is covered by the cover swatches and by Lakeside Hall's seeded thumbnail with its Remove thumbnail button. Keyboard focus comes from `&preview_focus=<nav-library|nav-search|nav-locations|nav-settings|rail-toggle|quick-layout>`, which focuses that control by script once the app has rendered; with no click before it, that focus matches `:focus-visible` exactly as Tab would. A dialog closed by a click returns focus to its opener with a `data-focus-return` ring, so the focus-return states show the same ring a keyboard close does. The client-side file type and size checks are covered by unit tests.
 - **Seeded data** (`scripts/theme-preview-data.mjs`): Riverbend Chapel has Grace Enough for Today preached twice (Oct 18 and Jan 11, 2026), the same sermon also at Lakeside Hall, Harborview Hall is empty, one event has no place and one sermon has no event. Grace Enough for Today also has stored PDF notes, so its history rows show the PDF notes indicator. The archived sermon The Old Well, Retired was preached once at Riverbend Chapel (Nov 23, 2025). It is left out of every count and list until the Include archived switch is on.
-- **Hooks:** `data-view` on each page root (`locations`, `location-history`, `locations-manage`, `search`, `sermon-detail`), `data-location-card`, `data-view-option`, `data-action`, `data-dialog` on each dialog (`add-preaching`, `edit-preaching`, `edit-sermon`, `new-sermon`, `new-location`, `edit-location`, `merge-location`, `archive-sermon`, `confirm`), `data-impact` on the merge preview, `data-empty-action` on the blank-workspace actions, `data-state="no-match"` on the search no-match message, `data-include-archived` on the Include archived switch (`#include-archived` on Library and history, `#search-archived` on search), `data-action="toggle-rail"` on the rail toggle and `html[data-rail]` for the rail choice.
+- **Hooks:** `data-view` on each page root (`locations`, `location-history`, `locations-manage`, `search`, `sermon-detail`, `settings`), `.dialog-footer` around each dialog's form message and buttons, `data-location-card`, `data-view-option`, `data-action`, `data-dialog` on each dialog (`add-preaching`, `edit-preaching`, `edit-sermon`, `new-sermon`, `new-location`, `edit-location`, `merge-location`, `archive-sermon`, `confirm`), `data-impact` on the merge preview, `data-empty-action` on the blank-workspace actions, `data-state="no-match"` on the search no-match message, `data-include-archived` on the Include archived switch (`#include-archived` on Library and history, `#search-archived` on search), `data-action="toggle-rail"` on the rail toggle and `html[data-rail]` for the rail choice.
 
 ## States
 
@@ -126,6 +126,15 @@ rail-collapsed = navigate /?preview=default&preview_layout=a&preview_rail=collap
 rail-expanded = navigate /?preview=default&preview_layout=a&preview_rail=expanded&state=rail-expanded#/library -> expect html[data-rail=expanded] [data-nav=library]
 top-bar-no-expand = navigate /?preview=default&preview_layout=c&state=top-bar-no-expand#/library -> expect [data-nav=library][aria-current=page]
 top-bar-search = navigate /?preview=default&preview_layout=c&state=top-bar-search#/search -> expect [data-nav=search][aria-current=page]
+
+# Layout polish: one centred column, phone dialog footer, search count, thumbnails, full-height rail
+layout-search-column = navigate /?preview=default&preview_layout=a&preview_rail=collapsed&state=layout-search-column#/search?q=grace&scope=everything ;; wait [data-search-location] -> expect [data-view=search] .result-count
+layout-search-column-top-bar = navigate /?preview=default&preview_layout=c&state=layout-search-column-top-bar#/search?q=grace&scope=everything ;; wait [data-search-location] -> expect [data-view=search] .result-count
+layout-settings-column = navigate /?preview=default&preview_layout=a&preview_rail=collapsed&state=layout-settings-column#/settings -> expect [data-view=settings]
+layout-rail-long-page = navigate /?preview=default&preview_layout=a&preview_rail=expanded&state=layout-rail-long-page#/search?q=grace&scope=everything ;; wait [data-search-location] -> expect .theme-rail
+layout-dialog-footer-duplicate = navigate /?preview=default&preview_layout=a&state=layout-dialog-footer-duplicate#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=log] ;; type [name=preached_on] 2026-10-18 ;; click [data-action=submit] ;; wait [data-dialog=add-preaching] .dialog-footer .form-error:not([hidden]) -> expect [data-dialog=add-preaching] .dialog-footer [data-action=submit]
+layout-dialog-footer-validation = navigate /?preview=default&preview_layout=a&state=layout-dialog-footer-validation#/locations ;; click [data-action=new-location] ;; click [data-action=submit] -> expect [data-dialog=new-location] .dialog-footer [data-action=submit]
+layout-quick-row-thumbnail = navigate /?preview=default&preview_layout=a&state=layout-quick-row-thumbnail#/library ;; click [data-view-option=rows] -> expect .location-quick-row .location-mini.has-photo .location-cover-scrim
 ```
 
 ## What each state shows
@@ -257,3 +266,15 @@ top-bar-search = navigate /?preview=default&preview_layout=c&state=top-bar-searc
 | `rail-expanded` | Side rail expanded: each item shows icon and label and the canvas shifts with the rail (desktop). The Collapse navigation toggle stays at the foot, below the items, and the top-bar layout switch is hidden from view and from assistive tech. On a phone the stored choice changes nothing: the compact icon bar, no sideways scroll. |
 | `top-bar-no-expand` | Top-bar layout: no expand control at any width. On a phone its icons scroll horizontally inside the bar, and the page itself never scrolls sideways. |
 | `top-bar-search` | Top bar on another page: Search selected. |
+
+### Layout polish: one centred column, phone dialog footer, search count, thumbnails, full-height rail
+
+| State | What it shows |
+| --- | --- |
+| `layout-search-column` | Search sits in the same centred max-width column as Library, history, detail and Locations: equal left and right edges on desktop (at 1280 the column is 112–1232 inside the 64–1280 canvas). The count above the groups words what the cards show: "2 sermons in 3 locations for “grace”", because one sermon listed under several locations is still one sermon. |
+| `layout-search-column-top-bar` | The same column and count in the top-bar layout (40–1240 at 1280). |
+| `layout-settings-column` | Settings in the same centred column. |
+| `layout-rail-long-page` | A page taller than the screen with the rail expanded: the rail is full viewport height and its white panel and edge run down the whole page in a full-page capture. On a phone the rail is the compact top bar. |
+| `layout-dialog-footer-duplicate` | Phone: the duplicate-preaching message and the Cancel and Save preaching buttons stick to the bottom of the dialog together, above the fold, while the fields scroll behind them. Desktop is unchanged. |
+| `layout-dialog-footer-validation` | Phone: a field error on Create location, with the action row still on screen. |
+| `layout-quick-row-thumbnail` | Quick rows: Lakeside Hall's thumbnail is its photo under the same dark scrim as its card cover, not a flat square. |

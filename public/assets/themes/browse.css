@@ -40,13 +40,14 @@ html[data-layout="a"], html[data-layout="c"] {
   --spine-5: #687f69;
 }
 
-/* Shared browse container, typography, icons & buttons */
-html[data-layout="a"] .browse-page, html[data-layout="c"] .browse-page {
+/* Shared browse container, typography, icons & buttons.
+   Every page root (Library, history, detail, Locations, Search, Settings) sits in this one centred column, so left and right edges match. */
+html[data-layout="a"] :is(.browse-page, .search-page, .settings), html[data-layout="c"] :is(.browse-page, .search-page, .settings) {
   max-width: 1120px;
   margin: 0 auto;
   min-width: 0;
 }
-html[data-layout="c"] .browse-page {
+html[data-layout="c"] :is(.browse-page, .search-page, .settings) {
   max-width: 1200px;
 }
 html[data-layout="a"] .ic, html[data-layout="c"] .ic {
