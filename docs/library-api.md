@@ -15,9 +15,9 @@ All routes live under `/api/workspaces/:workspaceId`. Ids are UUIDs.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/sermons` | `archived=exclude\|include\|only` (default exclude), `limit` 1-100, `offset` |
+| GET | `/sermons` | `archived=exclude\|include\|only` (default exclude), `limit` 1-100, `offset`. Each row has `has_pdf` (see below) |
 | POST | `/sermons` | `title`, `scripture_references[]`, `series_name`, `description`, `tags[]` |
-| GET | `/sermons/:id` | sermon plus `versions[]` and `preaching_events[]` |
+| GET | `/sermons/:id` | sermon (with `has_pdf`) plus `versions[]` and `preaching_events[]` |
 | PATCH | `/sermons/:id` | any of the create fields; `scripture_references` replaces the list |
 | POST | `/sermons/:id/archive`, `/restore` | `409` if already in that state |
 | GET/POST | `/sermons/:id/versions` | `label`, `source_type` (`google_doc`\|`pdf`\|`external`), `source_url` (https), `google_document_id` |
@@ -37,6 +37,8 @@ All routes live under `/api/workspaces/:workspaceId`. Ids are UUIDs.
 
 New references are capped at 120 characters each. Migration 0004 copies legacy `scripture_passage` text verbatim as one reference, so a migrated reference can be longer; it is returned in full until the list is replaced.
 
+`has_pdf` on a sermon is `true` only when at least one of its versions is a `pdf` version with a stored file whose access has not been revoked (the same rule that lets `GET .../pdf` return the file). A Google Doc, an external link, a PDF version still waiting for its file and a revoked PDF do not count. It is derived on read and exposes no storage key.
+
 Version responses never include storage keys or consent identities. Version create cannot set `indexing_state`.
 
 ## Locations
@@ -48,7 +50,7 @@ A place is a location. Each place in `GET /places` and `GET /places/:id` carries
 | `id`, `display_name`, `aliases[]`, `created_at`, `updated_at` | as before |
 | `city`, `country` | optional text, `null` when unset |
 | `cover` | preset colour theme 0-5, `null` when unset (the client chooses) |
-| `has_thumbnail`, `thumbnail_updated_at` | whether the thumbnail route has an image. The storage key and the stored content type are never returned |
+| `has_thumbnail`, `thumbnail_version` | whether the thumbnail route has an image, and its version: a whole number that goes up by one on every upload (even of identical bytes), is never reset by a delete, and is `null` when there is no image. Use it to tell a replaced image apart. The storage key, the stored content type and the upload time are never returned |
 | `event_count` | total preaching events at this place |
 | `sermon_count` | unique sermons preached at this place (a sermon preached five times here counts once) |
 | `first_preached_on`, `first_date_precision`, `last_preached_on`, `last_date_precision` | earliest and latest recorded date, with the precision it was recorded at. Only `exact`, `month` and `year` dates qualify: `unknown` and `needs_review` dates never become first or last. On the same day the more precise date is reported. All four are `null` when no event qualifies |
@@ -70,7 +72,7 @@ List the fallback's events with `GET /events?place_id=none`.
 
 One optional image per place, kept in the private R2 bucket (binding `PRIVATE_PDFS`) under a key that contains the workspace id and place id. The key is never sent to a client.
 
-- Upload: `POST /places/:id/thumbnail` with the raw image as the body and a matching `Content-Type` of `image/png`, `image/jpeg` or `image/webp`. Maximum 2 MB (`413 too_large`). Viewers get `403` before the body is read; a non-member or a place of another workspace gets `404`. A type outside the three is `415 unsupported_media_type`. The bytes must start with the real PNG, JPEG or WebP signature and agree with the declared type, else `415 not_an_image`. SVG, GIF and anything else is refused. Success returns `200 {place_id, has_thumbnail, content_type, bytes}` and replaces and removes any earlier image.
+- Upload: `POST /places/:id/thumbnail` with the raw image as the body and a matching `Content-Type` of `image/png`, `image/jpeg` or `image/webp`. Maximum 2 MB (`413 too_large`). Viewers get `403` before the body is read; a non-member or a place of another workspace gets `404`. A type outside the three is `415 unsupported_media_type`. The bytes must start with the real PNG, JPEG or WebP signature and agree with the declared type, else `415 not_an_image`. SVG, GIF and anything else is refused. Success returns `200 {place_id, has_thumbnail, thumbnail_version, content_type, bytes}` and replaces and removes any earlier image.
 - Read: `GET /places/:id/thumbnail` returns the bytes with the verified content type, `Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`. Anyone who is not a member gets `404` (or `401` without a session).
 - Delete: `DELETE /places/:id/thumbnail` returns `{deleted: true, place_id}` and removes the object.
 - Merging a place away deletes its thumbnail object. The target keeps its own.
