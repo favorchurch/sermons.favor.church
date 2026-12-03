@@ -39,16 +39,23 @@ export function wrapFocus(index, count, shift) {
  * and focus returns to whatever opened it. Tab is also wrapped explicitly so focus cannot
  * leave the dialog in browsers that let it reach the address bar.
  */
-export function openDialog({ title, body }) {
+const openDialogs = new Set();
+
+/** Close every open dialog: a modal belongs to the page it was opened on. */
+export function closeOpenDialogs() {
+  for (const dialog of [...openDialogs]) if (dialog.open) dialog.close();
+}
+
+export function openDialog({ title, body, name }) {
   const opener = document.activeElement;
   const saved = rememberFocus();
   const titleId = uid('dialog-title');
   let dialog;
   const close = () => { if (dialog.open) dialog.close(); };
-  dialog = h('dialog', { class: 'dialog', 'aria-labelledby': titleId },
+  dialog = h('dialog', { class: 'dialog', 'aria-labelledby': titleId, 'data-dialog': name },
     h('div', { class: 'dialog-head' },
       h('h2', { id: titleId }, title),
-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close dialog', onclick: close }, '×')),
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close dialog', 'data-action': 'close-dialog', onclick: close }, '×')),
     body);
   dialog.addEventListener('keydown', event => {
     if (event.key !== 'Tab') return;
@@ -57,12 +64,14 @@ export function openDialog({ title, body }) {
     if (target !== null) { event.preventDefault(); items[target]?.focus(); }
   });
   dialog.addEventListener('close', () => {
+    openDialogs.delete(dialog);
     dialog.remove();
     if (opener && typeof opener.focus === 'function' && opener.isConnected !== false) opener.focus();
     // The page behind the dialog was re-rendered while it was open, so the opener is gone: focus its replacement.
     else if (saved) restoreFocus(document.body.querySelector('main') || document.body, saved);
   });
   document.body.append(dialog);
+  openDialogs.add(dialog);
   dialog.showModal();
   const first = dialog.querySelector('[data-autofocus]') || dialog.querySelector(FOCUSABLE);
   first?.focus();

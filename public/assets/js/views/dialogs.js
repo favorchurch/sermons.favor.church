@@ -18,9 +18,9 @@ export function setHidden(el, hidden) {
 }
 
 export function actions(dialogApi, submitLabel, { danger = false, cancelFirst = false } = {}) {
-  const submit = h('button', { type: 'submit', class: 'btn ' + (danger ? 'btn-danger' : 'btn-primary') }, submitLabel);
+  const submit = h('button', { type: 'submit', class: 'btn ' + (danger ? 'btn-danger' : 'btn-primary'), 'data-action': 'submit' }, submitLabel);
   // For destructive confirmations the safe choice gets focus, so Enter cannot archive by accident.
-  const cancel = h('button', { type: 'button', class: 'btn', 'data-autofocus': cancelFirst, onclick: () => dialogApi.close() }, 'Cancel');
+  const cancel = h('button', { type: 'button', class: 'btn', 'data-autofocus': cancelFirst, 'data-action': 'cancel', onclick: () => dialogApi.close() }, 'Cancel');
   return { submit, cancel, node: h('div', { class: 'dialog-actions' }, cancel, submit) };
 }
 
@@ -59,7 +59,7 @@ export function newDraftDialog({ client, onCreated }) {
   const dialogApi = { close: () => {} };
   const { submit, node } = actions(dialogApi, 'Create draft');
   const form = h('form', { novalidate: true }, title.wrapper, formError, node);
-  const opened = openDialog({ title: 'New sermon draft', body: form });
+  const opened = openDialog({ title: 'New sermon draft', body: form, name: 'new-sermon' });
   dialogApi.close = opened.close;
   wireForm({
     form, submit, formError, fields: { title }, dialog: opened,
@@ -87,7 +87,7 @@ export function newWorkspaceDialog({ create, onCreated }) {
   const dialogApi = { close: () => {} };
   const { submit, node } = actions(dialogApi, 'Create workspace');
   const form = h('form', { novalidate: true }, name.wrapper, formError, node);
-  const opened = openDialog({ title: 'New workspace', body: form });
+  const opened = openDialog({ title: 'New workspace', body: form, name: 'new-workspace' });
   dialogApi.close = opened.close;
   wireForm({
     form, submit, formError, fields: { name }, dialog: opened,
@@ -119,7 +119,7 @@ export function editSermonDialog({ client, sermon, onSaved }) {
     h('p', { class: 'hint' }, 'Changes apply to this sermon across all locations.'),
     ...Object.values(fields).map(f => f.wrapper),
     formError, node);
-  const opened = openDialog({ title: 'Edit sermon', body: form });
+  const opened = openDialog({ title: 'Edit sermon', body: form, name: 'edit-sermon' });
   dialogApi.close = opened.close;
   wireForm({
     form, submit, formError, fields, dialog: opened,
@@ -255,7 +255,7 @@ export function addPreachingDialog({ client, places = [], sermons = [], defaultP
     precision.wrapper, day.wrapper, month.wrapper, year.wrapper,
     occasion.wrapper, pdf.wrapper,
     formError, node);
-  const opened = openDialog({ title: 'Add preaching', body: form });
+  const opened = openDialog({ title: 'Add preaching', body: form, name: 'add-preaching' });
   dialogApi.close = opened.close;
 
   // Refresh places if none were preloaded.
@@ -440,7 +440,7 @@ export function editEventDialog({ client, event, places = [], versions = [], onS
     place.wrapper, precision.wrapper, day.wrapper, month.wrapper, year.wrapper, occasion.wrapper,
     version ? version.wrapper : null,
     formError, node);
-  const opened = openDialog({ title: 'Edit preaching', body: form });
+  const opened = openDialog({ title: 'Edit preaching', body: form, name: 'edit-preaching' });
   dialogApi.close = opened.close;
 
   wireForm({
@@ -564,7 +564,7 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
   const form = h('form', { novalidate: true },
     h('p', { class: 'hint' }, editing ? 'Existing preaching history will be preserved.' : 'Create a location even if it has no sermons yet.'),
     name.wrapper, city.wrapper, country.wrapper, coverGroup, thumbInput.wrapper, formError, node);
-  const opened = openDialog({ title: editing ? 'Edit location' : 'New location', body: form });
+  const opened = openDialog({ title: editing ? 'Edit location' : 'New location', body: form, name: editing ? 'edit-location' : 'new-location' });
   dialogApi.close = opened.close;
 
   let savedPlace = place;
@@ -634,7 +634,7 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
 
 function impactBox(impact) {
   const aliases = impact.aliases_to_move || [];
-  return h('div', { class: 'impact', role: 'status' },
+  return h('div', { class: 'impact', role: 'status', 'data-impact': '' },
     h('p', null, h('strong', null, `Merging “${impact.source.display_name}” into “${impact.target.display_name}” will:`)),
     h('ul', { class: 'bullets' },
       h('li', null, `move ${plural(impact.events_to_move, 'preaching')} to “${impact.target.display_name}” (${impact.resulting_event_count} in total afterwards)`),
@@ -680,7 +680,7 @@ export function mergeLocationDialog({ client, place, others, onDone }) {
   const form = h('form', { novalidate: true },
     h('p', null, `Merge “${place.display_name}” (${plural(place.event_count, 'preaching')}) into another location.`),
     target.wrapper, h('div', null, previewButton), preview, formError, node);
-  const opened = openDialog({ title: 'Merge locations', body: form });
+  const opened = openDialog({ title: 'Merge locations', body: form, name: 'merge-location' });
   dialogApi.close = opened.close;
   wireForm({
     form, submit, formError, dialog: opened, onDone, fields: { target_place_id: target },
@@ -703,7 +703,7 @@ export function confirmArchiveDialog({ client, sermon, restore, onDone }) {
       ? `Restore “${sermon.title}” to the active library?`
       : `Archive “${sermon.title}”? It leaves the active library, but its ${times} and versions are kept and you can restore it at any time.`),
     formError, node);
-  const opened = openDialog({ title: `${verb} this sermon?`, body: form });
+  const opened = openDialog({ title: `${verb} this sermon?`, body: form, name: 'archive-sermon' });
   dialogApi.close = opened.close;
   wireForm({
     form, submit, formError, fields: {}, dialog: opened, onDone,
@@ -721,7 +721,7 @@ export function confirmDialog({ title, body, confirmLabel, danger = false, save,
   const dialogApi = { close: () => {} };
   const { submit, node } = actions(dialogApi, confirmLabel, { danger, cancelFirst: true });
   const form = h('form', { novalidate: true }, ...[body].flat().map(item => typeof item === 'string' ? h('p', null, item) : item), formError, node);
-  const opened = openDialog({ title, body: form });
+  const opened = openDialog({ title, body: form, name: 'confirm' });
   dialogApi.close = opened.close;
   wireForm({ form, submit, formError, fields: {}, dialog: opened, onDone, save });
   return opened;

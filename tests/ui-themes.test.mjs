@@ -988,3 +988,72 @@ test('startup applies validated sb_layout cookie with fallback a before /api/me 
     if (origFetch === undefined) delete globalThis.fetch; else globalThis.fetch = origFetch;
   }
 });
+
+test('side rail expands and collapses with a labelled toggle, remembers the choice, and the phone and other layouts are untouched', async () => {
+  const doc = installFakeDom();
+  const stored = new Map();
+  const realStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, String(value)) } });
+  try {
+    const { header } = await import('../public/assets/js/views/shell.js');
+    const render = layout => header({
+      state: { phase: 'ready', layout, account: { display_name: 'Rico Santos', email_normalized: 'rico@example.test' }, workspaces: [{ id: 'one', name: 'Sermon workspace', role: 'owner' }], workspaceId: 'one' },
+      route: { name: 'library' }, switchWorkspace() {}, newWorkspace() {}, signOut() {}, search() {}, changeLayout() {}
+    });
+    const toggleOf = shell => findAll(shell, node => node.getAttribute('data-action') === 'toggle-rail')[0];
+
+    let shell = render('a');
+    let toggle = toggleOf(shell);
+    const nav = findOne(shell, node => node.tag === 'nav');
+    const position = node => { const all = []; const walk = n => { all.push(n); (n.children || []).forEach(walk); }; walk(shell); return all.indexOf(node); };
+    assert.ok(position(toggle) > position(nav), 'the toggle sits below the nav items, not in the rail header');
+    assert.ok((toggle.parent.parent.getAttribute('class') || '').includes('theme-rail-footer'), 'pinned in the rail footer');
+    assert.equal(toggle.tag, 'button', 'a real button, so Enter and Space work');
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false', 'collapsed by default');
+    assert.equal(toggle.getAttribute('aria-label'), 'Expand navigation');
+    assert.equal(findOne(shell, node => node.tag === 'nav').getAttribute('id'), toggle.getAttribute('aria-controls'), 'it controls the navigation');
+    const glyph = () => findAll(toggleOf(shell), node => node.tag === 'path').map(node => node.getAttribute('d'));
+    assert.deepEqual(glyph(), ['M9 3v18', 'm14 9 3 3-3 3'], 'collapsed: lucide PanelLeftOpen');
+    assert.deepEqual(findAll(shell, node => node.tag === 'a' && node.hasAttribute('data-nav')).map(link => findOne(link, node => node.hasClass?.('nav-label') || (node.getAttribute('class') || '').includes('nav-label')).textContent), ['Library', 'Search', 'Locations', 'Settings'], 'every item has a text label for the expanded rail');
+
+    const layoutSwitch = () => findOne(shell, node => node.hasAttribute('data-quick-layout'));
+    assert.equal(layoutSwitch().hasAttribute('hidden'), false, 'collapsed: the top-bar layout switch is available');
+    layoutSwitch().focus();
+    toggle.dispatch('click');
+    assert.equal(doc.activeElement, toggle, 'focus is not left on the control that just disappeared');
+    assert.equal(layoutSwitch().hasAttribute('hidden'), true, 'expanded: the layout switch is hidden from view and assistive tech');
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+    assert.equal(toggle.getAttribute('aria-label'), 'Collapse navigation');
+    assert.equal(stored.get('sb_rail'), 'expanded', 'the choice is remembered');
+    assert.equal(doc.documentElement.getAttribute('data-rail'), 'expanded');
+    assert.deepEqual(glyph(), ['M9 3v18', 'm16 15-3-3 3-3'], 'expanded: lucide PanelLeftClose');
+
+    shell = render('a'); // a reload or a re-render
+    assert.equal(toggleOf(shell).getAttribute('aria-expanded'), 'true', 'the expanded rail survives a reload');
+    assert.equal(layoutSwitch().hasAttribute('hidden'), true, 'and so does hiding the layout switch');
+    toggleOf(shell).dispatch('click');
+    assert.equal(toggleOf(shell).getAttribute('aria-expanded'), 'false');
+    assert.equal(layoutSwitch().hasAttribute('hidden'), false, 'collapsing brings the layout switch back');
+    assert.equal(stored.get('sb_rail'), 'collapsed');
+    assert.equal(doc.documentElement.getAttribute('data-rail'), 'collapsed');
+
+    for (const layout of ['c', 'original']) assert.equal(findAll(render(layout), node => node.getAttribute('data-action') === 'toggle-rail').length, 0, layout + ' has no rail toggle');
+
+    stored.set('sb_rail', 'sideways');
+    assert.equal(toggleOf(render('a')).getAttribute('aria-expanded'), 'false', 'an unknown stored value means collapsed');
+
+    const css = await readFile(join(themeDir, 'layout.css'), 'utf8');
+    const desktop = css.slice(css.indexOf('@media (min-width: 721px)'));
+    assert.match(desktop, /data-rail="expanded"\] \{ --rail-w: 220px; \}/, 'expanding widens the rail through one variable');
+    assert.match(css, /main \{[^}]*margin: 0 0 0 var\(--rail-w, 64px\)/, 'the canvas offset follows the rail width');
+    const phone = css.slice(css.lastIndexOf('@media (max-width: 720px)'));
+    assert.match(phone, /html\[data-layout="a"\] \.rail-toggle \{ display: none; \}/, 'a phone keeps its icon top bar: no expand toggle');
+    assert.match(phone, /html\[data-layout="c"\] \.theme-nav \{ min-width: 0; overflow-x: auto;/, 'the top bar scrolls within itself on a phone instead of widening the page');
+    assert.match(phone, /html\[data-layout="a"\] \.theme-nav, /, 'and so does the side-rail layout bar');
+    assert.ok(!/data-rail="expanded"/.test(phone), 'the persisted expanded state changes nothing on a phone');
+    assert.ok(!/data-rail="expanded"[^{]*\{[^}]*\}/.test(css.slice(0, css.indexOf('@media (min-width: 721px)'))), 'expanded styles live only inside the desktop media query');
+    assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{[^}]*transition: width/, 'the width change only animates when motion is allowed');
+  } finally {
+    if (realStorage) Object.defineProperty(globalThis, 'localStorage', realStorage); else delete globalThis.localStorage;
+  }
+});

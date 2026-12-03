@@ -159,7 +159,7 @@ function resultsView(shaped, route, ctx) {
 
   const groups = shaped.locationGroups.map(group => locationGroupSection(group, route));
   const empty = !shaped.pending && !groups.length && statusBlocks.length === 0
-    ? h('p', { class: 'muted' }, 'No matching locations, sermons, or indexed notes.')
+    ? h('p', { class: 'muted', 'data-state': 'no-match' }, 'No matching locations, sermons, or indexed notes.')
     : null;
 
   return h('div', null,

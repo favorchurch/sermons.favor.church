@@ -24,8 +24,18 @@ function datesList(row) {
       event.date_precision === 'needs_review' ? [' ', h('span', { class: 'pill pill-warn' }, 'Needs review')] : null)));
 }
 
-function historyTable(rows, locId, { navigate }) {
-  const head = ['Sermon', 'Scripture', 'Dates preached here', 'Times here', 'Notes'];
+/** Edit sermon from a history row or card: the editor opens over this view, never in Settings. */
+function editSermonButton(row, editSermon) {
+  return h('button', {
+    type: 'button', class: 'btn btn-sm sermon-edit-btn', id: `edit-sermon-${row.sermon.id}`,
+    'data-action': 'edit-sermon', 'data-sermon-id': row.sermon.id,
+    'aria-label': `Edit ${row.sermon.title}`,
+    onclick: () => editSermon(row.sermon)
+  }, lineIcon('edit', 14), 'Edit');
+}
+
+function historyTable(rows, locId, { navigate, editSermon }) {
+  const head = ['Sermon', 'Scripture', 'Dates preached here', 'Times here', 'Notes', ...(editSermon ? ['Actions'] : [])];
   return h('div', { class: 'table-wrap' },
     h('table', { class: 'sermon-table history-table' },
       h('caption', { class: 'sr-only' }, 'Preaching history'),
@@ -45,7 +55,8 @@ function historyTable(rows, locId, { navigate }) {
         h('td', { 'data-label': 'Scripture' }, row.sermon.scripture_references?.join('; ') || '—'),
         h('td', { 'data-label': 'Dates preached here', class: 'tabular' }, datesList(row)),
         h('td', { 'data-label': 'Times here', class: 'num tabular' }, String(row.countHere)),
-        h('td', { 'data-label': 'Notes' }, notesIndicator(row)));
+        h('td', { 'data-label': 'Notes' }, notesIndicator(row)),
+        editSermon ? h('td', { 'data-label': 'Actions', class: 'actions-cell' }, editSermonButton(row, editSermon)) : null);
       }))));
 }
 
@@ -69,7 +80,7 @@ function historyQuickRows(rows, locId) {
     }));
 }
 
-function historyCovers(rows, locId) {
+function historyCovers(rows, locId, { editSermon } = {}) {
   return h('div', { class: 'cards-grid history-cards-grid' },
     ...rows.map((row, order) => {
       const { sermon } = row;
@@ -84,7 +95,8 @@ function historyCovers(rows, locId) {
           sermon.scripture_references?.length ? h('p', { class: 'card-scripture' }, sermon.scripture_references.join(' · ')) : null,
           h('p', { class: 'card-meta' }, lastText),
           h('p', { class: 'card-meta' }, `${plural(row.countHere, 'preaching')} here`, row.hasNotes ? ' · PDF notes' : ''),
-          sermon.archived_at ? h('span', { class: 'pill pill-warn' }, 'Archived') : null));
+          sermon.archived_at ? h('span', { class: 'pill pill-warn' }, 'Archived') : null,
+          editSermon ? editSermonButton(row, editSermon) : null));
     }));
 }
 
@@ -143,9 +155,10 @@ export function locationHistoryPage(ctx) {
         }));
       return;
     }
-    if (activeView === 'covers') results.replaceChildren(historyCovers(shown, loc.id));
+    const editSermon = editor && ctx.editSermon ? ctx.editSermon : null;
+    if (activeView === 'covers') results.replaceChildren(historyCovers(shown, loc.id, { editSermon }));
     else if (activeView === 'rows') results.replaceChildren(historyQuickRows(shown, loc.id));
-    else results.replaceChildren(historyTable(shown, loc.id, { navigate: href => ctx.setHash(href) }));
+    else results.replaceChildren(historyTable(shown, loc.id, { navigate: href => ctx.setHash(href), editSermon }));
   }
 
   const lastLabel = loc.last_preached_on

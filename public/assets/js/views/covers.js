@@ -76,6 +76,16 @@ const LINE_ICONS = {
     ['circle', { cx: '11', cy: '11', r: '7' }],
     ['path', { d: 'm20 20-3.5-3.5' }]
   ],
+  panelLeftOpen: [
+    ['rect', { x: '3', y: '3', width: '18', height: '18', rx: '2' }],
+    ['path', { d: 'M9 3v18' }],
+    ['path', { d: 'm14 9 3 3-3 3' }]
+  ],
+  panelLeftClose: [
+    ['rect', { x: '3', y: '3', width: '18', height: '18', rx: '2' }],
+    ['path', { d: 'M9 3v18' }],
+    ['path', { d: 'm16 15-3-3 3-3' }]
+  ],
   chevronLeft: [
     ['path', { d: 'm15 18-6-6 6-6' }]
   ],

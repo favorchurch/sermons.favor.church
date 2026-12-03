@@ -19,8 +19,9 @@ const SERMONS = [
   ['Named Before You Achieved Anything', 'Unshaken', 'Matthew 3:16-17', '2026-12-06', 'Tagaytay Camp Hall', 'The Father speaks delight before a single miracle is performed.']
 ];
 
-export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace = false } = {}) {
+export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace = false, blank = false, role = 'owner' } = {}) {
   if (!['a', 'c', 'original'].includes(layout)) throw new Error('Unsupported preview layout');
+  if (!['owner', 'viewer'].includes(role)) throw new Error('Unsupported preview role');
   const owner = PREVIEW_OWNER;
   db.execute('INSERT INTO user_accounts(id,email_normalized,display_name,layout_theme) VALUES (?,?,?,?)', [owner.id, owner.email, owner.name, layout]);
   if (noWorkspace) return;
@@ -30,8 +31,9 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
   ];
   workspaces.forEach(workspace => {
     db.execute('INSERT INTO workspaces(id,name,owner_account_id) VALUES (?,?,?)', [workspace.id, workspace.name, owner.id]);
-    db.execute("INSERT INTO workspace_memberships(workspace_id,account_id,role,accepted_at) VALUES (?,?,'owner',CURRENT_TIMESTAMP)", [workspace.id, owner.id]);
+    db.execute("INSERT INTO workspace_memberships(workspace_id,account_id,role,accepted_at) VALUES (?,?,?,CURRENT_TIMESTAMP)", [workspace.id, owner.id, role]);
   });
+  if (blank) return; // a workspace with no locations and no sermons
   const places = [
     ['d1000000-0000-4000-8000-000000000001', workspaces[0].id, 'Riverbend Chapel', 'Manila', 'Philippines', 0],
     ['d1000000-0000-4000-8000-000000000002', workspaces[0].id, 'Lakeside Hall', 'Brisbane', 'Australia', 1],

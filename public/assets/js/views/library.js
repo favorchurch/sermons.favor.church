@@ -37,6 +37,7 @@ function locationCard(loc, order, { client, editor, editLocation }) {
       type: 'button',
       class: 'card-edit-btn',
       'data-action': 'edit-location',
+      'data-location-id': loc.id,
       'aria-label': `Edit ${loc.display_name}`,
       title: 'Edit location and thumbnail',
       onclick: () => editLocation(loc)
@@ -136,11 +137,12 @@ export function libraryPage(ctx) {
         results.replaceChildren(emptyState({
           title: 'No locations yet',
           body: editor
-            ? 'Add a preaching or create a location to start organizing your preaching history.'
-            : 'Nothing has been added to this workspace yet. Editors and owners can add locations and preachings.',
+            ? 'Add a location or a sermon to start your preaching history.'
+            : 'Nothing has been added to this workspace yet. Editors and owners can add locations and sermons.',
+          // Left to right: Add location, then Add sermon. The DOM order is the visual order.
           actions: editor ? [
-            h('button', { type: 'button', class: 'btn btn-primary', onclick: () => ctx.addPreaching() }, 'Add preaching'),
-            h('button', { type: 'button', class: 'btn', onclick: () => ctx.newLocation() }, 'New location')
+            h('button', { type: 'button', class: 'btn btn-primary btn-touch', 'data-empty-action': 'add-location', onclick: () => ctx.newLocation() }, lineIcon('plus', 16), 'Add location'),
+            h('button', { type: 'button', class: 'btn btn-touch', 'data-empty-action': 'add-sermon', onclick: () => ctx.newSermon() }, lineIcon('plus', 16), 'Add sermon')
           ] : []
         }));
       } else {

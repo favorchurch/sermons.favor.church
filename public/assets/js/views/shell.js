@@ -5,6 +5,7 @@ import { h, uid } from '../dom.js';
 import { ROLE_LABELS } from '../permissions.js';
 import { LIBRARY_HREF, LOCATIONS_HREF, SEARCH_HREF, SETTINGS_HREF } from '../router.js';
 import { lineIcon } from './covers.js';
+import { applyRail, readRail, saveRail } from '../rail.js';
 
 const NAV = [
   ['library', 'Library', LIBRARY_HREF, 'library'],
@@ -18,9 +19,9 @@ function navActiveKey(route) {
   return ['library', 'location', 'sermon'].includes(route.name) ? 'library' : route.name;
 }
 
-function iconNav(route, className = 'theme-nav', extra = null) {
+function iconNav(route, className = 'theme-nav', extra = null, id = null) {
   const active = navActiveKey(route);
-  return h('nav', { class: className, 'aria-label': 'Main' },
+  return h('nav', { class: className, id, 'aria-label': 'Main' },
     ...NAV.map(([key, label, target, icon]) => h('a', {
       class: 'nav-icon-link',
       href: target,
@@ -30,8 +31,39 @@ function iconNav(route, className = 'theme-nav', extra = null) {
       'aria-current': key === active ? 'page' : null
     },
     lineIcon(icon, 20),
-    h('span', { class: 'sr-only' }, label))),
+    // Hidden from view while the rail is collapsed, shown beside the icon once it is expanded.
+    h('span', { class: 'nav-label' }, label))),
     extra);
+}
+
+/** Expand or collapse the side rail. A real button with a state, so the keyboard and a screen reader get the same control. */
+function railToggle(navId, layoutSwitch = null) {
+  const button = h('button', { type: 'button', class: 'nav-icon-btn rail-toggle', 'data-action': 'toggle-rail', 'aria-controls': navId });
+  const show = state => {
+    const expanded = state === 'expanded';
+    const label = expanded ? 'Collapse navigation' : 'Expand navigation';
+    button.setAttribute('aria-expanded', String(expanded));
+    // The top-bar layout switch is only offered while the rail is collapsed: hidden from view and from assistive tech when expanded.
+    if (layoutSwitch) {
+      if (expanded) {
+        // Do not leave focus on a control that is about to disappear: it moves to the toggle.
+        const hadFocus = globalThis.document?.activeElement === layoutSwitch;
+        layoutSwitch.setAttribute('hidden', '');
+        if (hadFocus) button.focus();
+      } else layoutSwitch.removeAttribute('hidden');
+    }
+    button.setAttribute('aria-label', label);
+    button.setAttribute('title', label);
+    button.replaceChildren(lineIcon(expanded ? 'panelLeftClose' : 'panelLeftOpen', 20), h('span', { class: 'nav-label' }, expanded ? 'Collapse' : 'Expand'));
+  };
+  button.addEventListener('click', () => {
+    const next = readRail() === 'expanded' ? 'collapsed' : 'expanded';
+    saveRail(next);
+    applyRail(next);
+    show(next);
+  });
+  show(readRail());
+  return button;
 }
 
 function initialsOf(name) {
@@ -264,10 +296,15 @@ export function header(ctx) {
 
   if (state.layout === 'a') {
     const account = authenticated ? accountMenu(ctx, current, { menus, includeWorkspaces: signedIn }) : null;
+    const navId = uid('main-nav');
+    applyRail(readRail());
     return h('aside', { class: authenticated ? 'theme-shell theme-rail has-mobile-menu' : 'theme-shell theme-rail', 'aria-label': 'Workspace navigation' },
       brand,
-      signedIn ? iconNav(ctx.route, 'theme-nav') : null,
-      authenticated ? h('div', { class: 'theme-rail-footer' }, quickToggle, account) : null);
+      signedIn ? iconNav(ctx.route, 'theme-nav', null, navId) : null,
+      // The expand and collapse toggle is pinned to the bottom of the rail, below the items, in every rail state.
+      authenticated ? h('div', { class: 'theme-rail-footer' },
+        h('div', { class: 'rail-controls' }, signedIn ? railToggle(navId, quickToggle) : null, quickToggle),
+        account) : null);
   }
 
   const switcher = signedIn ? workspaceSwitcher(ctx, current, { className: 'theme-switcher', themed: true, menus }) : null;

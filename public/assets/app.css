@@ -29,7 +29,7 @@ a { color: var(--accent-strong); }
 img, svg { max-width: 100%; }
 button, input, select, textarea { font: inherit; color: inherit; }
 .muted { color: var(--muted); }
-.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.nav-label, .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 [hidden] { display: none !important; }
 
 /* Focus: always visible, never colour-only. */
@@ -57,6 +57,7 @@ main:focus, #sermon-title:focus, #page-title:focus { outline: none; }
 /* Buttons and pills */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--line); background: var(--paper); color: var(--accent-strong); border-radius: 9px; padding: 10px 14px; font-weight: 650; font-size: 14px; cursor: pointer; text-decoration: none; min-height: 42px; transition: background-color .15s ease, transform .15s ease; }
 .btn:hover { background: #eef4ec; transform: translateY(-1px); }
+.btn:active { transform: translateY(1px); }
 .btn:disabled, .btn[disabled] { opacity: .55; cursor: progress; transform: none; }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn-primary:hover { background: var(--accent-strong); }
@@ -293,6 +294,10 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .main-nav .nav-icon-link[aria-current='page'] { background: var(--accent-soft); color: var(--accent-strong); box-shadow: inset 0 -3px 0 var(--accent); }
 .brand { text-decoration: none; color: inherit; }
 .btn-sm { min-height: 36px; padding: 6px 10px; font-size: 13px; }
+/* Row and empty-state actions are touch targets: at least 44 by 44 px. */
+.btn-touch, .sermon-edit-btn { min-height: 44px; min-width: 44px; }
+/* On a card the whole card is a stretched link; the Edit button sits above that link. */
+.sermon-card .sermon-edit-btn { position: relative; z-index: 3; margin-top: 10px; }
 
 /* Location-first directory, history, detail & management */
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 20px 0 18px; }
@@ -466,13 +471,14 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 @media (max-width: 720px) {
   .sermon-table td:empty::before { content: none; }
   /* Compact single-row icon top bar on phones. */
-  .header-inner { gap: 6px; padding: 8px 12px; min-height: 0; flex-wrap: nowrap; }
-  .header-right { display: flex; align-items: center; gap: 6px; flex: none; }
+  .header-inner { gap: 6px; padding: 8px 12px; min-height: 0; flex-wrap: wrap; }
+  /* The workspace and sign-out controls drop to a second row instead of pushing the page wider than the screen. */
+  .header-right { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; }
   .brand { flex: none; }
   .brand-text { display: none; }
   .brand-workspace { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .main-nav { order: 0; width: auto; flex: 1; gap: 4px; }
-  .main-nav .nav-icon-link { width: 38px; height: 38px; }
+  .main-nav .nav-icon-link { width: 44px; height: 44px; }
   .who { display: none; }
   .heading-icon { display: none; }
   .locations-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -504,5 +510,6 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .btn:hover, .btn:active, .sermon-card:hover, .sermon-card:focus-within { transform: none; }
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }

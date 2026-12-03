@@ -1364,7 +1364,8 @@ test('QA5/QA8/QA9: phones keep 2-col location covers, compact icon top bar, stac
 test('QA13: phones render compact icon-only top bar and Library/Location history keep actions reachable', async () => {
   const css = read(join(publicDir, 'assets/app.css'));
   const phone = css.slice(css.lastIndexOf('@media (max-width: 720px)'), css.indexOf('@media (prefers-reduced-motion'));
-  assert.match(phone, /\.main-nav \.nav-icon-link\s*\{\s*width:\s*38px;\s*height:\s*38px;/, 'compact icon buttons fit the mobile top bar');
+  assert.match(phone, /\.main-nav \.nav-icon-link\s*\{\s*width:\s*44px;\s*height:\s*44px;/, 'compact icon buttons are 44px touch targets in the mobile top bar');
+  assert.match(phone, /\.header-inner\s*\{[^}]*flex-wrap:\s*wrap;/, 'the Original header wraps to a second row instead of widening the page');
   assert.doesNotMatch(phone, /\.who\s*\{[^}]*display:\s*inline/, 'the who label stays hidden on phones');
   const f = await fixture();
   try {
@@ -1866,5 +1867,92 @@ test('location history shows PDF notes only for sermons with a stored PDF', asyn
     dom.app.state.items = dom.app.state.items.map(item => ({ ...item, has_pdf: true }));
     dom.go('#/locations/' + ids.place1);
     assert.match(rowText(), /PDF notes/);
+  } finally { f.db.close(); }
+});
+
+// ---------------------------------------------------------------- dialogs: capture hooks and leaving the page
+
+test('dialogs carry stable data hooks, and leaving the page closes an open dialog', async () => {
+  const f = await fixture();
+  try {
+    const dom = await mountApp(f, 'editor', { hash: '#/library' });
+    one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    assert.equal(dialog.getAttribute('data-dialog'), 'add-preaching');
+    for (const action of ['submit', 'cancel', 'close-dialog']) assert.equal(all(dialog, e => e.getAttribute('data-action') === action).length, 1, action + ' hook');
+    dom.go('#/locations');
+    assert.equal(dialog.open, false, 'the dialog does not float over the next page');
+    assert.equal(all(dom.document.body, e => e.tag === 'dialog' && e.open).length, 0);
+    one(dom.root, e => e.getAttribute('data-action') === 'new-location').dispatch('click');
+    assert.equal(one(dom.document.body, e => e.tag === 'dialog' && e.open).getAttribute('data-dialog'), 'new-location');
+  } finally { f.db.close(); }
+});
+
+// ---------------------------------------------------------------- Library sermon edit and the blank-workspace empty state
+
+const clearWorkspace = (f, workspaceId) => {
+  for (const table of ['preaching_events', 'sermon_versions', 'sermon_scripture_refs', 'sermons', 'places']) f.db.execute(`DELETE FROM ${table} WHERE workspace_id = ?`, [workspaceId]);
+};
+
+test('blank workspace: Add location is first and Add sermon second, Add sermon creates a record, a Viewer sees neither', async () => {
+  const f = await fixture();
+  try {
+    clearWorkspace(f, ids.w1);
+    const dom = await mountApp(f, 'owner');
+    const state = one(dom.root, e => e.hasClass('state'));
+    const actions = all(state, e => e.hasAttribute('data-empty-action'));
+    assert.deepEqual(actions.map(e => textOf(e).trim()), ['Add location', 'Add sermon'], 'DOM order is the visual order');
+    assert.deepEqual(actions.map(e => e.getAttribute('data-empty-action')), ['add-location', 'add-sermon']);
+    const css = ['app.css', 'themes/browse.css', 'themes/layout.css', 'themes/other.css'].map(name => readFileSync(join(root, 'public/assets', name), 'utf8')).join('\n');
+    assert.ok(!/state-actions[^{]*\{[^}]*(row-reverse|order\s*:)/.test(css), 'no rule reorders the empty-state actions');
+
+    actions[1].dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    assert.equal(dialog.getAttribute('data-dialog'), 'new-sermon');
+    one(dialog, e => e.getAttribute('name') === 'title').value = 'First sermon';
+    one(dialog, e => e.tag === 'form').dispatch('submit');
+    await until(() => !dialog.open, 'the dialog closed');
+    await until(() => all(dom.root, e => e.getAttribute('data-view') === 'sermon-detail').length === 1, 'the new record is shown');
+    assert.equal(f.db.query('SELECT COUNT(*) AS n FROM sermons WHERE workspace_id = ? AND title = ?', [ids.w1, 'First sermon'])[0].n, 1);
+
+    const viewer = await mountApp(f, 'viewer');
+    assert.equal(all(viewer.root, e => e.hasAttribute('data-empty-action')).length, 0, 'no write actions for a Viewer');
+  } finally { f.db.close(); }
+});
+
+test('Edit sermon from a location history row stays in the Library, keeps the description, and returns focus to its opener', async () => {
+  const f = await fixture();
+  try {
+    f.db.execute('UPDATE sermons SET description = ? WHERE id = ?', ['A long description that must survive an edit', ids.sermon1]);
+    const dom = await mountApp(f, 'editor', { hash: '#/locations/' + ids.place1 });
+    const opener = one(dom.root, e => e.getAttribute('data-action') === 'edit-sermon' && e.getAttribute('data-sermon-id') === ids.sermon1);
+    assert.equal(opener.getAttribute('id'), 'edit-sermon-' + ids.sermon1);
+    assert.match(opener.getAttribute('aria-label'), /^Edit /);
+    opener.focus();
+    opener.dispatch('click');
+    await until(() => all(dom.document.body, e => e.tag === 'dialog' && e.open).length === 1, 'the editor opens');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    assert.equal(dialog.getAttribute('data-dialog'), 'edit-sermon');
+    assert.equal(one(dialog, e => e.getAttribute('name') === 'description').value, 'A long description that must survive an edit', 'the whole sermon is loaded, not the list row');
+    assert.equal(all(dom.root, e => e.getAttribute('data-view') === 'location-history').length, 1, 'still in the Library history view');
+    assert.equal(all(dom.root, e => e.getAttribute('data-view') === 'settings').length, 0, 'never Settings');
+
+    buttons(dialog, 'Cancel')[0].dispatch('click');
+    assert.equal(dom.document.activeElement, opener, 'closing returns focus to the opener');
+
+    opener.focus();
+    opener.dispatch('click');
+    await until(() => all(dom.document.body, e => e.tag === 'dialog' && e.open).length === 1, 'the editor opens again');
+    const again = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    one(again, e => e.getAttribute('name') === 'title').value = 'Renamed from history';
+    one(again, e => e.tag === 'form').dispatch('submit');
+    await until(() => !again.open, 'saved and closed');
+    const saved = f.db.query('SELECT title, description FROM sermons WHERE id = ?', [ids.sermon1])[0];
+    assert.deepEqual({ ...saved }, { title: 'Renamed from history', description: 'A long description that must survive an edit' });
+    await until(() => dom.document.activeElement?.getAttribute?.('id') === 'edit-sermon-' + ids.sermon1, 'focus is on the re-rendered Edit button');
+    assert.equal(all(dom.root, e => e.getAttribute('data-view') === 'location-history').length, 1);
+
+    const viewer = await mountApp(f, 'viewer', { hash: '#/locations/' + ids.place1 });
+    assert.equal(all(viewer.root, e => e.getAttribute('data-action') === 'edit-sermon').length, 0, 'a Viewer has no Edit');
   } finally { f.db.close(); }
 });

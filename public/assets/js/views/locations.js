@@ -65,12 +65,12 @@ export function locationsManagePage(ctx) {
                 ? h('span', { class: 'muted' }, 'System fallback')
                 : h('div', { class: 'row-actions' },
                   h('button', {
-                    type: 'button', class: 'btn btn-sm', 'data-action': 'edit-location',
+                    type: 'button', class: 'btn btn-sm', 'data-action': 'edit-location', 'data-location-id': loc.id,
                     onclick: () => ctx.editLocation(loc)
                   }, lineIcon('edit', 14), 'Edit'),
                   others.length
                     ? h('button', {
-                      type: 'button', class: 'btn btn-sm', 'data-action': 'merge-location',
+                      type: 'button', class: 'btn btn-sm', 'data-action': 'merge-location', 'data-location-id': loc.id,
                       onclick: () => ctx.mergeLocation(loc, others)
                     }, 'Merge…')
                     : null))

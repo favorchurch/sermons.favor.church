@@ -12,7 +12,12 @@ const root = resolve(fileURLToPath(new URL('../public/', import.meta.url)));
 const mime = { '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
 
 const LAYOUTS = ['a', 'c', 'original'];
-const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace'];
+const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'slow', 'denied', 'blank'];
+/** The slow fixture holds every write for this long, so the pending state of a form can be captured. */
+const SLOW_WRITE_MS = 3500;
+// A 1x1 sage PNG: the preview's one seeded location thumbnail (stretched by the covers).
+const PREVIEW_THUMBNAIL = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
+const PREVIEW_THUMBNAIL_PLACE = 'd1000000-0000-4000-8000-000000000002';
 const FIXTURE_COOKIE = 'sb_preview';
 const LAYOUT_COOKIE = 'sb_layout';
 /** The library list calls the Library view makes: GET /api/workspaces/<id>/sermons and /events. */
@@ -22,6 +27,10 @@ const LIBRARY_LIST = /^\/api\/workspaces\/[^/]+\/(?:sermons|events)\/?$/;
 // swaps fetch for one whose library list calls never settle. No server request stays open, so the page reaches load
 // and network idle while the loading screen stays up. It is a same-origin file because the app CSP is script-src 'self'.
 const LOADING_STUB_PATH = '/__preview/loading-stub.js';
+// ?preview_rail=collapsed|expanded sets the stored side rail state before the app starts, so a capture does not depend on the page before it.
+const RAIL_STATES = ['collapsed', 'expanded'];
+const railStubPath = state => `/__preview/rail-${state}.js`;
+const railStub = state => `try { localStorage.setItem('sb_rail', '${state}'); } catch { /* storage blocked */ }\n`;
 const LOADING_STUB = `const libraryList = ${LIBRARY_LIST};
 const realFetch = window.fetch.bind(window);
 window.fetch = (input, init) => {
@@ -81,10 +90,21 @@ export async function createPreviewServer(options = {}) {
 
   async function openFixture(store, layout) {
     const db = new DatabaseMock();
-    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace' });
+    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store === 'blank', role: store === 'viewer' ? 'viewer' : 'owner' });
     const token = randomToken();
     db.execute('INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES (?,?,?)', [await sha256(token), PREVIEW_OWNER.id, Math.floor(Date.now() / 1000) + 3600]);
-    return { db, bucket: memoryBucket(), token, keepSaved: false };
+    const bucket = memoryBucket();
+    if (store !== 'empty' && store !== 'no-workspace') await seedThumbnail(db, bucket);
+    return { db, bucket, token, keepSaved: false };
+  }
+
+  /** Lakeside Hall gets a stored thumbnail, so the cards, the edit dialog and its Remove thumbnail button can be seen. */
+  async function seedThumbnail(db, bucket) {
+    const place = db.query('SELECT workspace_id FROM places WHERE id = ?', [PREVIEW_THUMBNAIL_PLACE])[0];
+    if (!place) return;
+    const key = `workspaces/${place.workspace_id}/places/${PREVIEW_THUMBNAIL_PLACE}/thumbnail-preview.png`;
+    await bucket.put(key, PREVIEW_THUMBNAIL, { httpMetadata: { contentType: 'image/png' } });
+    db.execute("UPDATE places SET thumbnail_key = ?, thumbnail_content_type = 'image/png', thumbnail_updated_at = CURRENT_TIMESTAMP, thumbnail_version = 1 WHERE id = ?", [key, PREVIEW_THUMBNAIL_PLACE]);
   }
 
   // Each fixture that needs different data gets its own database, opened on first use.
@@ -93,7 +113,7 @@ export async function createPreviewServer(options = {}) {
   const primary = await openFixture(defaultStore, settings.layout);
   const stores = new Map([[defaultStore, primary]]);
   const fixtureFor = (name, layout) => {
-    const store = name === 'empty' || name === 'no-workspace' ? name : defaultStore;
+    const store = ['empty', 'no-workspace', 'viewer', 'slow', 'blank'].includes(name) ? name : defaultStore;
     if (!stores.has(store)) stores.set(store, openFixture(store, layout));
     return stores.get(store);
   };
@@ -125,6 +145,12 @@ export async function createPreviewServer(options = {}) {
       const queryLayout = url.searchParams.get('preview_layout');
       if (queryFixture !== null && !FIXTURES.includes(queryFixture)) return plain(outgoing, 400, 'Unknown preview fixture');
       if (queryLayout !== null && !LAYOUTS.includes(queryLayout)) return plain(outgoing, 400, 'Unknown preview layout');
+      const queryRail = url.searchParams.get('preview_rail');
+      if (queryRail !== null && !RAIL_STATES.includes(queryRail)) return plain(outgoing, 400, 'Unknown preview rail state');
+      const railStubMatch = RAIL_STATES.find(state => url.pathname === railStubPath(state));
+      if (incoming.method === 'GET' && railStubMatch) {
+        return outgoing.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(railStub(railStubMatch));
+      }
       const cookieFixture = readCookie(incoming.headers.cookie, FIXTURE_COOKIE);
       const cookieLayout = readCookie(incoming.headers.cookie, LAYOUT_COOKIE);
       const fixtureName = queryFixture ?? (FIXTURES.includes(cookieFixture) ? cookieFixture : 'default');
@@ -151,6 +177,7 @@ export async function createPreviewServer(options = {}) {
 
       if (incoming.method === 'GET' && LIBRARY_LIST.test(url.pathname)) {
         if (fixtureName === 'error') return outgoing.writeHead(500, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ error: 'preview_error' }));
+        if (fixtureName === 'denied') return outgoing.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ error: 'forbidden' }));
       }
 
       if (incoming.method === 'GET' && url.pathname === LOADING_STUB_PATH) {
@@ -161,6 +188,7 @@ export async function createPreviewServer(options = {}) {
       for await (const chunk of incoming) chunks.push(chunk);
       const body = chunks.length ? Buffer.concat(chunks) : undefined;
       const request = new Request(origin + incoming.url, { method: incoming.method, headers, body });
+      if (fixtureName === 'slow' && incoming.method !== 'GET' && incoming.method !== 'HEAD' && url.pathname.startsWith('/api/workspaces/')) await new Promise(done => setTimeout(done, SLOW_WRITE_MS));
       const response = await handleRequest(request, env(fixture));
       if (incoming.method === 'PATCH' && url.pathname === '/api/me' && response.status === 200) fixture.keepSaved = true;
       const responseHeaders = Object.fromEntries(response.headers);
@@ -174,8 +202,9 @@ export async function createPreviewServer(options = {}) {
       if (queryLayout !== null) setCookies.push(`${LAYOUT_COOKIE}=${queryLayout}; Path=/; SameSite=Lax; Max-Age=3600`);
       if (setCookies.length) responseHeaders['set-cookie'] = setCookies;
       let payload = Buffer.from(await response.arrayBuffer());
-      if (fixtureName === 'loading' && (response.headers.get('content-type') || '').startsWith('text/html')) {
-        payload = Buffer.from(payload.toString('utf8').replace('<head>', () => `<head><script src="${LOADING_STUB_PATH}"></script>`));
+      if ((response.headers.get('content-type') || '').startsWith('text/html')) {
+        const stubs = [fixtureName === 'loading' ? LOADING_STUB_PATH : null, queryRail ? railStubPath(queryRail) : null].filter(Boolean);
+        if (stubs.length) payload = Buffer.from(payload.toString('utf8').replace('<head>', () => `<head>${stubs.map(path => `<script src="${path}"></script>`).join('')}`));
       }
       outgoing.writeHead(response.status, { ...responseHeaders, 'x-content-type-options': 'nosniff' });
       outgoing.end(incoming.method === 'HEAD' ? undefined : payload);

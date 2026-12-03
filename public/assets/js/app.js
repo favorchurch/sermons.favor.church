@@ -1,7 +1,7 @@
 // App controller: owns state, loads data through the API, picks the view for the current
 // hash route and wires the write actions. Everything environment-specific (location,
 // storage, clock) is injected so the whole flow can run under a fake DOM in tests.
-import { h, mount, rememberFocus, restoreFocus } from './dom.js';
+import { closeOpenDialogs, h, mount, rememberFocus, restoreFocus } from './dom.js';
 import { ApiError, describeError } from './api.js';
 import { applyLayout, isLayout, LAYOUT_LABELS, readLayoutCookie } from './layout.js';
 import { createLibraryClient } from './data.js';
@@ -23,7 +23,7 @@ import { joinForm } from './views/join.js';
 import { loadingState, emptyState, errorState, deniedState } from './views/states.js';
 import {
   addPreachingDialog, confirmArchiveDialog, editEventDialog, editSermonDialog, locationDialog,
-  mergeLocationDialog, newWorkspaceDialog, workspaceNameError, workspaceNameField
+  mergeLocationDialog, newDraftDialog, newWorkspaceDialog, workspaceNameError, workspaceNameField
 } from './views/dialogs.js';
 
 export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, today, navigate, initialLayout, prefs = createPrefs({ api }) }) {
@@ -393,6 +393,25 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     });
   }
 
+  /** Edit a sermon from a list row. The list omits the description, so load the whole sermon first or saving would blank it. */
+  async function openEditSermon(listed) {
+    let sermon;
+    try { sermon = await client.getSermon(listed.id); } catch (error) { toast(describeError(error)); return null; }
+    return editSermonDialog({ client, sermon, onSaved: async () => { toast('Changes saved.'); await refreshLibrary(); render(); } });
+  }
+
+  /** A sermon with no preaching yet: it is created from a title and lands on its record under No location. */
+  function openNewSermon() {
+    return newDraftDialog({
+      client,
+      onCreated: async created => {
+        toast('Sermon added.');
+        await refreshLibrary();
+        setHash(sermonHref(created.id, { loc: NO_LOCATION_ID }));
+      }
+    });
+  }
+
   function openLocationDialog(place = null, { openOnCreate = false } = {}) {
     return locationDialog({
       client,
@@ -480,6 +499,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       setHash,
       setHistoryView,
       addPreaching: placeId => openAddPreaching({ placeId }),
+      editSermon: openEditSermon,
       editLocation: target => openLocationDialog(target)
     });
   }
@@ -554,6 +574,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       state, client, view: route.view, announce, setHash,
       setLocationView,
       addPreaching: () => openAddPreaching(),
+      newSermon: () => openNewSermon(),
       newLocation: () => openLocationDialog(null, { openOnCreate: true }),
       editLocation: target => openLocationDialog(target)
     });
@@ -570,6 +591,8 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   function render() {
     const route = currentRoute();
     const signature = `${route.name}|${route.id || ''}|${route.section || ''}|${route.tab || ''}`;
+    // Leaving the page a modal was opened on (Back, a typed address) closes it, so it never floats over another view.
+    if (lastSignature !== null && signature !== lastSignature) closeOpenDialogs();
     if (signature !== headerSignature) { renderHeader(); headerSignature = signature; }
     const focusKey = document.activeElement?.getAttribute?.('data-focus-key');
     const focused = rememberFocus();

@@ -54,7 +54,7 @@ html[data-layout="a"] .theme-rail {
   flex-direction: column;
   align-items: center;
   gap: 9px;
-  width: 64px;
+  width: var(--rail-w, 64px);
   height: 100vh;
   padding: 15px 8px;
   overflow: visible;
@@ -126,6 +126,12 @@ html[data-layout="a"] .theme-rail-footer {
   align-items: center;
   gap: 10px;
   margin-top: auto;
+}
+html[data-layout="a"] .rail-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
 }
 html[data-layout="a"] .theme-avatar-btn, html[data-layout="c"] .theme-avatar-btn {
   display: grid;
@@ -352,8 +358,42 @@ html[data-layout="a"] .theme-signout:hover, html[data-layout="c"] .theme-signout
 /* Main canvas offsets */
 html[data-layout="a"] main {
   max-width: none;
-  margin: 0 0 0 64px;
+  margin: 0 0 0 var(--rail-w, 64px);
   padding: 26px clamp(20px, 3vw, 36px) 72px;
+}
+
+/* Expandable side rail (desktop): icons only until expanded, then icon plus label. The width and the canvas offset share one variable. */
+@media (min-width: 721px) {
+  html[data-layout="a"][data-rail="expanded"] { --rail-w: 220px; }
+  html[data-layout="a"][data-rail="expanded"] .theme-rail { align-items: stretch; }
+  html[data-layout="a"][data-rail="expanded"] .theme-brand { align-self: flex-start; }
+  html[data-layout="a"][data-rail="expanded"] .theme-nav { align-items: stretch; }
+  html[data-layout="a"][data-rail="expanded"] .theme-nav a,
+  html[data-layout="a"][data-rail="expanded"] .rail-toggle {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 12px;
+    padding: 0 10px;
+  }
+  html[data-layout="a"][data-rail="expanded"] .nav-label {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip: auto;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  html[data-layout="a"][data-rail="expanded"] .theme-rail-footer { align-items: flex-start; }
+  html[data-layout="a"][data-rail="expanded"] .rail-controls { align-self: stretch; align-items: stretch; }
+}
+html[data-layout="a"] .rail-toggle:focus-visible, html[data-layout="a"] .theme-nav a:focus-visible {
+  outline: 2px solid var(--theme-accent);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-layout="a"] .theme-rail, html[data-layout="a"] main { transition: width .18s ease, margin-left .18s ease; }
 }
 
 /* Layout C: horizontal icon-only top bar */
@@ -484,6 +524,10 @@ html[data-layout="a"] .theme-layout-settings .form-error, html[data-layout="c"] 
 
 /* Mobile: compact single-row icon top bar for both Side rail and Top bar */
 @media (max-width: 720px) {
+  /* A phone keeps the icon top bar: it never expands. On a very narrow screen the icons scroll inside the bar, so the page never grows sideways. */
+  html[data-layout="a"] .rail-toggle { display: none; }
+  html[data-layout="a"] .rail-controls { flex-direction: row; }
+  html[data-layout="a"] .theme-nav, html[data-layout="c"] .theme-nav { min-width: 0; overflow-x: auto; scrollbar-width: none; }
   html[data-layout="a"] .app-header {
     width: auto;
     height: auto;
@@ -540,7 +584,10 @@ html[data-layout="a"] .theme-layout-settings .form-error, html[data-layout="c"] 
   }
   html[data-layout="a"] .workspace-bar, html[data-layout="c"] .workspace-bar {
     margin-bottom: 14px;
+    flex-wrap: wrap;
   }
+  html[data-layout="a"] .workspace-bar .theme-switcher, html[data-layout="c"] .workspace-bar .theme-switcher { max-width: 100%; }
+  html[data-layout="a"] .workspace-bar .workspace-toggle, html[data-layout="c"] .workspace-bar .workspace-toggle { max-width: 100%; }
   html[data-layout="a"] .layout-options, html[data-layout="c"] .layout-options {
     grid-template-columns: 1fr;
   }

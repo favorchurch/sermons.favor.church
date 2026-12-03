@@ -2,6 +2,7 @@ import { createApi } from './api.js';
 import { createApp } from './app.js';
 import { localToday } from './format.js';
 import { createPrefs } from './prefs.js';
+import { applyRail, readRail } from './rail.js';
 
 // Reading window.localStorage itself can throw (blocked storage), so it is looked up inside a try.
 const localStore = () => { try { return window.localStorage; } catch { return null; } };
@@ -10,6 +11,7 @@ const api = createApi();
 const prefs = createPrefs({ storage: localStore(), api, win: window });
 // The saved layout is on the page, and the saved Library view is known, before the first render.
 const { layout: initialLayout } = prefs.boot();
+applyRail(readRail());
 
 const app = createApp({
   api,
