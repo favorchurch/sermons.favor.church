@@ -577,3 +577,60 @@ test('sermon rows carry has_pdf: true only for a stored PDF version whose access
     assert.ok(!res.text.includes('private/key') && !res.text.includes('r2_object_key'), path);
   }
 }));
+
+// ---------------------------------------------------------------- archived sermons (A21)
+
+/** An archived sermon with a place-1 event, a NULL-place event, and a second archived sermon with no events at all. */
+function seedArchived(f) {
+  f.seed.sermon(2, 'Archived with events'); f.seed.sermon(3, 'Archived eventless');
+  f.db.execute('UPDATE sermons SET archived_at = CURRENT_TIMESTAMP WHERE id IN (?, ?)', [sermonId(2), sermonId(3)]);
+  f.seed.event(2, 2, 1, '2020-01-05', 'exact');
+  f.seed.event(3, 2, null, '2019-01-01', 'year');
+}
+
+test('places list, get and counts leave archived sermons out by default and take them with include_archived=true', () => withFixture(async f => {
+  const harborIn = async q => (await f.call('GET', f.w('/places' + q), 'viewer')).json.places.find(p => p.id === ids.place1);
+  const before = await harborIn('');
+  seedArchived(f);
+  const fields = p => [p.event_count, p.sermon_count, p.first_preached_on, p.last_preached_on];
+  assert.deepEqual(fields(await harborIn('')), fields(before), 'default: archived sermons are not counted');
+  assert.deepEqual(fields(await harborIn('?include_archived=false')), fields(before));
+  const included = await harborIn('?include_archived=true');
+  assert.equal(included.event_count, before.event_count + 1);
+  assert.equal(included.sermon_count, before.sermon_count + 1);
+  assert.deepEqual([included.first_preached_on, included.first_date_precision], ['2020-01-05', 'exact'], 'the archived event now sets the first date');
+  const one = async q => (await f.call('GET', f.w('/places/' + ids.place1 + q), 'viewer')).json;
+  assert.deepEqual(fields(await one('')), fields(before));
+  assert.deepEqual(fields(await one('?include_archived=true')), fields(included));
+  // Restoring the sermon puts it back in the default counts.
+  f.db.execute('UPDATE sermons SET archived_at = NULL WHERE id = ?', [sermonId(2)]);
+  assert.deepEqual(fields(await harborIn('')), fields(included));
+  for (const bad of ['?include_archived=maybe', '?include_archived=1', '?include_archived=']) {
+    assert.equal((await f.call('GET', f.w('/places' + bad), 'viewer')).status, 400, bad);
+    assert.equal((await f.call('GET', f.w('/places/' + ids.place1 + bad), 'viewer')).status, 400, bad);
+  }
+}));
+
+test('the fallback summary excludes archived sermons by default and includes them with include_archived=true', () => withFixture(async f => {
+  const fallback = async q => (await f.call('GET', f.w('/places' + q), 'viewer')).json.fallback;
+  const before = await fallback('');
+  seedArchived(f);
+  assert.deepEqual(await fallback(''), before, 'default: archived NULL-place events and event-less sermons are not counted');
+  const included = await fallback('?include_archived=true');
+  assert.equal(included.event_count, before.event_count + 1, 'the archived NULL-place event');
+  assert.equal(included.eventless_sermon_count, before.eventless_sermon_count + 1, 'the archived event-less sermon');
+  assert.equal(included.sermon_count, before.sermon_count + 2);
+  assert.deepEqual([included.first_preached_on, included.first_date_precision], ['2019-01-01', 'year']);
+}));
+
+test('location history leaves archived sermons out by default and takes them with include_archived=true', () => withFixture(async f => {
+  seedArchived(f);
+  const ids_ = async q => (await f.call('GET', f.w('/events' + q), 'viewer')).json.events.map(e => e.id);
+  assert.ok(!(await ids_('?place_id=' + ids.place1)).includes(eventId(2)));
+  assert.ok((await ids_('?place_id=' + ids.place1 + '&include_archived=true')).includes(eventId(2)));
+  assert.ok(!(await ids_('?place_id=none')).includes(eventId(3)));
+  assert.ok((await ids_('?place_id=none&include_archived=true')).includes(eventId(3)));
+  // The unfiltered calendar is not a location history: it keeps listing archived sermons, flagged.
+  assert.ok((await ids_('')).includes(eventId(2)));
+  assert.equal((await f.call('GET', f.w('/events?include_archived=maybe'), 'viewer')).status, 400);
+}));
