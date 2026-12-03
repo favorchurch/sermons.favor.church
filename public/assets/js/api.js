@@ -31,14 +31,15 @@ export function createApi({ fetchImpl = (...args) => fetch(...args) } = {}) {
     get: path => request('GET', path),
     post: (path, body) => request('POST', path, body ?? {}),
     patch: (path, body) => request('PATCH', path, body),
-    /** Raw bytes (a File or ArrayBuffer), for PDF upload. */
+    delete: path => request('DELETE', path),
+    /** Raw bytes (a File or ArrayBuffer), for PDF or thumbnail upload. */
     postBinary: (path, body, contentType) => request('POST', path, body, contentType)
   };
 }
 
 const FIELD_LABELS = {
   title: 'title', series_name: 'series', description: 'description', tags: 'tags', scripture_references: 'Scripture references',
-  preached_on: 'date', date_precision: 'date precision', occasion: 'occasion', place_id: 'place', version_id: 'version', display_name: 'place name', name: 'name',
+  preached_on: 'date', date_precision: 'date precision', occasion: 'occasion', place_id: 'location', version_id: 'version', display_name: 'location name', city: 'city', country: 'country', cover: 'cover', name: 'name',
   q: 'search', label: 'version name', target_place_id: 'place to merge into', email: 'email', role: 'role'
 };
 
@@ -51,8 +52,10 @@ const CODE_TEXT = {
   membership_changed: 'That person’s access changed while you were working. Reload and try again.',
   invalid_row_state: 'That row changed while you were working. Reload the list and try again.',
   not_a_pdf: 'That file is not a PDF.',
+  not_an_image: 'Choose a PNG, JPEG or WebP image.',
   unsupported_media_type: 'That file is not a PDF.',
   too_large: 'That file is over the size limit.',
+  duplicate_occasion: 'This sermon is already logged for that location and date.',
   pdf_already_uploaded: 'This version already has a file. Add a new version to use a different one.',
   not_pdf_version: 'Only PDF versions can hold an uploaded file.',
   not_awaiting_consent: 'This version is not waiting for consent any more. Reload and try again.',

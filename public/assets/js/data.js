@@ -1,5 +1,7 @@
 // Workspace-scoped data access for the library UI. Everything goes through the same
 // authenticated API the server enforces; the UI never trusts its own role checks.
+import { emptyFallback } from './locations-model.js';
+
 const SERMON_PAGE = 100;
 const EVENT_PAGE = 1000;
 const MAX_PAGES = 60;
@@ -21,23 +23,39 @@ const unique = items => [...new Map(items.map(item => [item.id, item])).values()
 export function createLibraryClient(api, workspaceId) {
   const base = `/api/workspaces/${workspaceId}`;
   return {
-    /** All sermons (archived included, so the archive toggle is instant) and all preaching events. */
+    /** All sermons (archived included), all preaching events, and all places with the No location fallback. */
     async loadLibrary() {
-      const [sermons, events] = await Promise.all([
+      const [sermons, events, placeData] = await Promise.all([
         listAll(api, `${base}/sermons?archived=include`, 'sermons', SERMON_PAGE),
-        listAll(api, `${base}/events`, 'events', EVENT_PAGE)
+        listAll(api, `${base}/events`, 'events', EVENT_PAGE),
+        api.get(`${base}/places`)
       ]);
-      return { sermons: unique(sermons), events: unique(events) };
+      return {
+        sermons: unique(sermons),
+        events: unique(events),
+        places: Array.isArray(placeData?.places) ? placeData.places : [],
+        fallback: placeData?.fallback || emptyFallback()
+      };
     },
     getSermon: id => api.get(`${base}/sermons/${id}`),
-    createSermon: title => api.post(`${base}/sermons`, { title }),
+    createSermon: input => api.post(`${base}/sermons`, typeof input === 'string' ? { title: input } : input),
     updateSermon: (id, fields) => api.patch(`${base}/sermons/${id}`, fields),
     archiveSermon: id => api.post(`${base}/sermons/${id}/archive`),
     restoreSermon: id => api.post(`${base}/sermons/${id}/restore`),
     logPreaching: (id, fields) => api.post(`${base}/sermons/${id}/events`, fields),
+    updateEvent: (id, fields) => api.patch(`${base}/events/${id}`, fields),
+    deleteEvent: id => api.delete(`${base}/events/${id}`),
+    async loadPlaces() {
+      const data = await api.get(`${base}/places`);
+      return { places: Array.isArray(data?.places) ? data.places : [], fallback: data?.fallback || emptyFallback() };
+    },
     async listPlaces() { return (await api.get(`${base}/places`)).places || []; },
-    createPlace: displayName => api.post(`${base}/places`, { display_name: displayName }),
+    createPlace: input => api.post(`${base}/places`, typeof input === 'string' ? { display_name: input } : input),
+    updatePlace: (id, fields) => api.patch(`${base}/places/${id}`, fields),
     renamePlace: (id, displayName) => api.patch(`${base}/places/${id}`, { display_name: displayName }),
+    uploadPlaceThumbnail: (id, file, contentType) => api.postBinary(`${base}/places/${id}/thumbnail`, file, contentType || file?.type || 'application/octet-stream'),
+    deletePlaceThumbnail: id => api.delete(`${base}/places/${id}/thumbnail`),
+    placeThumbnailHref: (id, stamp) => `${base}/places/${id}/thumbnail${stamp ? `?v=${encodeURIComponent(stamp)}` : ''}`,
     previewMerge: (id, targetId) => api.get(`${base}/places/${id}/merge-preview?target=${encodeURIComponent(targetId)}`),
     mergePlaces: (id, targetId) => api.post(`${base}/places/${id}/merge`, { target_place_id: targetId }),
 

@@ -62,12 +62,29 @@ export async function createPreviewServer(options = {}) {
   const settings = { port: 4181, signedOut: false, layout: 'a', empty: false, ...options };
   const origin = 'https://preview.example.test';
 
+  function memoryBucket() {
+    const objects = new Map();
+    return {
+      async head(key) { return objects.has(key) ? { size: objects.get(key).bytes.byteLength } : null; },
+      async get(key) {
+        const entry = objects.get(key);
+        if (!entry) return null;
+        return { body: entry.bytes, size: entry.bytes.byteLength, httpMetadata: entry.httpMetadata };
+      },
+      async put(key, value, opts = {}) {
+        const bytes = value instanceof Uint8Array ? value : new Uint8Array(typeof value === 'string' ? Buffer.from(value) : await new Response(value).arrayBuffer());
+        objects.set(key, { bytes, httpMetadata: opts.httpMetadata || {} });
+      },
+      async delete(key) { objects.delete(key); }
+    };
+  }
+
   async function openFixture(store, layout) {
     const db = new DatabaseMock();
     seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace' });
     const token = randomToken();
     db.execute('INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES (?,?,?)', [await sha256(token), PREVIEW_OWNER.id, Math.floor(Date.now() / 1000) + 3600]);
-    return { db, token, keepSaved: false };
+    return { db, bucket: memoryBucket(), token, keepSaved: false };
   }
 
   // Each fixture that needs different data gets its own database, opened on first use.
@@ -81,8 +98,8 @@ export async function createPreviewServer(options = {}) {
     return stores.get(store);
   };
 
-  const env = db => ({
-    DB: db, PUBLIC_ORIGIN: origin, GOOGLE_CLIENT_ID: 'preview-client.apps.googleusercontent.com',
+  const env = fixture => ({
+    DB: fixture.db, PRIVATE_PDFS: fixture.bucket, PUBLIC_ORIGIN: origin, GOOGLE_CLIENT_ID: 'preview-client.apps.googleusercontent.com',
     GOOGLE_CLIENT_SECRET: 'preview-only-secret',
     ASSETS: { async fetch(request) {
       const url = new URL(request.url);
@@ -144,7 +161,7 @@ export async function createPreviewServer(options = {}) {
       for await (const chunk of incoming) chunks.push(chunk);
       const body = chunks.length ? Buffer.concat(chunks) : undefined;
       const request = new Request(origin + incoming.url, { method: incoming.method, headers, body });
-      const response = await handleRequest(request, env(fixture.db));
+      const response = await handleRequest(request, env(fixture));
       if (incoming.method === 'PATCH' && url.pathname === '/api/me' && response.status === 200) fixture.keepSaved = true;
       const responseHeaders = Object.fromEntries(response.headers);
       delete responseHeaders['content-length'];

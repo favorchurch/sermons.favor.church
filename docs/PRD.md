@@ -64,6 +64,8 @@ The product requirements are based on an internal single-file sermon archive pro
 ### Suggested top-level layout
 **Archive** (default home); **Preaching History** (timeline and filters); **Places** (editable churches, campuses and venues); **Settings** (Members & permissions, Integrations, Imports/Exports, Profile, Workspace selector). A prominent **+ Add Sermon** action persists in desktop and mobile views.
 
+**Current UI:** the shipped interface is location-first: icon navigation (Library, Search, Locations, Settings), the Library as a directory of locations, a preaching history per location, one Add preaching flow, and search grouped by location. Calendar was removed and Places moved from Settings to Locations. See [ui.md](ui.md) for the behavior and the approved prototype under `docs/prototypes/location-first/`.
+
 ### Primary flow: add a new sermon
 1. Click `+ Add Sermon` and enter a title. This alone is enough to save a draft.
 2. Optionally add series, Scripture references, themes/tags, synopsis, and workspace-shared descriptive notes. This never edits the original source document.

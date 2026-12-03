@@ -1,13 +1,15 @@
-// Global search page and the per-sermon "Find in notes" panel. The page runs two requests: a quick
-// pass over sermon metadata ("Sermons") and a deep pass over indexed notes ("Found in notes"). Each
-// group renders when its own request lands and fails on its own.
+// Global search page (grouped by location, showing every permitted location and date for
+// each sermon with context-specific links while preserving the passage-metadata vs
+// found-in-notes distinction) and the per-sermon "Find in notes" panel.
 import { h } from '../dom.js';
 import { describeError } from '../api.js';
-import { SCOPES, notesHref } from '../router.js';
-import { highlightParts, matchedOn, shapeSearch, noteReason, truncated, VERSION_STATUS } from '../search-model.js';
-import { SOURCE_LABELS, plural } from '../format.js';
+import { SCOPES, locationHref, notesHref, sermonHref } from '../router.js';
+import {
+  groupOccasionsByPlace, highlightParts, matchedOn, noteReason, shapeSearch, truncated, VERSION_STATUS
+} from '../search-model.js';
+import { SOURCE_LABELS, formatWhenShort, plural } from '../format.js';
+import { lineIcon } from './covers.js';
 
-// Layouts A and C add a subtitle and a small open-book illustration (SVG art only). Original renders exactly as before.
 const themed = () => ['a', 'c'].includes(globalThis.document?.documentElement?.getAttribute?.('data-layout'));
 const OPEN_BOOKS_ART = "data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' width='76' height='52' viewBox='0 0 76 52'%3E%3Cpath d='M12 14c0-2.2 1.8-4 4-4h18c2.2 0 4 1.8 4 4v26c0-1.6-1.4-3-3-3H14a2 2 0 0 1-2-2V14z' fill='%23e9f1e7' stroke='%23476b51' stroke-width='1.5'/%3E%3Cpath d='M64 14c0-2.2-1.8-4-4-4H42c-2.2 0-4 1.8-4 4v26c0-1.6 1.4-3 3-3h21a2 2 0 0 0 2-2V14z' fill='%23ffffff' stroke='%23476b51' stroke-width='1.5'/%3E%3Cpath d='M46 10h4v12l-2-1.8-2 1.8z' fill='%23c8a45c'/%3E%3Cpath d='M18 19h12M18 24h10M18 29h8' stroke='%23476b51' stroke-width='1.4' stroke-linecap='round' opacity='.55'/%3E%3Cpath d='M46 25h11M46 30h9' stroke='%235a6b5e' stroke-width='1.4' stroke-linecap='round' opacity='.45'/%3E%3Crect x='6' y='43' width='64' height='3.5' rx='1.75' fill='%23c9b7a0'/%3E%3C/svg%3E";
 
@@ -17,9 +19,8 @@ export function excerptNode(excerpt) {
     .map(part => part.mark ? h('mark', null, part.text) : part.text));
 }
 
-/** A one-line "in progress" message. It is spoken through the page's one live region, not a region of its own. */
 function pendingLine(label, announce) {
-  announce(label);
+  announce?.(label);
   return h('p', { class: 'muted', 'aria-busy': 'true' }, label);
 }
 
@@ -27,33 +28,60 @@ const errorBox = (error, retry) => h('div', { class: 'inline-error', role: 'aler
   h('p', null, `Search could not run. ${describeError(error)}`),
   retry ? h('button', { type: 'button', class: 'btn', onclick: retry }, 'Try again') : null);
 
-function sermonItem(hit, q) {
-  const details = [hit.series_name ? `Series: ${hit.series_name}` : '', ...(hit.scripture_references || []), hit.archived ? 'Archived' : '']
-    .filter(Boolean).join(' · ');
-  return h('li', { class: 'result-item' },
-    h('a', { class: 'result-title', href: notesHref(hit.sermon_id, q) }, hit.sermon_title),
-    details ? h('p', { class: 'muted' }, details) : null,
-    h('p', { class: 'muted' }, matchedOn(hit.matched_on),
-      hit.passage ? ` (${hit.passage}). Its notes were not read for this result.` : ''));
+function searchReturnFor(route) {
+  return { q: route.q, scope: route.scope, archived: route.archived };
 }
 
-function noteItem(hit, q) {
-  return h('li', { class: 'result-item' },
-    h('a', { class: 'result-title', href: notesHref(hit.sermon_id, q) }, hit.sermon_title),
+function occurrencesList(sermonId, occasions, route, toNotes) {
+  const byPlace = groupOccasionsByPlace(occasions);
+  if (!byPlace.length) return null;
+  const searchReturn = searchReturnFor(route);
+  return h('ul', { class: 'occurrence-list', 'aria-label': 'Preaching locations and dates' },
+    ...byPlace.map(entry => {
+      const href = toNotes
+        ? notesHref(sermonId, route.q, { loc: entry.placeId, from: 'search', searchReturn })
+        : sermonHref(sermonId, { loc: entry.placeId, from: 'search', searchReturn });
+      const dateStr = entry.occasions.map(o => formatWhenShort(o.preached_on, o.date_precision)).join(', ');
+      return h('li', { class: 'occurrence-item' },
+        lineIcon('pin', 14),
+        h('a', { class: 'occurrence-link', href }, entry.placeName),
+        h('span', { class: 'muted' }, ` · ${dateStr}`));
+    }));
+}
+
+function sermonItem(hit, placeId, route) {
+  const searchReturn = searchReturnFor(route);
+  const details = [hit.series_name ? `Series: ${hit.series_name}` : '', ...(hit.scripture_references || []), hit.archived ? 'Archived' : '']
+    .filter(Boolean).join(' · ');
+  return h('li', { class: 'result-item', 'data-result-kind': 'metadata' },
+    h('a', { class: 'result-title', href: sermonHref(hit.sermon_id, { loc: placeId, from: 'search', searchReturn }) }, hit.sermon_title),
+    details ? h('p', { class: 'muted' }, details) : null,
+    h('p', { class: 'result-meta' },
+      hit.passage ? [h('span', { class: 'pill' }, 'Sermon passage'), ' '] : null,
+      h('span', { class: 'muted' },
+        matchedOn(hit.matched_on),
+        hit.passage ? ` (${hit.passage}). Its notes were not read for this result.` : '')),
+    occurrencesList(hit.sermon_id, hit.occasions, route, false));
+}
+
+function noteItem(hit, placeId, route) {
+  const searchReturn = searchReturnFor(route);
+  return h('li', { class: 'result-item', 'data-result-kind': 'notes' },
+    h('a', { class: 'result-title', href: notesHref(hit.sermon_id, route.q, { loc: placeId, from: 'search', searchReturn }) }, hit.sermon_title),
     h('p', { class: 'result-meta' },
       h('span', { class: 'pill pill-good' }, 'Found in notes'), ' ',
       h('strong', null, hit.version_label), ' ',
       h('span', { class: 'muted' }, `· ${SOURCE_LABELS[hit.source_type] || 'Source'} · ${plural(hit.match_count, 'match', 'matches')}`)),
-    hit.excerpt ? excerptNode(hit.excerpt) : null);
+    hit.excerpt ? excerptNode(hit.excerpt) : null,
+    occurrencesList(hit.sermon_id, hit.occasions, route, true));
 }
 
 /**
- * ctx: { route, quick, deep, search(route), rememberScope?(scope), retryQuick(), retryDeep() }. `quick` and `deep` are each
- * {phase, data?, error?}, or null when the scope did not ask for that stage.
+ * ctx: { route, quick, deep, search(route), rememberScope?(scope), retryQuick(), retryDeep() }.
  */
 export function searchPage(ctx) {
   const { route } = ctx;
-  const input = h('input', { id: 'search-q', name: 'q', type: 'search', value: route.q, maxlength: 200, autocomplete: 'off', placeholder: 'A phrase or a reference like John 3:16' });
+  const input = h('input', { id: 'search-q', name: 'q', type: 'search', value: route.q, maxlength: 200, autocomplete: 'off', placeholder: 'A location, phrase, or reference like John 3:16' });
   const archived = h('input', { id: 'search-archived', type: 'checkbox', checked: route.archived });
   const go = scope => ctx.search({ q: input.value, scope, archived: Boolean(archived.checked) });
   const scopes = h('div', { class: 'segmented', role: 'group', 'aria-label': 'Search in' },
@@ -71,48 +99,76 @@ export function searchPage(ctx) {
   const body = route.q
     ? resultsView(shapeSearch({ scope: route.scope, quick: ctx.quick, deep: ctx.deep, q: route.q }), route, ctx)
     : idleCopy(isThemed);
-  return h('section', { class: 'search-page', 'aria-labelledby': 'page-title' },
+  return h('section', { class: 'search-page', 'data-view': 'search', 'data-search-key': JSON.stringify([route.q, route.scope, route.archived]), 'aria-labelledby': 'page-title' },
     h('h1', { id: 'page-title', tabindex: '-1' }, 'Search'),
-    isThemed ? h('p', { class: 'search-sub' }, 'Find sermons by Scripture passage metadata or inside indexed notes.') : null,
+    isThemed ? h('p', { class: 'search-sub' }, 'Find locations, sermons by Scripture passage metadata, or words inside indexed notes.') : null,
     form,
     h('div', { class: 'search-results', id: 'search-results' }, body));
 }
 
 function idleCopy(isThemed) {
-  const copy = h('p', { class: 'muted' }, 'Searches sermon titles, series, Scripture, tags and the text of indexed notes. Titles, series, Scripture and tags match every word you type. Notes match the words as a phrase, in order. Notes only appear once an Owner has allowed them to be searched.');
+  const copy = h('p', { class: 'muted' }, 'Results are grouped by location. Searches location names and aliases, sermon titles, series, Scripture, tags and the text of indexed notes. Notes only appear once an Owner has allowed them to be searched.');
   return isThemed ? [h('img', { class: 'search-art', src: OPEN_BOOKS_ART, alt: '', width: 76, height: 52 }), copy] : copy;
-}
-
-/** A result group: its own pending line, error with Try again, or its items. */
-function group({ title, id, stage, items, pending, empty, retry, more }) {
-  const state = !stage || stage.phase === 'loading' ? 'loading' : stage.phase;
-  const head = h('h2', { id }, title, state === 'ready' ? [' ', h('span', { class: 'count' }, `(${items.length})`)] : null);
-  let content;
-  if (state === 'loading') content = h('p', { class: 'muted', 'aria-busy': 'true' }, pending);
-  else if (state === 'failed') content = errorBox(stage.error, retry);
-  else content = items.length ? h('ul', { class: 'result-list' }, ...items) : h('p', { class: 'muted' }, empty);
-  return h('section', { class: 'result-group', 'aria-labelledby': id }, head, content, state === 'ready' ? more : null);
 }
 
 const moreLine = (stage, key) => truncated(stage, key)
   ? h('p', { class: 'muted' }, `Showing the first ${stage.data.limit}. Narrow your search to see the rest.`) : null;
 
+function locationGroupSection(group, route) {
+  const subParts = [
+    [group.city, group.country].filter(Boolean).join(', '),
+    group.matchedOn === 'alias' && group.matchedAlias ? `Matched alias: ${group.matchedAlias}` : ''
+  ].filter(Boolean);
+  const hitCount = group.sermons.length + group.notes.length;
+  const headingId = `search-loc-${group.placeId}`;
+
+  return h('section', { class: 'result-group location-search-group', 'data-search-location': group.placeId, 'aria-labelledby': headingId },
+    h('div', { class: 'search-group-head' },
+      lineIcon('pin', 18),
+      h('div', { class: 'search-group-title' },
+        h('h2', { id: headingId }, group.placeName, ' ', h('span', { class: 'count' }, `(${hitCount})`)),
+        subParts.length ? h('p', { class: 'muted' }, subParts.join(' · ')) : null),
+      h('a', { class: 'btn btn-sm', href: locationHref(group.placeId) }, 'Open location')),
+    hitCount === 0
+      ? h('p', { class: 'muted search-group-empty' },
+        group.eventCount === 0 ? 'No sermons preached here yet.' : 'Matching location. Open to view its preaching history.')
+      : h('div', { class: 'search-group-body' },
+        group.sermons.length
+          ? h('div', { class: 'search-subgroup', 'data-result-section': 'sermons' },
+            h('h3', { class: 'search-subgroup-title' }, 'Sermon metadata'),
+            h('ul', { class: 'result-list' }, ...group.sermons.map(hit => sermonItem(hit, group.placeId, route))))
+          : null,
+        group.notes.length
+          ? h('div', { class: 'search-subgroup', 'data-result-section': 'notes' },
+            h('h3', { class: 'search-subgroup-title' }, 'Found in notes'),
+            h('ul', { class: 'result-list' }, ...group.notes.map(hit => noteItem(hit, group.placeId, route))))
+          : null));
+}
+
 function resultsView(shaped, route, ctx) {
   if (shaped.needsReference) return h('p', { class: 'notice' }, shaped.notice);
-  const sections = [];
+  const statusBlocks = [];
   if (shaped.showSermons) {
-    sections.push(group({
-      title: 'Sermons', id: 'group-sermons', stage: ctx.quick, items: shaped.sermons.map(hit => sermonItem(hit, route.q)),
-      pending: 'Searching sermons…', empty: 'No sermon title, series, Scripture or tag matches this.',
-      retry: ctx.retryQuick, more: moreLine(ctx.quick, 'sermonMatches')
-    }));
+    const qState = !ctx.quick || ctx.quick.phase === 'loading' ? 'loading' : ctx.quick.phase;
+    if (qState === 'loading') statusBlocks.push(h('p', { class: 'muted', 'aria-busy': 'true' }, 'Searching locations and sermons…'));
+    else if (qState === 'failed') statusBlocks.push(errorBox(ctx.quick.error, ctx.retryQuick));
   }
-  sections.push(group({
-    title: 'Found in notes', id: 'group-notes', stage: ctx.deep, items: shaped.notes.map(hit => noteItem(hit, route.q)),
-    pending: 'Searching notes…', empty: 'No indexed notes contain this.',
-    retry: ctx.retryDeep, more: moreLine(ctx.deep, 'notesMatches')
-  }));
-  return h('div', null, h('p', { class: 'result-count' }, shaped.summary), ...sections);
+  const dState = !ctx.deep || ctx.deep.phase === 'loading' ? 'loading' : ctx.deep.phase;
+  if (dState === 'loading') statusBlocks.push(h('p', { class: 'muted', 'aria-busy': 'true' }, 'Searching notes…'));
+  else if (dState === 'failed') statusBlocks.push(errorBox(ctx.deep.error, ctx.retryDeep));
+
+  const groups = shaped.locationGroups.map(group => locationGroupSection(group, route));
+  const empty = !shaped.pending && !groups.length && statusBlocks.length === 0
+    ? h('p', { class: 'muted' }, 'No matching locations, sermons, or indexed notes.')
+    : null;
+
+  return h('div', null,
+    h('p', { class: 'result-count' }, shaped.summary),
+    ...statusBlocks,
+    ...groups,
+    empty,
+    shaped.showSermons ? moreLine(ctx.quick, 'sermonMatches') : null,
+    moreLine(ctx.deep, 'notesMatches'));
 }
 
 /** The "Find in notes" tab of a sermon. ctx: { sermon, route, result, find(q), retry() } */

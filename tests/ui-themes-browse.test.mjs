@@ -191,205 +191,100 @@ test('spineIndex and layoutOf handle determinism, series sharing, and fallback n
   }
 });
 
-test('Library covers, rows, and table views render under layouts A and C with interactive controls, edge cases, and viewer gating', async () => {
+const samplePlaces = [
+  { id: 'd1000000-0000-4000-8000-000000000001', display_name: 'Riverbend Chapel', city: 'Manila', country: 'Philippines', cover: 0, has_thumbnail: false, aliases: ['Riverbend Main'], sermon_count: 2, event_count: 3, first_preached_on: '2026-01-11', first_date_precision: 'exact', last_preached_on: '2026-11-22', last_date_precision: 'exact' },
+  { id: 'd1000000-0000-4000-8000-000000000002', display_name: 'Lakeside Hall', city: 'Brisbane', country: 'Australia', cover: 1, has_thumbnail: false, aliases: [], sermon_count: 1, event_count: 1, first_preached_on: '2026-08-16', first_date_precision: 'exact', last_preached_on: '2026-08-16', last_date_precision: 'exact' }
+];
+const sampleFallback = { event_count: 0, sermon_count: 0, eventless_sermon_count: 0, first_preached_on: null, first_date_precision: null, last_preached_on: null, last_date_precision: null };
+const sampleEvents = [
+  { id: 'e1', sermon_id: sampleItems[0].id, place_id: samplePlaces[0].id, place_name: 'Riverbend Chapel', preached_on: '2026-11-22', date_precision: 'exact' },
+  { id: 'e2', sermon_id: sampleItems[0].id, place_id: samplePlaces[0].id, place_name: 'Riverbend Chapel', preached_on: '2026-01-11', date_precision: 'exact' },
+  { id: 'e3', sermon_id: sampleItems[1].id, place_id: samplePlaces[1].id, place_name: 'Lakeside Hall', preached_on: '2026-08-16', date_precision: 'exact' }
+];
+
+test('Library location directory renders Covers, Quick rows, and Table under layouts A and C with interactive controls and viewer gating', async () => {
   const { libraryPage } = await import('../public/assets/js/views/library.js');
   for (const layout of ['a', 'c']) {
     installFakeDom(layout);
     try {
       for (const view of ['covers', 'rows', 'table']) {
-        const state = { layout, workspaceId: 'w1', role: 'owner', items: sampleItems, query: '', archive: 'active', sort: 'recent' };
-        const page = libraryPage({ state, view, announce() {}, newDraft() {} });
+        const state = { layout, workspaceId: 'w1', role: 'owner', items: sampleItems, events: sampleEvents, places: samplePlaces, fallback: sampleFallback, locationQuery: '', locationSort: 'recent' };
+        const page = libraryPage({ state, view, announce() {}, setHash() {}, setLocationView() {}, addPreaching() {}, newLocation() {}, editLocation() {} });
+        assert.equal(page.getAttribute('data-view'), 'locations');
         const heading = findOne(page, n => n.tag === 'h1', `${layout}/${view} h1`);
         assert.equal(heading.textContent, 'Library');
-        const bookArt = findOne(page, n => n.tag === 'svg' && n.hasClass('shelf-art'), `${layout}/${view} shelf SVG`);
-        assert.equal(bookArt.getAttribute('aria-hidden'), 'true');
-        if (layout === 'a') {
-          assert.ok(findOne(page, n => n.tag === 'select' && n.getAttribute('id') === 'sermon-series', 'A has series select'));
-          assert.equal(findAll(page, n => n.hasClass('series-strip')).length, 0);
-        } else {
-          const strip = findOne(page, n => n.hasClass('series-strip'), 'C has series strip');
-          assert.ok(findAll(strip, n => n.hasClass('series-pill')).length >= 4);
-        }
+        assert.equal(findAll(page, n => /calendar/i.test(n.textContent)).length, 0, 'no Calendar option');
         if (view === 'covers') {
-          assert.equal(findAll(page, n => n.hasClass('sermon-card')).length, 2);
+          assert.equal(findAll(page, n => n.hasAttribute('data-location-card')).length, 2);
         } else if (view === 'rows') {
-          const panel = findOne(page, n => n.hasClass('panel') && n.hasClass('edge-list-mobile'), `${layout} rows edge-to-edge`);
-          assert.equal(findAll(panel, n => n.hasClass('sermon-row')).length, 2);
-          assert.equal(findAll(panel, n => n.hasClass('row-spine')).length, 2);
+          assert.equal(findAll(page, n => n.hasClass('location-quick-row')).length, 2);
         } else {
-          const panel = findOne(page, n => n.hasClass('panel') && n.hasClass('edge-list-mobile'), `${layout} table edge-to-edge`);
-          const table = findOne(panel, n => n.tag === 'table' && n.hasClass('data-table'));
+          const table = findOne(page, n => n.tag === 'table' && n.hasClass('locations-table'));
           const body = findOne(table, n => n.tag === 'tbody');
-          assert.deepEqual(findAll(body, n => n.tag === 'a').map(n => n.textContent), ['Walking on Water', 'The Shepherd Who Stays']);
+          assert.deepEqual(findAll(body, n => n.tag === 'a').map(n => n.textContent), ['Riverbend Chapel', 'Lakeside Hall']);
         }
       }
 
-      // Interactive series filter (named series, Standalone, and series named 'all'), search, Clear filters, sort, Active/Archived.
-      const state = { layout, workspaceId: 'w1', role: 'owner', items: sampleItems, query: '', archive: 'active', sort: 'recent' };
-      const rowsPage = libraryPage({ state, view: 'rows', announce() {}, newDraft() {} });
-      const selectSeries = (value, label) => {
-        if (layout === 'a') {
-          const select = findOne(rowsPage, n => n.getAttribute('id') === 'sermon-series');
-          const option = findOne(select, n => n.tag === 'option' && n.textContent === label, `option for ${label}`);
-          assert.equal(option.value, value);
-          select.value = option.value;
-          select.dispatch('change');
-        } else {
-          const pill = findOne(rowsPage, n => n.hasClass('series-pill') && n.textContent === label);
-          pill.dispatch('click');
-          assert.equal(pill.getAttribute('aria-pressed'), 'true');
-        }
-      };
+      // Interactive alias search, no-match Clear search, and sort by name.
+      const state = { layout, workspaceId: 'w1', role: 'owner', items: sampleItems, events: sampleEvents, places: samplePlaces, fallback: sampleFallback, locationQuery: '', locationSort: 'recent' };
+      const coversPage = libraryPage({ state, view: 'covers', announce() {}, setHash() {}, setLocationView() {}, addPreaching() {}, newLocation() {}, editLocation() {} });
+      const searchInput = findOne(coversPage, n => n.getAttribute('id') === 'location-search');
+      searchInput.value = 'Riverbend Main';
+      searchInput.dispatch('input');
+      assert.equal(findAll(coversPage, n => n.hasAttribute('data-location-card')).length, 1);
 
-      selectSeries('series:Enough', 'Enough');
-      assert.equal(findAll(rowsPage, n => n.hasClass('sermon-row')).length, 1);
-      assert.match(rowsPage.textContent, /Walking on Water/);
-      assert.doesNotMatch(rowsPage.textContent, /The Shepherd Who Stays/);
-
-      // Standalone filtering ('__none__')
-      selectSeries('__none__', 'Standalone');
-      assert.equal(findAll(rowsPage, n => n.hasClass('sermon-row')).length, 1);
-      assert.match(rowsPage.textContent, /The Shepherd Who Stays/);
-
-      // Search + empty filter state + Clear filters button
-      const searchInput = findOne(rowsPage, n => n.getAttribute('id') === 'sermon-search');
       searchInput.value = 'nomatchxyz';
       searchInput.dispatch('input');
-      assert.equal(findAll(rowsPage, n => n.hasClass('sermon-row')).length, 0);
-      assert.ok(findOne(rowsPage, n => n.tag === 'svg' && n.hasClass('empty-books-art')));
-      const clearBtn = findOne(rowsPage, n => n.tag === 'button' && n.textContent === 'Clear filters');
-      if (layout === 'a') {
-        const select = findOne(rowsPage, n => n.getAttribute('id') === 'sermon-series');
-        assert.equal(findOne(select, n => n.tag === 'option' && n.textContent === 'All series').value, 'all');
-      }
-      clearBtn.focus();
+      assert.equal(findAll(coversPage, n => n.hasAttribute('data-location-card')).length, 0);
+      assert.ok(findOne(coversPage, n => n.tag === 'svg' && n.hasClass('empty-books-art')));
+      const clearBtn = findOne(coversPage, n => n.tag === 'button' && n.textContent === 'Clear search');
       clearBtn.dispatch('click');
-      assert.equal(state.query, '');
-      assert.equal(state.series, 'all');
-      assert.equal(searchInput.value, '');
-      assert.equal(document.activeElement?.getAttribute('id'), 'sermon-search');
-      assert.equal(findAll(rowsPage, n => n.hasClass('sermon-row')).length, 2);
+      assert.equal(findAll(coversPage, n => n.hasAttribute('data-location-card')).length, 2);
 
-      // Sort by title changes order
-      const sortSelect = findOne(rowsPage, n => n.getAttribute('id') === 'sermon-sort');
-      sortSelect.value = 'title';
+      const sortSelect = findOne(coversPage, n => n.getAttribute('id') === 'location-sort');
+      sortSelect.value = 'name';
       sortSelect.dispatch('change');
       assert.deepEqual(
-        findAll(rowsPage, n => n.hasClass('row-link')).map(n => n.textContent),
-        ['The Shepherd Who Stays', 'Walking on Water']
+        findAll(coversPage, n => n.hasClass('card-link')).map(n => n.textContent),
+        ['Lakeside Hall', 'Riverbend Chapel']
       );
 
-      // Active / Archived toggle + series literally named 'all' does not collide with All series
-      const archivedBtn = findOne(rowsPage, n => n.tag === 'button' && n.textContent === 'Archived');
-      archivedBtn.dispatch('click');
-      assert.equal(archivedBtn.getAttribute('aria-pressed'), 'true');
-      assert.equal(findOne(rowsPage, n => n.hasClass('results-scope')).textContent, 'Archived sermons');
-      assert.equal(findAll(rowsPage, n => n.hasClass('sermon-row')).length, 2);
-      selectSeries('series:all', 'all');
-      assert.deepEqual(findAll(rowsPage, n => n.hasClass('row-link')).map(n => n.textContent), ['Archived Message']);
-
-      const collisionItems = [
-        { ...sampleItems[0], series_name: 'All series' },
-        sampleItems[1],
-        { ...sampleItems[2], series_name: 'Standalone' }
-      ];
-      const collisionPage = libraryPage({
-        state: { ...state, items: collisionItems, series: 'all' },
-        view: 'rows', announce() {}, newDraft() {}
+      // Viewer role hides Add preaching, New location, and card edit buttons.
+      const viewerPage = libraryPage({
+        state: { layout, workspaceId: 'w1', role: 'viewer', items: [], events: [], places: samplePlaces, fallback: sampleFallback, locationQuery: '', locationSort: 'recent' },
+        view: 'covers', announce() {}, setHash() {}, setLocationView() {}, addPreaching() {}, newLocation() {}, editLocation() {}
       });
-      const labels = findAll(collisionPage, n => layout === 'a'
-        ? n.tag === 'option' && n.parent.getAttribute('id') === 'sermon-series'
-        : n.hasClass('series-pill')).map(n => n.textContent);
-      assert.equal(new Set(labels).size, 4);
-      assert.ok(labels.includes('All series') && labels.includes('Standalone'));
-
-      // Stale '__none__' resets when no standalone sermons exist, and workspace switch resets state.series.
-      const onlySeriesItems = [sampleItems[0]];
-      const staleState = { layout, workspaceId: 'w1', seriesWorkspaceId: 'w1', series: '__none__', role: 'owner', items: onlySeriesItems, query: '', archive: 'active', sort: 'recent' };
-      const stalePage = libraryPage({ state: staleState, view: 'rows', announce() {}, newDraft() {} });
-      assert.equal(staleState.series, 'all', 'stale __none__ resets when !hasStandalone');
-      assert.equal(findAll(stalePage, n => n.hasClass('sermon-row')).length, 1);
-
-      const switchedState = { layout, workspaceId: 'w2', seriesWorkspaceId: 'w1', series: 'series:Enough', role: 'owner', items: sampleItems, query: '', archive: 'active', sort: 'recent' };
-      const switchedPage = libraryPage({ state: switchedState, view: 'rows', announce() {}, newDraft() {} });
-      assert.equal(switchedState.series, 'all', 'workspace switch resets series filter');
-      assert.equal(findAll(switchedPage, n => n.hasClass('sermon-row')).length, 2);
-
-      // Viewer role hides New draft / Create first draft and shows View-only access.
-      const viewerEmpty = libraryPage({
-        state: { layout, workspaceId: 'w1', role: 'viewer', items: [], query: '', archive: 'active', sort: 'recent' },
-        view: 'rows', announce() {}, newDraft() {}
-      });
-      assert.equal(findAll(viewerEmpty, n => n.tag === 'button' && /draft/i.test(n.textContent)).length, 0);
-      assert.match(viewerEmpty.textContent, /View-only access/);
-      assert.ok(findOne(viewerEmpty, n => n.tag === 'svg' && n.hasClass('empty-books-art'), `${layout} empty state SVG book art`));
+      assert.equal(findAll(viewerPage, n => n.hasAttribute('data-action')).length, 0);
+      assert.match(viewerPage.textContent, /View-only access/);
     } finally {
       delete globalThis.document;
     }
   }
 });
 
-test('Preaching Calendar renders under layouts A and C with needs_review, imprecise dates, empty states, and year bounds', async () => {
-  const { indexEvents, MIN_YEAR, MAX_YEAR } = await import('../public/assets/js/calendar-model.js');
-  const { calendarPage } = await import('../public/assets/js/views/calendar.js');
-  const { parseRoute } = await import('../public/assets/js/router.js');
-  const index = indexEvents([
-    { id: 'e1', sermon_id: sampleSermon.id, sermon_title: sampleSermon.title, preached_on: '2026-11-08', date_precision: 'needs_review', raw_date: 'Nov 2026?', place_name: 'Riverbend Chapel', occasion: 'Sunday morning', sermon_archived: true },
-    { id: 'e2', sermon_id: sampleSermon.id, sermon_title: 'Month Only Sermon', preached_on: '2026-10-01', date_precision: 'month', sermon_archived: false },
-    { id: 'e3', sermon_id: sampleSermon.id, sermon_title: 'Year Only Sermon', preached_on: '2026-01-01', date_precision: 'year', sermon_archived: false },
-    { id: 'e4', sermon_id: sampleSermon.id, sermon_title: sampleSermon.title, preached_on: null, date_precision: 'unknown', sermon_archived: false },
-    ...['e5', 'e6'].map(id => ({
-      id, sermon_id: sampleSermon.id, sermon_title: sampleSermon.title,
-      preached_on: '2026-11-15', date_precision: 'exact', sermon_archived: false
-    }))
-  ]);
+test('Location history renders Table by default plus Covers and Quick rows under layouts A and C', async () => {
+  const { locationHistoryPage } = await import('../public/assets/js/views/location-history.js');
   for (const layout of ['a', 'c']) {
     installFakeDom(layout);
     try {
-      const page = calendarPage({ route: { name: 'library', view: 'calendar', y: 2026, m: 11, d: '2026-11-08' }, today: '2026-11-08', index });
-      const heading = findOne(page, n => n.tag === 'h1');
-      assert.equal(heading.textContent, 'Preaching Calendar');
-      assert.ok(findOne(page, n => n.tag === 'svg' && n.hasClass('brand-mark')));
-      assert.equal(findAll(page, n => n.hasClass('month-tile')).length, 12);
-      assert.equal(findOne(page, n => n.hasClass('month-tile') && n.getAttribute('aria-current') === 'true').getAttribute('data-focus-key'), 'month-11');
-      const activeDay = findOne(page, n => n.getAttribute('data-focus-key') === 'day-2026-11-08');
-      assert.equal(activeDay.tag, 'a');
-      assert.deepEqual(parseRoute(activeDay.getAttribute('href')), {
-        name: 'library', view: 'calendar', y: 2026, m: 11, d: '2026-11-08'
-      });
-      assert.ok(activeDay.hasClass('is-today') && activeDay.hasClass('is-selected'));
-      assert.equal(activeDay.getAttribute('aria-current'), 'true');
-      assert.match(activeDay.getAttribute('aria-label'), /date needs review/i);
-      const reviewTag = findOne(activeDay, n => n.hasClass('cal-day-tag') && n.hasClass('is-review'));
-      assert.match(reviewTag.textContent, /Review/);
-      assert.match(reviewTag.textContent, /!/);
-      const repeatedDay = findOne(page, n => n.getAttribute('data-focus-key') === 'day-2026-11-15');
-      assert.equal(findOne(repeatedDay, n => n.hasClass('cal-tag-desktop')).textContent, '2 preachings');
-
-      const inspector = findOne(page, n => n.hasClass('inspector-panel') && n.hasClass('edge-list-mobile'));
-      assert.match(inspector.textContent, /Grace Enough for Today/);
-      assert.match(inspector.textContent, /Archived/);
-      assert.match(inspector.textContent, /Date needs review/);
-      assert.match(inspector.textContent, /Recorded as “Nov 2026\?”/);
-      assert.match(page.textContent, /1 preaching in this workspace has no date/);
-
-      // Month-only event in October (datedCount === 0, monthOnly.length === 1) shows imprecise section and accurate inspector copy.
-      const oct = calendarPage({ route: { name: 'library', view: 'calendar', y: 2026, m: 10, d: null }, today: '2026-11-08', index });
-      assert.match(findOne(oct, n => n.hasClass('inspector-empty')).textContent, /listed below/);
-      const imprecise = findOne(oct, n => n.hasClass('imprecise-section'));
-      assert.ok(findAll(imprecise, n => n.hasClass('panel') && n.hasClass('edge-list-mobile')).length >= 2);
-      assert.match(imprecise.textContent, /Month Only Sermon/);
-      assert.match(imprecise.textContent, /Year Only Sermon/);
-
-      // Selected day with no events shows empty day inspector.
-      const emptyDay = calendarPage({ route: { name: 'library', view: 'calendar', y: 2026, m: 11, d: '2026-11-09' }, today: '2026-11-08', index });
-      assert.match(findOne(emptyDay, n => n.hasClass('inspector-empty')).textContent, /No preachings recorded on this day/);
-
-      // Year boundaries disable prev/next nav controls as spans.
-      const minPage = calendarPage({ route: { name: 'library', view: 'calendar', y: MIN_YEAR, m: 1, d: null }, today: '2026-11-08', index });
-      assert.ok(findAll(minPage, n => n.tag === 'span' && n.hasClass('icon-btn') && n.hasClass('is-disabled')).length >= 2);
-      const maxPage = calendarPage({ route: { name: 'library', view: 'calendar', y: MAX_YEAR, m: 12, d: null }, today: '2026-11-08', index });
-      assert.ok(findAll(maxPage, n => n.tag === 'span' && n.hasClass('icon-btn') && n.hasClass('is-disabled')).length >= 2);
+      for (const view of ['table', 'rows', 'covers']) {
+        const state = { layout, role: 'owner', items: sampleItems, events: sampleEvents, places: samplePlaces, fallback: sampleFallback, historyQueries: {} };
+        const page = locationHistoryPage({
+          location: samplePlaces[0], state, view, announce() {}, setHash() {}, setHistoryView() {}, addPreaching() {}, editLocation() {}
+        });
+        assert.equal(page.getAttribute('data-view'), 'location-history');
+        assert.equal(findOne(page, n => n.tag === 'h1').textContent, 'Riverbend Chapel');
+        if (view === 'table') {
+          const rows = findAll(findOne(page, n => n.tag === 'tbody'), n => n.tag === 'tr');
+          assert.equal(rows.length, 1, 'repeated occasions of one sermon collapse into one row');
+          assert.match(rows[0].textContent, /Nov 22, 2026/);
+          assert.match(rows[0].textContent, /Jan 11, 2026/);
+        } else if (view === 'rows') {
+          assert.equal(findAll(page, n => n.hasClass('history-quick-row')).length, 1);
+        } else {
+          assert.equal(findAll(page, n => n.hasClass('sermon-card')).length, 1);
+        }
+      }
     } finally {
       delete globalThis.document;
     }
@@ -525,20 +420,17 @@ test('Loading, empty, error, denied states and panel render themed states under 
     }
   }
 
-  // Original preserves origin/main markup without themed book-art classes.
+  // Original renders location directory, sermon detail, and original state screens cleanly.
   installFakeDom('original');
   try {
     const { libraryPage } = await import('../public/assets/js/views/library.js');
-    const { calendarPage } = await import('../public/assets/js/views/calendar.js');
     const { sermonPage } = await import('../public/assets/js/views/sermon.js');
-    const { indexEvents } = await import('../public/assets/js/calendar-model.js');
-    const lib = libraryPage({ state: { layout: 'original', role: 'owner', items: sampleItems, query: '', archive: 'active', sort: 'recent' }, view: 'covers', announce() {}, newDraft() {} });
-    assert.ok(findOne(lib, n => n.hasClass('books-figure')));
-    assert.equal(findAll(lib, n => n.hasClass('shelf-art')).length, 0);
-
-    const cal = calendarPage({ route: { name: 'library', view: 'calendar', y: 2026, m: 11, d: null }, today: '2026-11-22', index: indexEvents([]) });
-    assert.equal(findOne(cal, n => n.tag === 'h1').textContent, 'Preaching calendar');
-    assert.equal(findAll(cal, n => n.hasClass('year-strip-panel')).length, 0);
+    const lib = libraryPage({
+      state: { layout: 'original', role: 'owner', items: sampleItems, events: sampleEvents, places: samplePlaces, fallback: sampleFallback, locationQuery: '', locationSort: 'recent' },
+      view: 'covers', announce() {}, setHash() {}, setLocationView() {}, addPreaching() {}, newLocation() {}, editLocation() {}
+    });
+    assert.equal(lib.getAttribute('data-view'), 'locations');
+    assert.equal(findAll(lib, n => n.hasAttribute('data-location-card')).length, 2);
 
     const det = sermonPage({ sermon: sampleSermon, role: 'owner', tab: 'details', q: '', edit() {}, logPreaching() {}, archive() {}, restore() {} });
     assert.ok(findOne(det, n => n.hasClass('detail-head')));
@@ -593,9 +485,11 @@ test('browse.css is linked in index.html, scopes all selectors, defines responsi
 
   for (const rel of [
     'public/assets/js/covers.js',
+    'public/assets/js/locations-model.js',
     'public/assets/js/views/covers.js',
     'public/assets/js/views/library.js',
-    'public/assets/js/views/calendar.js',
+    'public/assets/js/views/location-history.js',
+    'public/assets/js/views/locations.js',
     'public/assets/js/views/sermon.js',
     'public/assets/js/views/panel.js',
     'public/assets/js/views/states.js',

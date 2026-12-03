@@ -1,18 +1,17 @@
 // Settings shell: a section nav (only the sections a role can use) and the active section.
 // Hiding a section is presentation only; every call behind it is still checked by the server.
 import { h } from '../dom.js';
-import { SETTINGS_SECTIONS, hrefFor } from '../router.js';
+import { SETTINGS_SECTIONS, SETTINGS_HREF, hrefFor } from '../router.js';
 import { canSeeSection } from '../permissions.js';
-import { placesSection } from './settings-places.js';
 import { peopleSection } from './settings-people.js';
 import { importSection } from './settings-import.js';
 import { docsSection } from './settings-docs.js';
 import { workspaceSection } from './settings-workspace.js';
 import { layoutSection } from './settings-layout.js';
 
-const SECTIONS = { places: placesSection, people: peopleSection, import: importSection, docs: docsSection, workspace: workspaceSection, layout: layoutSection };
+const SECTIONS = { people: peopleSection, import: importSection, docs: docsSection, workspace: workspaceSection, layout: layoutSection };
 
-/** ctx: { route, state, client, toast, setHash, refreshLibrary } */
+/** ctx: { route, state, client, toast, setHash, refreshLibrary, setLocationView, setHistoryView, resetViews } */
 export function settingsPage(ctx) {
   const { route, state } = ctx;
   const visible = SETTINGS_SECTIONS.filter(([key]) => key !== 'layout' && canSeeSection(state.role, key));
@@ -23,8 +22,8 @@ export function settingsPage(ctx) {
     : h('div', { class: 'notice', role: 'status' },
       h('h2', null, `${label} is not available to your role`),
       h('p', null, 'Ask an Owner if you need access to this part of the workspace.'),
-      h('p', null, h('a', { href: hrefFor({ name: 'settings', section: 'places' }) }, 'Back to Places')));
-  return h('div', { class: 'settings' },
+      h('p', null, h('a', { href: SETTINGS_HREF }, 'Back to Workspace')));
+  return h('div', { class: 'settings', 'data-view': 'settings' },
     h('h1', { id: 'page-title', tabindex: '-1' }, 'Settings'),
     h('div', { class: 'settings-layout' },
       h('div', { class: 'settings-nav settings-index' },

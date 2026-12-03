@@ -1,4 +1,4 @@
-/* Round-2 Neon redesign styles for Browse screens (Library, Preaching Calendar,
+/* Round-2 Neon redesign styles for Browse screens (Library, location history, locations,
  * Sermon detail, Find in notes, and loading/empty/error states) in layouts A and C.
  * Every selector is scoped to html[data-layout="a"] or html[data-layout="c"], and
  * every font-size is explicit px >= 13px.
@@ -300,7 +300,8 @@ html[data-layout="a"] .search-input-wrap .input, html[data-layout="c"] .search-i
   padding-left: 38px;
 }
 html[data-layout="a"] .filter-selects .select, html[data-layout="c"] .filter-selects .select {
-  width: 154px;
+  width: auto;
+  min-width: 154px;
 }
 html[data-layout="a"] .segmented, html[data-layout="c"] .segmented {
   display: inline-flex;
@@ -590,198 +591,6 @@ html[data-layout="a"] .data-table tbody th a, html[data-layout="c"] .data-table 
 html[data-layout="a"] .data-table tbody th a:hover, html[data-layout="c"] .data-table tbody th a:hover {
   color: var(--theme-accent-strong);
   text-decoration: underline;
-}
-
-/* Preaching Calendar */
-html[data-layout="a"] .year-strip-panel, html[data-layout="c"] .year-strip-panel {
-  background: var(--theme-paper);
-  border: 1px solid var(--theme-line);
-  border-radius: 10px;
-  padding: 16px;
-  margin-bottom: 24px;
-  display: grid;
-  gap: 12px;
-}
-html[data-layout="a"] .year-strip-head, html[data-layout="c"] .year-strip-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  font-size: 14px;
-}
-html[data-layout="a"] .year-nav, html[data-layout="c"] .year-nav {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-html[data-layout="a"] .year-label, html[data-layout="c"] .year-label {
-  font-family: 'Plus Jakarta Sans', Inter, sans-serif;
-  font-size: 18px;
-  font-weight: 700;
-  min-width: 4ch;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-html[data-layout="a"] .year-months, html[data-layout="c"] .year-months {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 8px;
-}
-html[data-layout="a"] .month-tile, html[data-layout="c"] .month-tile {
-  position: relative;
-  min-height: 58px;
-  padding: 8px;
-  border: 1px solid var(--theme-line);
-  border-radius: 6px;
-  background: var(--theme-ground);
-  color: var(--theme-text);
-  text-decoration: none;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  overflow: hidden;
-}
-html[data-layout="a"] .month-tile:hover, html[data-layout="c"] .month-tile:hover {
-  border-color: var(--browse-edge);
-  background: var(--theme-paper);
-}
-html[data-layout="a"] .month-tile[aria-current="true"], html[data-layout="c"] .month-tile[aria-current="true"] {
-  background: var(--theme-active);
-  border-color: var(--theme-accent);
-}
-html[data-layout="a"] .month-tile-name, html[data-layout="c"] .month-tile-name {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--theme-muted);
-}
-html[data-layout="a"] .month-tile[aria-current="true"] .month-tile-name,
-html[data-layout="c"] .month-tile[aria-current="true"] .month-tile-name {
-  color: var(--theme-accent-strong);
-}
-html[data-layout="a"] .month-tile-count, html[data-layout="c"] .month-tile-count {
-  font-size: 16px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--theme-text);
-}
-html[data-layout="a"] .month-tile-bar, html[data-layout="c"] .month-tile-bar {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  height: 3px;
-  background: var(--theme-accent);
-  width: var(--fill, 0%);
-}
-html[data-layout="a"] .cal-grid-layout, html[data-layout="c"] .cal-grid-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(290px, 0.85fr);
-  gap: 24px;
-  align-items: start;
-}
-html[data-layout="a"] .cal-panel, html[data-layout="c"] .cal-panel {
-  background: var(--theme-paper);
-  border: 1px solid var(--theme-line);
-  border-radius: 10px;
-  padding: 16px;
-}
-html[data-layout="a"] .cal-month-head, html[data-layout="c"] .cal-month-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 12px;
-  flex-wrap: wrap;
-  font-size: 14px;
-}
-html[data-layout="a"] .cal-month-nav, html[data-layout="c"] .cal-month-nav {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-html[data-layout="a"] .cal-month-title, html[data-layout="c"] .cal-month-title {
-  font-family: 'Plus Jakarta Sans', Inter, sans-serif;
-  font-size: 18px;
-  font-weight: 700;
-  min-width: 11ch;
-  text-align: center;
-}
-html[data-layout="a"] .cal-table, html[data-layout="c"] .cal-table {
-  width: 100%;
-  table-layout: fixed;
-  border-collapse: separate;
-  border-spacing: 4px;
-}
-html[data-layout="a"] .cal-table th, html[data-layout="c"] .cal-table th {
-  padding: 4px 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--theme-muted);
-  text-align: center;
-}
-html[data-layout="a"] .cal-table td, html[data-layout="c"] .cal-table td {
-  padding: 0;
-  height: 72px;
-  vertical-align: top;
-}
-html[data-layout="a"] .cal-day, html[data-layout="c"] .cal-day {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  height: 100%;
-  min-height: 68px;
-  padding: 6px;
-  border: 1px solid var(--browse-rule-soft);
-  border-radius: 6px;
-  background: var(--theme-ground);
-  color: var(--theme-muted);
-  text-decoration: none;
-  font-variant-numeric: tabular-nums;
-}
-html[data-layout="a"] .cal-day-num, html[data-layout="c"] .cal-day-num {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.2;
-}
-html[data-layout="a"] .cal-day.is-today .cal-day-num, html[data-layout="c"] .cal-day.is-today .cal-day-num {
-  display: inline-block;
-  align-self: flex-start;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--theme-active);
-  outline: 1px solid var(--theme-accent);
-  color: var(--theme-accent-strong);
-}
-html[data-layout="a"] .cal-day.has-event, html[data-layout="c"] .cal-day.has-event {
-  background: var(--theme-paper);
-  border-color: var(--browse-accent-border);
-  color: var(--theme-text);
-  cursor: pointer;
-}
-html[data-layout="a"] .cal-day.has-event:hover, html[data-layout="c"] .cal-day.has-event:hover {
-  background: var(--theme-active);
-  border-color: var(--theme-accent);
-}
-html[data-layout="a"] .cal-day.is-selected, html[data-layout="c"] .cal-day.is-selected {
-  background: var(--theme-active);
-  border-color: var(--theme-accent);
-  box-shadow: inset 0 0 0 1px var(--theme-accent);
-}
-html[data-layout="a"] .cal-day-tag, html[data-layout="c"] .cal-day-tag {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--theme-accent-strong);
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-html[data-layout="a"] .cal-day-tag.is-review, html[data-layout="c"] .cal-day-tag.is-review {
-  background: var(--browse-warn-bg);
-  color: var(--theme-text);
-}
-html[data-layout="a"] .cal-tag-mobile, html[data-layout="c"] .cal-tag-mobile {
-  display: none;
 }
 html[data-layout="a"] .inspector-panel, html[data-layout="c"] .inspector-panel {
   background: var(--theme-paper);
@@ -1267,15 +1076,9 @@ html[data-layout="a"] .panel-body > .muted[role="status"], html[data-layout="c"]
   html[data-layout="a"] .cards-grid, html[data-layout="c"] .cards-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  html[data-layout="a"] .cal-grid-layout, html[data-layout="c"] .cal-grid-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
   html[data-layout="a"] .detail-grid, html[data-layout="c"] .detail-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 24px;
-  }
-  html[data-layout="a"] .year-months, html[data-layout="c"] .year-months {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
 
@@ -1449,41 +1252,6 @@ html[data-layout="a"] .panel-body > .muted[role="status"], html[data-layout="c"]
     border: 0;
     padding: 3px 0;
   }
-  html[data-layout="a"] .year-strip-panel, html[data-layout="c"] .year-strip-panel {
-    padding: 12px;
-    margin-bottom: 12px;
-    gap: 8px;
-  }
-  html[data-layout="a"] .year-months, html[data-layout="c"] .year-months {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 4px;
-  }
-  html[data-layout="a"] .month-tile, html[data-layout="c"] .month-tile {
-    min-height: 44px;
-    padding: 4px 5px;
-  }
-  html[data-layout="a"] .month-tile-count, html[data-layout="c"] .month-tile-count {
-    font-size: 14px;
-  }
-  html[data-layout="a"] .cal-panel, html[data-layout="c"] .cal-panel {
-    padding: 12px;
-  }
-  html[data-layout="a"] .cal-table, html[data-layout="c"] .cal-table {
-    border-spacing: 3px;
-  }
-  html[data-layout="a"] .cal-table td, html[data-layout="c"] .cal-table td {
-    height: 50px;
-  }
-  html[data-layout="a"] .cal-day, html[data-layout="c"] .cal-day {
-    min-height: 46px;
-    padding: 4px;
-  }
-  html[data-layout="a"] .cal-tag-desktop, html[data-layout="c"] .cal-tag-desktop {
-    display: none;
-  }
-  html[data-layout="a"] .cal-tag-mobile, html[data-layout="c"] .cal-tag-mobile {
-    display: inline;
-  }
   html[data-layout="a"] .detail-header, html[data-layout="c"] .detail-header {
     padding: 20px 16px 16px;
     gap: 12px;
@@ -1542,6 +1310,120 @@ html[data-layout="a"] .panel-body > .muted[role="status"], html[data-layout="c"]
   html[data-layout="a"] .segmented, html[data-layout="c"] .segmented {
     flex-wrap: wrap;
     overflow: visible;
+  }
+}
+
+/* Location-first cards, hero, stats, history, breadcrumb & management overrides */
+html[data-layout="a"] .heading-icon, html[data-layout="c"] .heading-icon {
+  background: var(--theme-active);
+  color: var(--theme-accent);
+}
+html[data-layout="a"] .locations-grid, html[data-layout="c"] .locations-grid {
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 14px;
+}
+html[data-layout="a"] .location-cover, html[data-layout="c"] .location-cover {
+  height: 155px;
+  padding: 14px;
+}
+html[data-layout="a"] .location-cover-title, html[data-layout="c"] .location-cover-title {
+  font-size: 17px;
+  font-weight: 700;
+}
+html[data-layout="a"] .card-place-sub, html[data-layout="c"] .card-place-sub {
+  font-size: 14px;
+  color: var(--theme-text);
+}
+html[data-layout="a"] .card-meta, html[data-layout="c"] .card-meta {
+  font-size: 13px;
+  color: var(--theme-muted);
+}
+html[data-layout="a"] .location-hero, html[data-layout="c"] .location-hero {
+  background: var(--theme-paper);
+  border: 1px solid var(--theme-line);
+  border-top: 3px solid var(--theme-accent);
+  border-radius: 10px;
+}
+html[data-layout="a"] .stat-item strong, html[data-layout="c"] .stat-item strong {
+  font-size: 20px;
+  color: var(--theme-text);
+}
+html[data-layout="a"] .stat-item span, html[data-layout="c"] .stat-item span {
+  font-size: 13px;
+  color: var(--theme-muted);
+}
+html[data-layout="a"] .quick-row, html[data-layout="c"] .quick-row {
+  background: var(--theme-paper);
+  border: 1px solid var(--theme-line);
+  border-radius: 8px;
+  color: var(--theme-text);
+}
+html[data-layout="a"] .quick-row:hover, html[data-layout="c"] .quick-row:hover {
+  border-color: var(--theme-accent);
+  background: var(--theme-rail);
+  transform: none;
+}
+html[data-layout="a"] .row-metric, html[data-layout="c"] .row-metric {
+  font-size: 13px;
+  color: var(--theme-muted);
+}
+html[data-layout="a"] .row-metric strong, html[data-layout="c"] .row-metric strong {
+  font-size: 14px;
+  color: var(--theme-text);
+}
+html[data-layout="a"] .notes-badge, html[data-layout="c"] .notes-badge {
+  font-size: 13px;
+  color: var(--theme-accent-strong);
+}
+html[data-layout="a"] .row-title-link, html[data-layout="c"] .row-title-link,
+html[data-layout="a"] .crumb-link, html[data-layout="c"] .crumb-link,
+html[data-layout="a"] .history-place-link, html[data-layout="c"] .history-place-link {
+  color: var(--theme-accent-strong);
+}
+html[data-layout="a"] .table-wrap, html[data-layout="c"] .table-wrap {
+  background: var(--theme-paper);
+  border: 1px solid var(--theme-line);
+  border-radius: 10px;
+}
+html[data-layout="a"] .sermon-table thead th, html[data-layout="c"] .sermon-table thead th {
+  background: var(--browse-subtle);
+  color: var(--theme-muted);
+  font-size: 13px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+html[data-layout="a"] .sermon-table td, html[data-layout="c"] .sermon-table td,
+html[data-layout="a"] .sermon-table th, html[data-layout="c"] .sermon-table th {
+  font-size: 14px;
+}
+html[data-layout="a"] .table-sub, html[data-layout="c"] .table-sub {
+  font-size: 13px;
+  color: var(--theme-muted);
+}
+html[data-layout="a"] .btn-sm:where(:not(.layout-option)), html[data-layout="c"] .btn-sm:where(:not(.layout-option)) {
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+html[data-layout="a"] .manage-footnote, html[data-layout="c"] .manage-footnote {
+  font-size: 13px;
+  color: var(--theme-muted);
+}
+
+@media (max-width: 720px) {
+  html[data-layout="a"] .heading-icon, html[data-layout="c"] .heading-icon {
+    display: none;
+  }
+  html[data-layout="a"] .locations-grid, html[data-layout="c"] .locations-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  html[data-layout="a"] .location-cover, html[data-layout="c"] .location-cover {
+    height: 118px;
+    padding: 11px;
+  }
+  html[data-layout="a"] .location-cover-title, html[data-layout="c"] .location-cover-title {
+    font-size: 14px;
   }
 }
 

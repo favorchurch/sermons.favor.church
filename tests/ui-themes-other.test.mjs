@@ -155,7 +155,7 @@ const searchDone = dom => all(dom.root, e => e.hasClass('result-group')).length 
 
 const LAYOUTS = ['original', 'a', 'c'];
 const THEMED = ['a', 'c'];
-const SECTIONS = ['places', 'people', 'import', 'docs', 'workspace'];
+const SECTIONS = ['people', 'import', 'docs', 'workspace'];
 const themeCss = name => readFileSync(new URL(`../public/assets/themes/${name}.css`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const otherCss = themeCss('other');
 /** Rules of a theme stylesheet that declare something: { selector, layout } for each selector in each rule's list. */
@@ -238,7 +238,7 @@ test('A and C add a subtitle and book art to the idle search page and nothing el
       const art = all(page, e => e.hasClass('search-art'));
       if (THEMED.includes(layout)) {
         assert.equal(subtitle.length, 1, layout);
-        assert.equal(textOf(subtitle[0]), 'Find sermons by Scripture passage metadata or inside indexed notes.');
+        assert.equal(textOf(subtitle[0]), 'Find locations, sermons by Scripture passage metadata, or words inside indexed notes.');
         assert.equal(subtitle[0].parent.children[0].tag, 'h1', 'the subtitle follows the page heading');
         assert.equal(art.length, 1, layout);
         const [image] = art;
@@ -461,7 +461,7 @@ test('no theme stylesheet but layout.css (browse.css, other.css) has a rule that
 // ---------------------------------------------------------------- stylesheet coverage
 
 test('the narrow-screen Settings rules do not restyle the outer nav wrapper that layout.css makes a sticky grid', async () => {
-  const { dom, f } = await mountAs('a', '#/settings/places');
+  const { dom, f } = await mountAs('a', '#/settings/workspace');
   try {
     await until(() => all(dom.root, e => e.hasClass('settings-index')).length > 0, 'settings nav');
     const wrapper = one(dom.root, e => e.hasClass('settings-index'));

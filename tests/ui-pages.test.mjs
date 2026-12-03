@@ -148,8 +148,12 @@ async function mountApp(f, actor, { hash = '', api, today = '2026-11-13' } = {})
 const buttons = (node, label) => all(node, e => e.tag === 'button' && textOf(e).trim() === label);
 const byAction = (node, action) => all(node, e => e.getAttribute('data-action') === action);
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
-/** Both search groups are on the page and neither is still waiting for its request. */
-const searchDone = dom => all(dom.root, e => e.hasClass('result-group')).length > 0 && all(dom.root, e => e.getAttribute('aria-busy') === 'true').length === 0;
+const searchDone = dom =>
+  all(dom.root, e => e.getAttribute('aria-busy') === 'true').length === 0 &&
+  (all(dom.root, e => e.hasClass('result-group')).length > 0 || all(dom.root, e => e.hasClass('inline-error')).length > 0 || /0 results/.test(textOf(dom.root)));
+const sermonItems = node => all(node, e => e.hasClass('result-item') && e.getAttribute('data-result-kind') === 'metadata');
+const noteItems = node => all(node, e => e.hasClass('result-item') && e.getAttribute('data-result-kind') === 'notes');
+const locationGroup = (node, placeId) => one(node, e => e.getAttribute('data-search-location') === placeId, `location group ${placeId}`);
 async function until(check, message) {
   for (let i = 0; i < 150; i++) { if (check()) return; await new Promise(resolve => setTimeout(resolve, 10)); }
   assert.fail(message);
@@ -262,7 +266,8 @@ test('search, notes tab and settings routes parse strictly and round-trip', () =
   assert.equal(parseRoute('#/search/extra').name, 'missing');
   assert.deepEqual(parseRoute(`#/sermons/${id}?tab=notes&q=grace`), { name: 'sermon', id, tab: 'notes', q: 'grace' });
   assert.deepEqual(parseRoute(`#/sermons/${id}?tab=other`), { name: 'sermon', id });
-  assert.deepEqual(parseRoute('#/settings'), { name: 'settings', section: 'places' });
+  assert.deepEqual(parseRoute('#/settings'), { name: 'settings', section: 'workspace' });
+  assert.deepEqual(parseRoute('#/settings/places'), { name: 'locations', legacy: 'settings-places' });
   assert.equal(parseRoute('#/settings/nope').name, 'missing');
   assert.equal(parseRoute('#/settings/places/x').name, 'missing');
   assert.equal(parseRoute('#/settings/import?batch=not-a-uuid').batch, null);
@@ -325,7 +330,8 @@ test('UI permission helpers match the server for every role pair', () => {
   }
   assert.deepEqual(all4.map(r => perms.canSeeSection(r, 'import')), [true, false, false, false]);
   assert.deepEqual(all4.map(r => perms.canSeeSection(r, 'people')), [true, true, false, false]);
-  assert.deepEqual(all4.map(r => perms.canSeeSection(r, 'places')), [true, true, true, true]);
+  assert.deepEqual(all4.map(r => perms.canSeeSection(r, 'workspace')), [true, true, true, true]);
+  assert.deepEqual(all4.map(r => perms.canSeeSection(r, 'places')), [false, false, false, false]);
   assert.equal(perms.canSeeSection('owner', 'nope'), false);
 });
 
@@ -381,68 +387,90 @@ test('GET members lists active accepted members for Owner and Admin only', async
 
 // ================================================================= header and global search
 
-test('every role sees Library, Search and Settings, with the current page marked', async () => {
+test('every role sees icon-only Library, Search, Locations and Settings with accessible names and aria-current', async () => {
   await withFixture(async f => {
     for (const role of ROLES) {
       const dom = await mountApp(f, role);
       const nav = one(dom.header, e => e.tag === 'nav' && e.getAttribute('aria-label') === 'Main');
-      assert.deepEqual(all(nav, e => e.tag === 'a').map(textOf), ['Library', 'Search', 'Settings']);
+      const links = all(nav, e => e.tag === 'a');
+      assert.deepEqual(links.map(textOf), ['Library', 'Search', 'Locations', 'Settings']);
+      assert.deepEqual(links.map(a => a.getAttribute('aria-label')), ['Library', 'Search', 'Locations', 'Settings']);
+      assert.deepEqual(links.map(a => a.getAttribute('title')), ['Library', 'Search', 'Locations', 'Settings']);
+      assert.ok(!links.some(a => /calendar/i.test(a.getAttribute('href') + textOf(a))));
       assert.equal(textOf(one(nav, e => e.getAttribute('aria-current') === 'page')), 'Library');
       dom.go('#/search');
       assert.equal(textOf(one(dom.header, e => e.tag === 'a' && e.getAttribute('aria-current') === 'page')), 'Search');
-      dom.go('#/settings/places');
+      dom.go('#/locations');
+      assert.equal(textOf(one(dom.header, e => e.tag === 'a' && e.getAttribute('aria-current') === 'page')), 'Locations');
+      dom.go('#/settings/workspace');
       assert.equal(textOf(one(dom.header, e => e.tag === 'a' && e.getAttribute('aria-current') === 'page')), 'Settings');
     }
   });
 });
 
-test('the header search box goes to the search page', async () => {
+test('the Search nav link opens the search page and submits normalized queries', async () => {
   await withLibrary(async f => {
     const dom = await mountApp(f, 'viewer');
-    const form = one(dom.header, e => e.tag === 'form');
-    one(form, e => e.tag === 'input').value = '  John   3:16 ';
+    const searchNav = one(dom.header, e => e.tag === 'a' && e.getAttribute('href') === '#/search');
+    dom.go(searchNav.getAttribute('href'));
+    const form = one(dom.root, e => e.tag === 'form');
+    const input = one(form, e => e.getAttribute('id') === 'search-q');
+    input.value = '  John   3:16 ';
     form.dispatch('submit');
     assert.equal(dom.hash(), '#/search?q=John+3%3A16&scope=everything');
-    await until(() => all(dom.root, e => e.hasClass('result-group')).length === 2, 'results');
+    await until(() => searchDone(dom), 'results');
+    assert.equal(all(dom.root, e => e.hasClass('result-group')).length, 2);
     assert.equal(dom.document.activeElement.getAttribute('id'), 'page-title', 'focus moves to the page heading');
-    one(form, e => e.tag === 'input').value = '   ';
+    const nextInput = one(dom.root, e => e.getAttribute('id') === 'search-q');
+    nextInput.value = '   ';
     const before = dom.hash();
-    form.dispatch('submit');
-    assert.equal(dom.hash(), before, 'a blank box does nothing');
+    one(dom.root, e => e.tag === 'form').dispatch('submit');
+    assert.equal(dom.hash(), '#/search?scope=everything', 'a blank box clears the query cleanly');
+    assert.notEqual(before, '');
   });
 });
 
-const groupItems = (group) => all(group, e => e.hasClass('result-item'));
-
-test('search separates Sermons (metadata) from Found in notes, with version and highlighted excerpt', async () => {
+test('search groups by location and separates Sermon metadata from Found in notes with context links', async () => {
   await withLibrary(async f => {
     const dom = await mountApp(f, 'viewer', { hash: '#/search?q=John%203:16&scope=everything' });
-    await until(() => searchDone(dom), 'both groups landed');
+    await until(() => searchDone(dom), 'both stages landed');
     assert.equal(all(dom.root, e => e.hasClass('result-group')).length, 2);
-    const passages = section(dom.root, 'Sermons');
-    const notes = section(dom.root, 'Found in notes');
-    assert.notEqual(passages, notes);
-    assert.deepEqual(groupItems(passages).map(item => textOf(one(item, e => e.hasClass('result-title')))).sort(), ['Alpha Hope Sermon', 'Beta Light Sermon']);
-    assert.match(textOf(passages), /Its notes were not read/);
-    assert.equal(all(passages, e => e.tag === 'mark').length, 0, 'passage matches never show note text');
-    assert.ok(!textOf(passages).includes('God so loved'));
-    assert.match(textOf(passages), /Matched in Scripture and passage/);
-    assert.match(textOf(passages), /Matched in passage \(John 3:14-17\)/);
-    // The notes group has only the sermon whose notes contain the reference, with its version name.
-    const hits = groupItems(notes);
-    assert.equal(hits.length, 1);
-    assert.match(textOf(hits[0]), /Alpha Hope Sermon/);
-    assert.match(textOf(hits[0]), /Original Alpha/);
-    assert.match(textOf(hits[0]), /Google Doc/);
-    assert.match(textOf(hits[0]), /2 matches/);
-    const marks = all(hits[0], e => e.tag === 'mark').map(textOf);
+    const harbor = locationGroup(dom.root, ids.place1);
+    const noLoc = locationGroup(dom.root, 'none');
+    assert.match(textOf(harbor), /Harbor Chapel/);
+    assert.match(textOf(noLoc), /No location/);
+
+    const passages = sermonItems(dom.root);
+    const notes = noteItems(dom.root);
+    assert.deepEqual(passages.map(item => textOf(one(item, e => e.hasClass('result-title')))).sort(), ['Alpha Hope Sermon', 'Beta Light Sermon']);
+    for (const item of passages) {
+      assert.match(textOf(item), /Its notes were not read/);
+      assert.equal(all(item, e => e.tag === 'mark').length, 0, 'passage matches never show note text');
+      assert.ok(!textOf(item).includes('God so loved'));
+    }
+    assert.match(textOf(harbor), /Matched in Scripture and passage/);
+    assert.match(textOf(noLoc), /Matched in passage \(John 3:14-17\)/);
+
+    // Notes match appears under Harbor Chapel with version, match count and highlighted excerpt.
+    assert.equal(notes.length, 1);
+    assert.match(textOf(notes[0]), /Alpha Hope Sermon/);
+    assert.match(textOf(notes[0]), /Original Alpha/);
+    assert.match(textOf(notes[0]), /Google Doc/);
+    assert.match(textOf(notes[0]), /2 matches/);
+    const marks = all(notes[0], e => e.tag === 'mark').map(textOf);
     assert.ok(marks.length >= 1 && marks.every(m => /John 3:16|Jn 3:16/.test(m)), `marks: ${marks}`);
-    assert.match(textOf(one(hits[0], e => e.hasClass('excerpt'))), /God so loved the world/);
+    assert.match(textOf(one(notes[0], e => e.hasClass('excerpt'))), /God so loved the world/);
     assert.match(textOf(dom.root), /3 results for Bible reference John 3:16/);
-    // Deep link: opens Find in notes with the query prefilled.
-    const link = one(hits[0], e => e.tag === 'a' && e.hasClass('result-title'));
-    assert.equal(link.getAttribute('href'), notesHref(ids.sermon1, 'John 3:16'));
-    for (const item of groupItems(passages)) assert.match(one(item, e => e.hasClass('result-title')).getAttribute('href'), /\?tab=notes&q=John\+3%3A16$/);
+
+    // Context-specific links preserve location and search return parameters.
+    const noteLink = one(notes[0], e => e.tag === 'a' && e.hasClass('result-title')).getAttribute('href');
+    assert.ok(noteLink.startsWith(`#/sermons/${ids.sermon1}?`), noteLink);
+    assert.match(noteLink, new RegExp(`loc=${ids.place1}`));
+    assert.match(noteLink, /tab=notes/);
+    assert.match(noteLink, /from=search/);
+    assert.match(noteLink, /sq=John\+3%3A16/);
+    // Location + date list is shown on the hit.
+    assert.match(textOf(one(harbor, e => e.hasClass('occurrence-list'))), /Harbor Chapel.*Mar 9, 2025/);
   });
 });
 
@@ -450,20 +478,21 @@ test('scopes: Everything, Bible verses and Inside notes', async () => {
   await withLibrary(async f => {
     const dom = await mountApp(f, 'owner', { hash: '#/search?q=John%203:16&scope=notes' });
     await until(() => searchDone(dom), 'results');
-    assert.equal(all(dom.root, e => e.hasClass('result-group')).length, 1, 'Inside notes shows only the notes group');
+    assert.equal(noteItems(dom.root).length, 1, 'Inside notes shows notes hits');
+    assert.equal(sermonItems(dom.root).length, 0, 'Inside notes hides metadata hits');
     assert.match(textOf(dom.root), /Found in notes/);
-    assert.ok(!textOf(dom.root).includes('Sermons'));
+    assert.ok(!textOf(dom.root).includes('Sermon metadata'));
     const quickCalls = () => dom.calls.filter(c => c.includes('/search/quick?')).length;
     assert.equal(quickCalls(), 0, 'Inside notes does not ask for the quick pass');
     assert.deepEqual(all(dom.root, e => e.getAttribute('data-scope')).map(e => [e.getAttribute('data-scope'), e.getAttribute('aria-pressed')]),
       [['everything', 'false'], ['bible', 'false'], ['notes', 'true']]);
 
-    // Switching scope re-filters the same response: no second search request.
+    // Switching scope re-filters without re-running the deep search; quick pass runs once needed.
     const searches = () => dom.calls.filter(c => c.includes('/search?')).length;
     assert.equal(searches(), 1);
     one(dom.root, e => e.getAttribute('data-scope') === 'bible').dispatch('click');
-    await until(() => searchDone(dom), 'sermons group landed');
-    assert.equal(all(dom.root, e => e.hasClass('result-group')).length, 2);
+    await until(() => sermonItems(dom.root).length === 2, 'sermons group landed');
+    assert.equal(noteItems(dom.root).length, 1);
     assert.equal(searches(), 1, 'scope change does not run the deep search again');
     assert.equal(quickCalls(), 1, 'the quick pass runs once the scope needs it');
     one(dom.root, e => e.getAttribute('data-scope') === 'everything').dispatch('click');
@@ -477,10 +506,8 @@ test('scopes: Everything, Bible verses and Inside notes', async () => {
     assert.equal(all(dom.root, e => e.hasClass('result-group')).length, 0);
     dom.go('#/search?q=lanterns&scope=everything');
     await until(() => searchDone(dom), 'phrase results');
-    const hits = groupItems(section(dom.root, 'Found in notes'));
-    assert.deepEqual(hits.map(item => textOf(one(item, e => e.hasClass('result-title')))).sort(), ['Alpha Hope Sermon', 'Beta Light Sermon']);
-    assert.equal(groupItems(section(dom.root, 'Sermons')).length, 0, 'no sermon metadata says lanterns');
-    assert.match(textOf(section(dom.root, 'Sermons')), /No sermon title, series, Scripture or tag matches this/);
+    assert.deepEqual(noteItems(dom.root).map(item => textOf(one(item, e => e.hasClass('result-title')))).sort(), ['Alpha Hope Sermon', 'Beta Light Sermon']);
+    assert.equal(sermonItems(dom.root).length, 0, 'no sermon metadata says lanterns');
   });
 });
 
@@ -488,12 +515,12 @@ test('search handles no query, no results, archived sermons, and server errors',
   await withLibrary(async f => {
     const dom = await mountApp(f, 'editor', { hash: '#/search' });
     assert.match(textOf(dom.root), /Notes only appear once an Owner has allowed them/);
-    assert.match(textOf(dom.root), /titles, series, Scripture, tags and the text of indexed notes/i, 'the idle copy says what is searched');
+    assert.match(textOf(dom.root), /location names and aliases, sermon titles, series, Scripture, tags and the text of indexed notes/i, 'the idle copy says what is searched');
     assert.equal(dom.calls.filter(c => c.includes('/search?')).length, 0, 'no request without a query');
 
     dom.go('#/search?q=zzzznotthere&scope=everything');
     await until(() => /^0 results for/.test(textOf(one(dom.root, e => e.hasClass('result-count')))), 'empty result');
-    assert.match(textOf(dom.root), /No indexed notes contain this/);
+    assert.match(textOf(dom.root), /No matching locations, sermons, or indexed notes/);
 
     // Archived sermons are excluded until asked for.
     f.db.execute('UPDATE sermons SET archived_at=CURRENT_TIMESTAMP WHERE id=?', [SERMON3]);
@@ -526,7 +553,7 @@ test('search handles no query, no results, archived sermons, and server errors',
     failing = false;
     buttons(broken.root, 'Try again')[0].dispatch('click');
     await until(() => all(broken.root, e => e.hasClass('inline-error')).length === 0 && searchDone(broken), 'retry works');
-    assert.equal(groupItems(section(broken.root, 'Found in notes')).length, 1, 'the archived sermon stays out');
+    assert.equal(noteItems(broken.root).length, 1, 'the archived sermon stays out');
   });
 });
 
@@ -615,13 +642,13 @@ const sectionNames = dom => all(one(dom.root, e => e.tag === 'nav' && e.getAttri
 test('Settings shows each role only the sections it can use', async () => {
   await withFixture(async f => {
     const expected = {
-      owner: ['Places', 'People & Access', 'Import Review', 'Docs & Privacy', 'Workspace'],
-      admin: ['Places', 'People & Access', 'Docs & Privacy', 'Workspace'],
-      editor: ['Places', 'Docs & Privacy', 'Workspace'],
-      viewer: ['Places', 'Docs & Privacy', 'Workspace']
+      owner: ['People & Access', 'Import Review', 'Docs & Privacy', 'Workspace'],
+      admin: ['People & Access', 'Docs & Privacy', 'Workspace'],
+      editor: ['Docs & Privacy', 'Workspace'],
+      viewer: ['Docs & Privacy', 'Workspace']
     };
     for (const role of ROLES) {
-      const dom = await mountApp(f, role, { hash: '#/settings/places' });
+      const dom = await mountApp(f, role, { hash: '#/settings/workspace' });
       await settle();
       assert.deepEqual(sectionNames(dom), expected[role], role);
     }
@@ -674,19 +701,26 @@ test('Workspace section shows the workspace, the role, and what each role can do
   });
 });
 
-// ================================================================= Places
+// ================================================================= Locations
 
-test('places: rename, with conflicts shown on the field and the library refreshed', async () => {
+const locationRows = dom => all(dom.root, e => e.tag === 'tr' && e.hasAttribute('data-location-row'));
+const locationRow = (dom, id) => one(dom.root, e => e.tag === 'tr' && e.getAttribute('data-location-row') === id, `location row ${id}`);
+
+test('places: edit renames with conflicts shown on the field and the library refreshed', async () => {
   await withFixture(async f => {
     f.db.execute('INSERT INTO places(id,workspace_id,display_name) VALUES (?,?,?)', ['e0000000-0000-4000-8000-0000000000b1', ids.w1, 'Main Campus']);
     f.db.execute("INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES (?,?,'The Harbor')", [ids.w1, ids.place1]);
-    const dom = await mountApp(f, 'editor', { hash: '#/settings/places' });
-    await until(() => all(dom.root, e => e.hasClass('place-row')).length === 2, 'two places');
-    const rows = all(dom.root, e => e.hasClass('place-row'));
-    assert.match(textOf(rows[0]), /Harbor Chapel.*1 preaching.*Also known as: The Harbor/);
-    assert.match(textOf(rows[1]), /Main Campus.*0 preachings/);
+    const dom = await mountApp(f, 'editor', { hash: '#/locations' });
+    await until(() => locationRows(dom).length === 3, 'two real places plus fallback');
+    const harbor = locationRow(dom, ids.place1);
+    const main = locationRow(dom, 'e0000000-0000-4000-8000-0000000000b1');
+    const fallback = locationRow(dom, 'none');
+    assert.match(textOf(harbor), /Harbor Chapel.*Also known as: The Harbor.*1.*1/);
+    assert.match(textOf(main), /Main Campus.*0.*0/);
+    assert.match(textOf(fallback), /No location.*System fallback/);
+    assert.equal(byAction(fallback, 'edit-location').length + byAction(fallback, 'merge-location').length, 0);
 
-    byAction(rows[0], 'rename')[0].dispatch('click');
+    byAction(harbor, 'edit-location')[0].dispatch('click');
     const dialog = openDialog(dom);
     const input = one(dialog, e => e.getAttribute('name') === 'display_name');
     assert.equal(input.value, 'Harbor Chapel');
@@ -702,7 +736,7 @@ test('places: rename, with conflicts shown on the field and the library refreshe
     await until(() => noDialog(dom), 'dialog closed');
     await until(() => /Harbor Church/.test(textOf(dom.root)), 'list refreshed');
     assert.equal(f.db.query('SELECT display_name FROM places WHERE id=?', [ids.place1])[0].display_name, 'Harbor Church');
-    assert.deepEqual(f.auditActions(), ['place.rename']);
+    assert.ok(f.auditActions().includes('place.rename'));
     // The library's cached events pick up the new name.
     dom.go(`#/sermons/${ids.sermon1}`);
     await until(() => /Harbor Church/.test(textOf(dom.root)), 'sermon page shows new name');
@@ -715,20 +749,20 @@ test('places: merge needs a preview of the impact before it can run', async () =
     f.db.execute('INSERT INTO places(id,workspace_id,display_name) VALUES (?,?,?),(?,?,?)', [target, ids.w1, 'Main Campus', other, ids.w1, 'Annex']);
     f.db.execute("INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES (?,?,'Old Dock')", [ids.w1, ids.place1]);
     f.db.execute('INSERT INTO preaching_events(id,workspace_id,sermon_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?)', ['f0000000-0000-4000-8000-0000000000b1', ids.w1, ids.sermon1, target, '2025-05-04', 'exact']);
-    const dom = await mountApp(f, 'admin', { hash: '#/settings/places' });
-    await until(() => all(dom.root, e => e.hasClass('place-row')).length === 3, 'places');
-    const harbor = all(dom.root, e => e.hasClass('place-row')).find(r => /Harbor Chapel/.test(textOf(r)));
-    byAction(harbor, 'merge')[0].dispatch('click');
+    const dom = await mountApp(f, 'admin', { hash: '#/locations' });
+    await until(() => locationRows(dom).length === 4, 'three places plus fallback');
+    const harbor = locationRow(dom, ids.place1);
+    byAction(harbor, 'merge-location')[0].dispatch('click');
     const dialog = openDialog(dom);
-    const submit = buttons(dialog, 'Merge places')[0];
+    const submit = buttons(dialog, 'Merge locations')[0];
     const select = one(dialog, e => e.tag === 'select');
     assert.ok(submit.hasAttribute('disabled'), 'merge is disabled before any preview');
-    assert.deepEqual(all(select, e => e.tag === 'option').map(textOf), ['Choose a place…', 'Annex', 'Main Campus'], 'the place itself is not offered');
+    assert.deepEqual(all(select, e => e.tag === 'option').map(textOf), ['Choose a location…', 'Annex', 'Main Campus'], 'the place itself is not offered');
 
     // Preview with nothing chosen asks for a choice.
     byAction(dialog, 'preview')[0].dispatch('click');
     await settle();
-    assert.match(textOf(dialog), /Choose the place to merge into/);
+    assert.match(textOf(dialog), /Choose the location to merge into/);
 
     select.value = target;
     select.dispatch('change');
@@ -758,16 +792,16 @@ test('places: merge needs a preview of the impact before it can run', async () =
     assert.equal(f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE place_id=?', [target])[0].n, 2);
     assert.deepEqual(f.db.query('SELECT alias FROM place_aliases WHERE place_id=? ORDER BY alias', [target]).map(r => r.alias), ['Harbor Chapel', 'Old Dock']);
     assert.deepEqual(f.auditActions(), ['place.merge']);
-    await until(() => all(dom.root, e => e.hasClass('place-row')).length === 2, 'list refreshed');
+    await until(() => locationRows(dom).length === 3, 'list refreshed');
   });
 });
 
 test('places: a viewer sees the list with no controls, and the server still refuses', async () => {
   await withFixture(async f => {
-    const dom = await mountApp(f, 'viewer', { hash: '#/settings/places' });
-    await until(() => all(dom.root, e => e.hasClass('place-row')).length === 1, 'list');
+    const dom = await mountApp(f, 'viewer', { hash: '#/locations' });
+    await until(() => locationRows(dom).length === 2, 'list');
     assert.match(textOf(dom.root), /view-only access/);
-    assert.equal(byAction(dom.root, 'rename').length + byAction(dom.root, 'merge').length, 0);
+    assert.equal(byAction(dom.root, 'edit-location').length + byAction(dom.root, 'merge-location').length + byAction(dom.root, 'new-location').length, 0);
     assert.equal((await f.call('PATCH', f.w(`/places/${ids.place1}`), 'viewer', { display_name: 'X' })).status, 403);
   });
 });
@@ -1427,10 +1461,14 @@ test('search says when a stage hit the server cap', async () => {
     const hint = node => all(node, e => e.tag === 'p' && /^Showing the first 1\./.test(textOf(e))).length;
     const dom = await mountApp(f, 'owner', { api: capped, hash: '#/search?q=lanterns' });
     await until(() => searchDone(dom), 'results');
-    assert.deepEqual([hint(section(dom.root, 'Found in notes')), hint(section(dom.root, 'Sermons'))], [1, 0], 'only the notes group hit the cap');
+    const noteCap = all(dom.root, e => e.tag === 'p' && /^Showing the first 1\./.test(textOf(e)));
+    assert.equal(noteCap.length, 1, 'notes stage hit the cap');
+    assert.equal(sermonItems(dom.root).length, 0);
     const byTitle = await mountApp(f, 'owner', { api: capped, hash: '#/search?q=beta' });
     await until(() => searchDone(byTitle), 'results');
-    assert.deepEqual([hint(section(byTitle.root, 'Sermons')), hint(section(byTitle.root, 'Found in notes'))], [1, 0], 'only the sermons group hit the cap');
+    const quickCap = all(byTitle.root, e => e.tag === 'p' && /^Showing the first 1\./.test(textOf(e)));
+    assert.equal(quickCap.length, 1, 'sermons stage hit the cap');
+    assert.equal(noteItems(byTitle.root).length, 0);
     const roomy = await mountApp(f, 'owner', { hash: '#/search?q=lanterns' });
     await until(() => searchDone(roomy), 'results');
     assert.ok(!/Showing the first/.test(textOf(roomy.root)));
@@ -1552,21 +1590,20 @@ test('someone who already has a workspace can join another with a code from Work
   });
 });
 
-test('text typed in the header search box survives a result arriving', async () => {
+test('text typed in the search box survives a result arriving and nav updates current page', async () => {
   await withLibrary(async f => {
     const { api, release } = gatedApi(f, 'owner', /search\?q=lanterns/);
     const dom = await mountApp(f, 'owner', { api, hash: '#/search?q=lanterns&scope=everything' });
-    const box = one(dom.header, e => e.tag === 'input');
+    const box = one(dom.root, e => e.getAttribute('id') === 'search-q');
     box.value = 'half a thought';
     box.focus();
-    release(); // the search page re-renders when its answer lands
+    release(); // the search results region updates when its answer lands
     await until(() => searchDone(dom), 'results');
-    assert.equal(one(dom.header, e => e.tag === 'input'), box, 'the header box was not rebuilt');
-    assert.equal(box.value, 'half a thought');
-    assert.equal(dom.document.activeElement, box, 'and it kept focus');
-    // Going to another page still refreshes the header's current-page marker.
-    dom.go('#/settings/places');
-    assert.equal(textOf(one(dom.header, e => e.tag === 'a' && e.getAttribute('aria-current') === 'page')), 'Settings');
+    assert.equal(one(dom.root, e => e.getAttribute('id') === 'search-q').value, 'half a thought');
+    assert.equal(dom.document.activeElement.getAttribute('id'), 'search-q', 'search box keeps focus');
+    // Going to another page refreshes the nav current-page marker.
+    dom.go('#/locations');
+    assert.equal(textOf(one(dom.header, e => e.tag === 'a' && e.getAttribute('aria-current') === 'page')), 'Locations');
   });
 });
 
@@ -1626,27 +1663,25 @@ test('two-stage search: sermons render when the quick request lands, notes follo
     // Both requests go out together.
     assert.ok(calls.some(c => c.includes('/search/quick?')), 'quick request sent');
     assert.ok(calls.some(c => /\/search\?q=/.test(c)), 'deep request sent');
-    await until(() => itemTitles(section(dom.root, 'Sermons')).length === 2, 'metadata results in the DOM while the deep request is pending');
-    const notes = section(dom.root, 'Found in notes');
-    assert.equal(groupItems(notes).length, 0);
-    const busy = all(notes, e => e.getAttribute('aria-busy') === 'true');
-    assert.equal(busy.length, 1, 'one muted hint in the notes group');
+    await until(() => sermonItems(dom.root).length === 2, 'metadata results in the DOM while the deep request is pending');
+    assert.equal(noteItems(dom.root).length, 0);
+    const busy = all(dom.root, e => e.getAttribute('aria-busy') === 'true');
+    assert.equal(busy.length, 1, 'one muted hint for pending notes stage');
     assert.match(textOf(busy[0]), /^Searching notes…$/);
     assert.ok(busy[0].hasClass('muted'));
-    assert.deepEqual(itemTitles(section(dom.root, 'Sermons')).sort(), ['Alpha Hope Sermon', 'Beta Light Sermon']);
+    assert.deepEqual(sermonItems(dom.root).map(item => textOf(one(item, e => e.hasClass('result-title')))).sort(), ['Alpha Hope Sermon', 'Beta Light Sermon']);
     assert.equal(textOf(one(dom.root, e => e.hasClass('result-count'))), '2 results so far for Bible reference John 3:16');
     dom.app.render(); dom.app.render(); // re-rendering while waiting speaks nothing more
     release();
     await until(() => searchDone(dom), 'notes landed');
-    assert.equal(itemTitles(section(dom.root, 'Found in notes')).length, 1);
-    assert.equal(itemTitles(section(dom.root, 'Sermons')).length, 2, 'the sermons stay');
+    assert.equal(noteItems(dom.root).length, 1);
+    assert.equal(sermonItems(dom.root).length, 2, 'the sermons stay');
     assert.equal(textOf(one(dom.root, e => e.hasClass('result-count'))), '3 results for Bible reference John 3:16', 'the count updates when the deep pass lands');
     dom.app.render(); dom.app.render();
     assert.deepEqual(spoken, ['Searching…', '2 results so far for Bible reference John 3:16', '3 results for Bible reference John 3:16'],
       'the live region speaks once per stage');
-    // Result items still link to the sermon's notes as before.
-    const first = groupItems(section(dom.root, 'Sermons'))[0];
-    assert.match(one(first, e => e.hasClass('result-title')).getAttribute('href'), /\?tab=notes&q=John\+3%3A16$/);
+    const firstHref = one(sermonItems(dom.root)[0], e => e.hasClass('result-title')).getAttribute('href');
+    assert.match(firstHref, /from=search/);
   });
 });
 
@@ -1654,12 +1689,14 @@ test('two-stage search: the quick group can also arrive after the deep one', asy
   await withLibrary(async f => {
     const { api, release } = gatedApi(f, 'owner', /\/search\/quick\?q=lanterns/);
     const dom = await mountApp(f, 'owner', { api, hash: '#/search?q=lanterns&scope=everything' });
-    await until(() => itemTitles(section(dom.root, 'Found in notes')).length === 2, 'notes rendered first');
-    assert.equal(all(section(dom.root, 'Sermons'), e => e.getAttribute('aria-busy') === 'true').length, 1);
-    assert.match(textOf(section(dom.root, 'Sermons')), /Searching sermons…/);
+    await until(() => noteItems(dom.root).length === 2, 'notes rendered first');
+    const busy = all(dom.root, e => e.getAttribute('aria-busy') === 'true');
+    assert.equal(busy.length, 1);
+    assert.match(textOf(busy[0]), /Searching locations and sermons…/);
     release();
     await until(() => searchDone(dom), 'sermons landed');
-    assert.match(textOf(section(dom.root, 'Sermons')), /No sermon title, series, Scripture or tag matches this/);
+    assert.equal(sermonItems(dom.root).length, 0);
+    assert.equal(noteItems(dom.root).length, 2);
   });
 });
 
@@ -1698,7 +1735,7 @@ test('two-stage search: a late response is dropped when the same query is search
       return data;
     } };
     const dom = await mountApp(f, 'owner', { api: slow, hash: '#/search?q=lanterns&scope=everything' });
-    await until(() => held.length === 1 && itemTitles(section(dom.root, 'Sermons')).length === 0 && all(dom.root, e => e.getAttribute('aria-busy') === 'true').length === 1, 'first deep request held');
+    await until(() => held.length === 1 && sermonItems(dom.root).length === 0 && all(dom.root, e => e.getAttribute('aria-busy') === 'true').length === 1, 'first deep request held');
     one(dom.root, e => e.tag === 'form').dispatch('submit'); // same address: runs both stages again
     await until(() => searchDone(dom), 'second run done');
     held[0]();
@@ -1720,34 +1757,32 @@ test('two-stage search: each stage fails on its own and retries on its own', asy
     } };
     const stageCalls = () => ({ quick: seen.filter(p => p.includes('/search/quick?')).length, deep: seen.filter(p => /\/search\?q=/.test(p)).length });
 
-    // Deep fails: the sermons stay, the notes group has the error and Try again.
+    // Deep fails: the metadata results stay, the page shows the notes error and Try again.
     fail.deep = true;
     const dom = await mountApp(f, 'owner', { api: flaky, hash: '#/search?q=John%203:16&scope=everything' });
     await until(() => all(dom.root, e => e.hasClass('inline-error')).length === 1 && searchDone(dom), 'deep error shown');
-    assert.equal(itemTitles(section(dom.root, 'Sermons')).length, 2, 'metadata results are kept');
-    const notes = section(dom.root, 'Found in notes');
-    assert.equal(all(notes, e => e.hasClass('inline-error')).length, 1, 'the error is inside the notes group');
-    assert.equal(all(section(dom.root, 'Sermons'), e => e.hasClass('inline-error')).length, 0);
-    assert.equal(one(notes, e => e.hasClass('inline-error')).getAttribute('role'), 'alert');
+    assert.equal(sermonItems(dom.root).length, 2, 'metadata results are kept');
+    const deepErr = one(dom.root, e => e.hasClass('inline-error'));
+    assert.equal(deepErr.getAttribute('role'), 'alert');
     assert.equal(textOf(one(dom.root, e => e.hasClass('result-count'))), '2 results for Bible reference John 3:16', 'the count is what is shown');
     fail.deep = false;
     const before = stageCalls();
-    buttons(notes, 'Try again')[0].dispatch('click');
-    await until(() => itemTitles(section(dom.root, 'Found in notes')).length === 1, 'deep retry landed');
+    buttons(deepErr, 'Try again')[0].dispatch('click');
+    await until(() => noteItems(dom.root).length === 1, 'deep retry landed');
     assert.deepEqual(stageCalls(), { quick: before.quick, deep: before.deep + 1 }, 'only the deep request ran again');
     assert.equal(all(dom.root, e => e.hasClass('inline-error')).length, 0);
-    assert.equal(itemTitles(section(dom.root, 'Sermons')).length, 2);
+    assert.equal(sermonItems(dom.root).length, 2);
 
-    // Quick fails: the notes stay, the sermons group has the error and Try again.
+    // Quick fails: the notes stay, the page shows the quick error and Try again.
     fail.quick = true;
     dom.go('#/search?q=John%203:16&scope=everything&archived=1');
     await until(() => all(dom.root, e => e.hasClass('inline-error')).length === 1 && searchDone(dom), 'quick error shown');
-    assert.equal(all(section(dom.root, 'Sermons'), e => e.hasClass('inline-error')).length, 1, 'the error is inside the sermons group');
-    assert.equal(itemTitles(section(dom.root, 'Found in notes')).length, 1, 'note results are kept');
+    assert.equal(noteItems(dom.root).length, 1, 'note results are kept');
+    const quickErr = one(dom.root, e => e.hasClass('inline-error'));
     fail.quick = false;
     const mid = stageCalls();
-    buttons(section(dom.root, 'Sermons'), 'Try again')[0].dispatch('click');
-    await until(() => itemTitles(section(dom.root, 'Sermons')).length === 2, 'quick retry landed');
+    buttons(quickErr, 'Try again')[0].dispatch('click');
+    await until(() => sermonItems(dom.root).length === 2, 'quick retry landed');
     assert.deepEqual(stageCalls(), { quick: mid.quick + 1, deep: mid.deep }, 'only the quick request ran again');
     assert.equal(all(dom.root, e => e.hasClass('inline-error')).length, 0);
   });
@@ -1757,7 +1792,9 @@ test('two-stage search: Inside notes never asks for the quick pass, Bible verses
   await withLibrary(async f => {
     const dom = await mountApp(f, 'owner', { hash: '#/search?q=lanterns&scope=notes' });
     await until(() => searchDone(dom), 'notes only');
-    assert.deepEqual(all(dom.root, e => e.hasClass('result-group')).map(e => textOf(e.children[0])), ['Found in notes (2)']);
+    assert.equal(noteItems(dom.root).length, 2);
+    assert.equal(sermonItems(dom.root).length, 0);
+    assert.deepEqual(all(dom.root, e => e.hasClass('result-group')).map(e => e.getAttribute('data-search-location')), [ids.place1, 'none']);
     assert.equal(dom.calls.filter(c => c.includes('/search/quick?')).length, 0);
     const spoken = recordAnnouncements(dom);
     one(dom.root, e => e.getAttribute('data-scope') === 'bible').dispatch('click');
@@ -1766,6 +1803,7 @@ test('two-stage search: Inside notes never asks for the quick pass, Bible verses
     assert.equal(spoken.filter(message => /not a Bible reference/.test(message)).length, 1, 'the notice is spoken once');
     dom.go('#/search?q=John%203:16&scope=bible');
     await until(() => searchDone(dom), 'bible scope with a reference');
-    assert.equal(all(dom.root, e => e.hasClass('result-group')).length, 2, 'Bible verses keeps showing both groups for a reference');
+    assert.equal(sermonItems(dom.root).length, 2, 'Bible verses shows sermon metadata hits');
+    assert.equal(noteItems(dom.root).length, 1, 'and notes hits for the reference');
   });
 });
