@@ -24,10 +24,12 @@ function searchParams(c: Ctx): { query: SearchQuery; text: string; includeArchiv
   const query = queryParam(c);
   const archived = c.url.searchParams.get('archived') ?? 'exclude';
   if (archived !== 'exclude' && archived !== 'include') throw new Invalid('archived');
+  const flag = c.url.searchParams.get('include_archived');
+  if (flag !== null && flag !== 'true' && flag !== 'false') throw new Invalid('include_archived');
   return {
     query,
     text: c.url.searchParams.get('q') ?? '',
-    includeArchived: archived === 'include',
+    includeArchived: archived === 'include' || flag === 'true',
     limit: intParam(c.url, 'limit', 20, 1, 50)
   };
 }
@@ -47,9 +49,9 @@ export async function search(c: Ctx): Promise<Response> {
       ? searchPassages(c.env.DB, c.workspaceId, query.reference, { includeArchived, limit })
       : Promise.resolve([]),
     searchNotes(c.env.DB, c.workspaceId, query, { includeArchived, limit, maxExcerpts: 1 }),
-    searchLocations(c.env.DB, c.workspaceId, text, { limit })
+    searchLocations(c.env.DB, c.workspaceId, text, { limit, includeArchived })
   ]);
-  const occasions = await loadOccasions(c.env.DB, c.workspaceId, [...metadata, ...notes].map(hit => hit.sermon_id));
+  const occasions = await loadOccasions(c.env.DB, c.workspaceId, [...metadata, ...notes].map(hit => hit.sermon_id), { includeArchived });
   return reply(200, {
     query: queryInfo(query),
     locations,
@@ -77,9 +79,9 @@ export async function quickSearch(c: Ctx): Promise<Response> {
   const { query, text, includeArchived, limit } = searchParams(c);
   const [hits, locations] = await Promise.all([
     searchSermonMetadata(c.env.DB, c.workspaceId, text, query, { includeArchived, limit }),
-    searchLocations(c.env.DB, c.workspaceId, text, { limit })
+    searchLocations(c.env.DB, c.workspaceId, text, { limit, includeArchived })
   ]);
-  const occasions = await loadOccasions(c.env.DB, c.workspaceId, hits.map(hit => hit.sermon_id));
+  const occasions = await loadOccasions(c.env.DB, c.workspaceId, hits.map(hit => hit.sermon_id), { includeArchived });
   return reply(200, {
     query: queryInfo(query),
     locations,
