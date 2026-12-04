@@ -488,6 +488,84 @@ test('a sermon that changes between the plan and the write is refused and nothin
   });
 });
 
+// Same row counts before and after: only the identity or a value differs, which a count guard cannot see.
+const REPLACED_AFTER_PLAN = {
+  'a source event is replaced by another (same count)': db => { db.execute('DELETE FROM preaching_events WHERE id = ?', [EB2]); event(db, uuid(61), B, null, PLACE3, '2025-06-01'); },
+  'a source event is moved to another place': db => db.execute('UPDATE preaching_events SET place_id = ? WHERE id = ?', [ids.place1, EB2]),
+  'a source event is re-dated': db => db.execute("UPDATE preaching_events SET preached_on = '2025-06-02' WHERE id = ?", [EB2]),
+  'a source event is pointed at another version': db => db.execute('UPDATE preaching_events SET version_id = ? WHERE id = ?', [VB1, EB2]),
+  'a source version is replaced by another (same count)': db => {
+    db.execute('UPDATE preaching_events SET version_id = NULL WHERE version_id = ?', [VB1]);
+    db.execute('DELETE FROM sermon_versions WHERE id = ?', [VB1]);
+    version(db, VB2, B, 'Sunday Notes');
+  },
+  'a source version is renamed': db => db.execute("UPDATE sermon_versions SET label = 'Renamed' WHERE id = ?", [VB1]),
+  'a source reference is edited': db => db.execute("UPDATE sermon_scripture_refs SET reference_text = 'Acts 2:1' WHERE sermon_id = ? AND position = 1", [B]),
+  'a target reference is edited': db => db.execute("UPDATE sermon_scripture_refs SET reference_text = 'Romans 8:28' WHERE sermon_id = ?", [A]),
+  'a target version is renamed to the label of a moved one': db => db.execute("UPDATE sermon_versions SET label = 'Sunday Notes' WHERE id = ?", [ids.version1])
+};
+for (const [name, change] of Object.entries(REPLACED_AFTER_PLAN)) {
+  test(`merge guard: when ${name} after the plan was read, nothing moves`, async () => {
+    await withFixture(async f => {
+      duplicateOfA(f.db);
+      const batch = f.db.batch.bind(f.db);
+      f.db.batch = async statements => { change(f.db); return batch(statements); };
+      const res = await merge(f, 'editor', B, { target_sermon_id: A });
+      assert.deepEqual([res.status, res.json], [409, { error: 'sermon_changed' }]);
+      assert.equal(f.db.query('SELECT COUNT(*) AS n FROM sermon_merges')[0].n, 0);
+      assert.equal(f.db.query('SELECT COUNT(*) AS n FROM audit_events')[0].n, 0);
+      assert.equal(f.db.query('SELECT deleted_at FROM sermons WHERE id = ?', [B])[0].deleted_at, null);
+      assert.equal(f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE sermon_id = ?', [A])[0].n, 1, 'the survivor gained no event');
+      assert.equal(f.db.query('SELECT COUNT(*) AS n FROM sermon_versions WHERE sermon_id = ?', [A])[0].n, 1, 'the survivor gained no version');
+      assert.equal(f.db.query('SELECT COUNT(*) AS n FROM sermon_scripture_refs WHERE sermon_id = ?', [A])[0].n, 1, 'the survivor gained no reference');
+      fkClean(f.db);
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------------------
+// locations[] on the sermon detail
+// ---------------------------------------------------------------------------------------
+
+test('GET /sermons/:id returns locations[]: one group per place with every date and its version label, no-location last', async () => {
+  await withFixture(async f => {
+    duplicateOfA(f.db);
+    event(f.db, uuid(62), B, null, null, null);
+    f.db.execute("UPDATE preaching_events SET date_precision = 'unknown' WHERE id = ?", [uuid(62)]);
+    const unmerged = (await f.call('GET', f.w(`/sermons/${A}`), 'viewer')).json;
+    assert.deepEqual(unmerged.locations, [{
+      place_id: ids.place1, name: 'Harbor Chapel',
+      dates: [{ event_id: ids.event1, preached_on: '2025-03-09', date_precision: 'exact', raw_date: null, occasion: null, version_id: ids.version1, version_label: 'Original Alpha' }]
+    }]);
+
+    assert.equal((await merge(f, 'editor', B, { target_sermon_id: A })).status, 200);
+    const detail = (await f.call('GET', f.w(`/sermons/${A}`), 'viewer')).json;
+    assert.deepEqual(detail.locations.map(g => [g.place_id, g.name]), [[PLACE3, 'Lakeside Hall'], [ids.place1, 'Harbor Chapel'], [null, null]],
+      'newest group first (Lakeside, June), then Harbor Chapel (March), the no-location group last');
+    const harbor = detail.locations[1].dates;
+    assert.deepEqual(harbor.map(d => [d.event_id, d.preached_on, d.version_label]).sort(),
+      [[ids.event1, '2025-03-09', 'Original Alpha'], [EB1, '2025-03-09', 'Sunday Notes']].sort(),
+      'two events at the same location on the same date are two entries');
+    assert.deepEqual(detail.locations[0].dates.map(d => [d.event_id, d.version_id, d.version_label]), [[EB2, null, null]]);
+    assert.deepEqual(detail.locations[2].dates.map(d => [d.event_id, d.preached_on, d.date_precision]), [[uuid(62), null, 'unknown']]);
+    assert.equal(detail.locations.reduce((n, g) => n + g.dates.length, 0), detail.preaching_events.length, 'every event is in exactly one group');
+  });
+});
+
+test('merge guard: references, labels and events with quotes, backslashes and non-ASCII text still merge (no false sermon_changed)', async () => {
+  await withFixture(async f => {
+    sermon(f.db, B, 'Source');
+    version(f.db, VB1, B, 'Original Alpha');
+    event(f.db, EB1, B, VB1, ids.place1, '2025-03-09');
+    ref(f.db, B, 0, 'Salmo 23:1 \u201Cel Se\u00F1or\u201D \\ "x"');
+    f.db.execute("UPDATE sermon_versions SET label = 'Original Alpha' WHERE id = ?", [ids.version1]);
+    const res = await merge(f, 'editor', B, { target_sermon_id: A });
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(res.json.versions_to_move.map(v => [v.new_label, v.renamed]), [['Original Alpha (Harbor Chapel)', true]]);
+    assert.deepEqual(res.json.references_to_move.map(r => r.text), ['Salmo 23:1 \u201Cel Se\u00F1or\u201D \\ "x"']);
+  });
+});
+
 test('two merges of the same source cannot both succeed', async () => {
   await withFixture(async f => {
     duplicateOfA(f.db);
