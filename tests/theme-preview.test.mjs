@@ -4,7 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request as httpRequest } from 'node:http';
-import { createPreviewServer, FOCUS_TARGETS, parseArgs } from '../scripts/theme-preview.mjs';
+import { createPreviewServer, FOCUS_TARGETS, parseArgs, SLOW_WRITE_MS } from '../scripts/theme-preview.mjs';
 import * as previewModule from '../scripts/theme-preview.mjs';
 import { runInNewContext } from 'node:vm';
 import { validateThumbnailFile } from '../public/assets/js/locations-model.js';
@@ -216,10 +216,17 @@ test('the fresh fixture writes at once and starts from fresh data on each page l
     const placesUrl = base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/places';
     const names = async () => JSON.stringify(await (await fetch(placesUrl, { headers: { cookie: 'sb_preview=fresh' } })).json());
     await fetch(base + '/?preview=fresh');
-    const started = Date.now();
-    const created = await fetch(placesUrl, { method: 'POST', headers: { 'content-type': 'application/json', cookie: 'sb_preview=fresh' }, body: JSON.stringify({ display_name: 'Fresh Hall' }) });
+    // Record the timer delays requested while the write runs: the slow fixture holds a write with one multi-second
+    // timer, and this proves the fresh fixture sets none without depending on how busy the host is.
+    const realSetTimeout = globalThis.setTimeout;
+    const delays = [];
+    globalThis.setTimeout = (fn, ms, ...rest) => { delays.push(ms); return realSetTimeout(fn, ms, ...rest); };
+    let created;
+    try {
+      created = await fetch(placesUrl, { method: 'POST', headers: { 'content-type': 'application/json', cookie: 'sb_preview=fresh' }, body: JSON.stringify({ display_name: 'Fresh Hall' }) });
+    } finally { globalThis.setTimeout = realSetTimeout; }
     assert.equal(created.status, 201);
-    assert.ok(Date.now() - started < 2000, 'no slow-fixture delay');
+    assert.ok(!delays.includes(SLOW_WRITE_MS), 'no slow-fixture delay');
     assert.match(await names(), /Fresh Hall/);
     assert.doesNotMatch(JSON.stringify(db.query('SELECT display_name FROM places')), /Fresh Hall/, 'the default data is untouched');
     await fetch(base + '/?preview=fresh');

@@ -37,6 +37,9 @@ function seed(f) {
       x.eDup, ids.w1, x.dup, x.vDup, x.lake, '2025-10-05', 'exact']);
 }
 
+/** Requests the app has started and not yet finished, so a test can wait for the app's own work instead of a timer. */
+let inFlight = 0;
+
 /** Runs requests through the real Worker handler as `actor`. Like a browser, it follows a redirect (the merged-sermon 307) to the new path. */
 function realApi(f, actor, calls = [], { intercept = null } = {}) {
   const send = async (path, init) => {
@@ -50,12 +53,15 @@ function realApi(f, actor, calls = [], { intercept = null } = {}) {
     }), f.env);
   };
   const fetchImpl = async (path, init) => {
-    for (let hops = 0; ; hops++) {
-      const response = await send(path, init);
-      const location = response.headers.get('location');
-      if (response.status !== 307 || !location || hops >= 5) return response;
-      path = location;
-    }
+    inFlight++;
+    try {
+      for (let hops = 0; ; hops++) {
+        const response = await send(path, init);
+        const location = response.headers.get('location');
+        if (response.status !== 307 || !location || hops >= 5) return response;
+        path = location;
+      }
+    } finally { inFlight--; }
   };
   return createApi({ fetchImpl });
 }
@@ -99,7 +105,12 @@ const sermonHash = id => '#/sermons/' + id;
 async function withFixture(run) {
   const f = await fixture();
   seed(f);
-  try { await run(f); await settle(); } finally { f.db.close(); delete globalThis.document; }
+  try {
+    await run(f);
+    await settle();
+    await until(() => inFlight === 0, 'the app finished its requests');
+    await settle();
+  } finally { f.db.close(); delete globalThis.document; }
 }
 
 /** Open Merge into… on the duplicate, choose Alpha Hope Sermon, and preview. */

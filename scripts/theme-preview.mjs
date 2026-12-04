@@ -14,7 +14,7 @@ const mime = { '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=u
 const LAYOUTS = ['a', 'c', 'original'];
 const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'slow', 'denied', 'blank', 'save-error', 'fresh'];
 /** The slow fixture holds every write for this long, so the pending state of a form can be captured. */
-const SLOW_WRITE_MS = 3500;
+export const SLOW_WRITE_MS = 3500;
 // A 1x1 sage PNG: the preview's one seeded location thumbnail (stretched by the covers).
 const PREVIEW_THUMBNAIL = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
 // A 16x16 moss-to-gold PNG that ?preview_file=thumb-valid offers as a freshly chosen upload.

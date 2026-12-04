@@ -840,8 +840,7 @@ test('logging a repeat preaching honours date precision and adds a new place on 
     field('display_name').value = 'Riverside Hall';
     field('occasion').value = 'Easter';
     submit();
-    await settle(); await settle(); await settle();
-    assert.ok(!dialog.open);
+    await until(() => !dialog.open && /April 2026 \(month only\)/.test(textOf(dom.root)), 'the preaching is saved and listed');
     const events = f.db.query('SELECT preached_on, date_precision, occasion, place_id FROM preaching_events WHERE sermon_id = ? ORDER BY preached_on', [ids.sermon1]);
     assert.equal(events.length, 2);
     assert.deepEqual([events[1].preached_on, events[1].date_precision, events[1].occasion], ['2026-04-01', 'month', 'Easter']);
@@ -856,8 +855,7 @@ test('logging a repeat preaching honours date precision and adds a new place on 
     const sel = one(second, e => e.getAttribute('name') === 'date_precision');
     sel.value = 'unknown'; sel.dispatch('change');
     one(second, e => e.tag === 'form').dispatch('submit');
-    await settle(); await settle(); await settle();
-    assert.equal(f.db.query("SELECT COUNT(*) AS n FROM preaching_events WHERE sermon_id = ? AND date_precision = 'unknown' AND preached_on IS NULL", [ids.sermon1])[0].n, 1);
+    await until(() => f.db.query("SELECT COUNT(*) AS n FROM preaching_events WHERE sermon_id = ? AND date_precision = 'unknown' AND preached_on IS NULL", [ids.sermon1])[0].n === 1, 'the undated preaching is saved');
   } finally { f.db.close(); }
 });
 
