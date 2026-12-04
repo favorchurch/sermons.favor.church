@@ -17,7 +17,7 @@ All routes live under `/api/workspaces/:workspaceId`. Ids are UUIDs.
 |---|---|---|
 | GET | `/sermons` | `archived=exclude\|include\|only` (default exclude), `limit` 1-100, `offset`. Each row has `has_pdf` (see below) |
 | POST | `/sermons` | `title`, `scripture_references[]`, `series_name`, `description`, `tags[]` |
-| GET | `/sermons/:id` | sermon (with `has_pdf`) plus `versions[]`, `preaching_events[]` and `merged_sermons[]` (the old ids that now resolve here, see Merging sermons) |
+| GET | `/sermons/:id` | sermon (with `has_pdf`) plus `versions[]`, `preaching_events[]`, `locations[]` (the preachings grouped by location, see Merging sermons) and `merged_sermons[]` (the old ids that now resolve here, see Merging sermons) |
 | PATCH | `/sermons/:id` | any of the create fields; `scripture_references` replaces the list |
 | POST | `/sermons/:id/archive`, `/restore` | `409` if already in that state |
 | GET/POST | `/sermons/:id/versions` | `label`, `source_type` (`google_doc`\|`pdf`\|`external`), `source_url` (https), `google_document_id` |
@@ -94,13 +94,14 @@ One sermon is one record, with every preaching at every location on it. Duplicat
 | `references_kept_on_source[]` | duplicate reference texts that stay on the source |
 | `note_texts_to_move` | indexed note texts that follow their versions |
 
-The real merge adds `merged: true`, `merge_id` and the updated `target` sermon. It is guarded: if the source or target gained or lost a version, event or reference after the plan was read, nothing moves and the answer is `409 sermon_changed`; a competing merge of the same source is `409 conflict`.
+The real merge adds `merged: true`, `merge_id` and the updated `target` sermon. It is guarded: if any version, event or scripture reference of the source, or any version label or reference of the target, was added, removed, replaced or edited after the plan was read (compared by id and value, not by count), nothing moves and the answer is `409 sermon_changed`; a competing merge of the same source is `409 conflict`.
 
 **Alias redirect.** The source's id keeps working as an alias of the survivor for as long as the merge is active, and follows chains (A into B, B into C resolves A to C):
 
 - Any `GET` of a route with that sermon id in its path (`/sermons/:id`, `/sermons/:id/versions`, `/sermons/:id/events`, `.../pdf`, `find-in-notes`) answers `307` with `Location` set to the same path and query under the survivor's id, `Cache-Control: no-store` and a body `{"merged_into", "redirect"}`. It is temporary because an unmerge makes the old id live again. Clients that follow redirects (`fetch` does) need no change and can read `response.url` or `merged_into` to learn the new id.
 - A write through the old id is refused with `409 {"error":"sermon_merged","merged_into"}` and changes nothing. Viewers still get `403` first.
 - The `sermon_id` filter of `GET /events` resolves the old id silently.
+- `GET /sermons/:id` also returns `locations[]`, the sermon's preachings grouped by location: `{place_id, name, dates[]}` with `place_id` and `name` both `null` for the group of events that have no location (always last). Each `dates[]` entry is `{event_id, preached_on, date_precision, raw_date, occasion, version_id, version_label}`, newest first, undated last. Groups are ordered by their newest dated preaching, then name. Every event is in exactly one group, so a merged sermon lists each location once, with the dates of both original sermons (two events at the same location on the same date are two entries). `preaching_events[]` still carries the flat list.
 - The survivor lists its active aliases in `merged_sermons[]` (`id`, `merge_id`, `title`, `merged_at`). The alias lookup is workspace-scoped, so it reveals nothing across workspaces.
 
 **Authorization.** Same as other writes: a non-member or another workspace's id is the bare `404`, a Viewer gets `403` before the body is read (dry runs included), Owner, Admin and Editor may merge and unmerge. Reading a merge record is open to any member. Each merge and each unmerge writes one `audit_events` row (`sermon.merge`, `sermon.unmerge`, target type `sermon`, target id the survivor) with ids and counts only.

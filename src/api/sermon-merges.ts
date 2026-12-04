@@ -19,9 +19,15 @@ type MovedRef = { text: string; from_position: number; to_position: number };
 /** The plan stored on the merge record: everything an unmerge needs. */
 type StoredPlan = { versions: MovedVersion[]; events: string[]; references: MovedRef[] };
 
+/** The rows the plan was computed from. The write only runs while the database still holds exactly these. */
+type Basis = {
+  source_versions: { id: string; label: string }[]; target_versions: { id: string; label: string }[];
+  events: MovedEvent[]; source_refs: { position: number; text: string }[]; target_refs: { position: number; text: string }[];
+};
+
 type MergePlan = {
   versions: MovedVersion[]; events: MovedEvent[]; moved_refs: MovedRef[]; kept_refs: string[];
-  source_ref_count: number; target_ref_count: number; note_text_count: number;
+  note_text_count: number; basis: Basis;
 };
 
 type MergeRow = {
@@ -69,7 +75,7 @@ async function buildMergePlan(c: Ctx, sourceId: string, targetId: string): Promi
         ORDER BY e.preached_on IS NULL, e.preached_on, e.id LIMIT 1) AS place_name
       FROM sermon_versions v WHERE v.workspace_id = ? AND v.sermon_id = ? ORDER BY v.created_at, v.id`)
       .bind(ws, sourceId).all<{ id: string; label: string; place_name: string | null }>(),
-    db.prepare(`SELECT label FROM sermon_versions WHERE workspace_id = ? AND sermon_id = ?`).bind(ws, targetId).all<{ label: string }>(),
+    db.prepare(`SELECT id, label FROM sermon_versions WHERE workspace_id = ? AND sermon_id = ?`).bind(ws, targetId).all<{ id: string; label: string }>(),
     db.prepare(`SELECT id, place_id, preached_on, date_precision, version_id FROM preaching_events
       WHERE workspace_id = ? AND sermon_id = ? ORDER BY preached_on IS NULL, preached_on, created_at, id`)
       .bind(ws, sourceId).all<MovedEvent>(),
@@ -94,8 +100,13 @@ async function buildMergePlan(c: Ctx, sourceId: string, targetId: string): Promi
   }
   return {
     versions: movedVersions, events: events.results || [], moved_refs: movedRefs, kept_refs: keptRefs,
-    source_ref_count: (sourceRefs.results || []).length, target_ref_count: (targetRefs.results || []).length,
-    note_text_count: notes?.n ?? 0
+    note_text_count: notes?.n ?? 0,
+    basis: {
+      source_versions: sourceVersions.map(v => ({ id: v.id, label: v.label })), target_versions: targetLabels.results || [],
+      events: events.results || [],
+      source_refs: (sourceRefs.results || []).map(r => ({ position: r.position, text: r.reference_text })),
+      target_refs: (targetRefs.results || []).map(r => ({ position: r.position, text: r.reference_text }))
+    }
   };
 }
 
@@ -121,6 +132,19 @@ const passageUpdate = (c: Ctx, moved: number, sermonId: string, mergeId: string,
   WHERE workspace_id = ?2 AND id = ?3 AND EXISTS (SELECT 1 FROM sermon_merges m WHERE m.workspace_id = ?2 AND m.id = ?4
     AND m.unmerged_at IS ${undo ? 'NOT NULL' : 'NULL'})`).bind(moved, c.workspaceId, sermonId, mergeId);
 
+/**
+ * SQL that holds only while a sermon's rows are exactly the rows the plan was read from: the same number, and
+ * every one equal by value to an entry of the stored basis (?10, JSON). Row counts alone would pass after a row
+ * was replaced or edited, so ids and the fields the plan depends on are compared as well.
+ */
+const rowsUnchanged = (table: string, sermonParam: string, path: string, columns: Record<string, string>) => {
+  const same = Object.entries(columns).map(([col, key]) => `r.${col} IS json_extract(j.value, '$.${key}')`).join(' AND ');
+  const planned = `json_array_length(?10, '$.${path}')`;
+  return `(SELECT COUNT(*) FROM ${table} r WHERE r.workspace_id = ?2 AND r.sermon_id = ${sermonParam}) = ${planned}
+    AND (SELECT COUNT(*) FROM ${table} r JOIN json_each(?10, '$.${path}') j ON ${same}
+      WHERE r.workspace_id = ?2 AND r.sermon_id = ${sermonParam}) = ${planned}`;
+};
+
 /** POST /sermons/:sermonId/merge {target_sermon_id, dry_run?}: Editor and above (route level). */
 export async function mergeSermon(c: Ctx): Promise<Response> {
   const body = await readBody(c.request, ['target_sermon_id', 'dry_run']);
@@ -138,8 +162,8 @@ export async function mergeSermon(c: Ctx): Promise<Response> {
 
   const db = c.env.DB, ws = c.workspaceId, mergeId = crypto.randomUUID();
   const stored: StoredPlan = { versions: plan.versions, events: plan.events.map(e => e.id), references: plan.moved_refs };
-  // Every statement after the insert only acts while the merge row exists, so the count guard below leaves
-  // everything untouched when the source or target changed since the plan was read.
+  // Every statement after the insert only acts while the merge row exists, so the guard in the insert leaves
+  // everything untouched when the source or target rows differ from the ones the plan was read from.
   const merged = `EXISTS (SELECT 1 FROM sermon_merges m WHERE m.workspace_id = ? AND m.id = ?)`;
   const guard = [ws, mergeId] as const;
   const results = await db.batch([
@@ -149,12 +173,15 @@ export async function mergeSermon(c: Ctx): Promise<Response> {
       SELECT ?1, ?2, s.id, t.id, ?3, ?4, ?5, ?6, ?7
       FROM sermons s JOIN sermons t ON t.workspace_id = s.workspace_id AND t.id = ?8 AND t.deleted_at IS NULL AND t.archived_at IS NULL
       WHERE s.workspace_id = ?2 AND s.id = ?9 AND s.deleted_at IS NULL
-        AND (SELECT COUNT(*) FROM sermon_versions WHERE workspace_id = ?2 AND sermon_id = ?9) = ?5
-        AND (SELECT COUNT(*) FROM preaching_events WHERE workspace_id = ?2 AND sermon_id = ?9) = ?6
-        AND (SELECT COUNT(*) FROM sermon_scripture_refs WHERE workspace_id = ?2 AND sermon_id = ?9) = ?10
-        AND (SELECT COUNT(*) FROM sermon_scripture_refs WHERE workspace_id = ?2 AND sermon_id = ?8) = ?11`)
+        AND ${rowsUnchanged('sermon_versions', '?9', 'source_versions', { id: 'id', label: 'label' })}
+        AND ${rowsUnchanged('sermon_versions', '?8', 'target_versions', { id: 'id', label: 'label' })}
+        AND ${rowsUnchanged('preaching_events', '?9', 'events', {
+          id: 'id', place_id: 'place_id', preached_on: 'preached_on', date_precision: 'date_precision', version_id: 'version_id'
+        })}
+        AND ${rowsUnchanged('sermon_scripture_refs', '?9', 'source_refs', { position: 'position', reference_text: 'text' })}
+        AND ${rowsUnchanged('sermon_scripture_refs', '?8', 'target_refs', { position: 'position', reference_text: 'text' })}`)
       .bind(mergeId, ws, c.actorId, JSON.stringify(stored), plan.versions.length, plan.events.length, plan.moved_refs.length,
-        targetId, sourceId, plan.source_ref_count, plan.target_ref_count),
+        targetId, sourceId, JSON.stringify(plan.basis)),
     auditStatement(c, 'sermon.merge', 'sermon', targetId, {
       merge_id: mergeId, source_sermon_id: sourceId, moved_versions: plan.versions.length,
       moved_events: plan.events.length, moved_references: plan.moved_refs.length

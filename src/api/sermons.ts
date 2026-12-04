@@ -50,6 +50,36 @@ export async function loadSermonDto(c: Ctx, id: string) {
   return row ? sermonDto(row) : null;
 }
 
+type EventDto = Awaited<ReturnType<typeof eventsForSermon>>[number];
+
+/**
+ * The sermon's preachings grouped by location: one entry per place (place_id and name null for events with no
+ * location, listed last), newest preaching first within it. Groups are ordered by their newest dated preaching.
+ * Every event appears exactly once, so a sermon merged from duplicates shows each location once.
+ */
+function locationGroups(events: EventDto[]) {
+  const groups = new Map<string | null, { place_id: string | null; name: string | null; dates: ReturnType<typeof dateEntry>[] }>();
+  for (const e of events) {
+    const group = groups.get(e.place_id) ?? { place_id: e.place_id, name: e.place_id ? e.place_name : null, dates: [] };
+    group.dates.push(dateEntry(e));
+    groups.set(e.place_id, group);
+  }
+  const newest = (g: { dates: { preached_on: string | null }[] }) => g.dates.find(d => d.preached_on)?.preached_on ?? '';
+  const byDate = (a: { preached_on: string | null }, b: { preached_on: string | null }) =>
+    a.preached_on === b.preached_on ? 0 : a.preached_on === null ? 1 : b.preached_on === null ? -1 : a.preached_on < b.preached_on ? 1 : -1;
+  return [...groups.values()].map(g => ({ ...g, dates: g.dates.sort(byDate) })).sort((a, b) =>
+    Number(a.place_id === null) - Number(b.place_id === null) ||
+    (newest(b) < newest(a) ? -1 : newest(b) > newest(a) ? 1 : 0) ||
+    (a.name ?? '').localeCompare(b.name ?? '') || String(a.place_id).localeCompare(String(b.place_id)));
+}
+
+function dateEntry(e: EventDto) {
+  return {
+    event_id: e.id, preached_on: e.preached_on, date_precision: e.date_precision, raw_date: e.raw_date, occasion: e.occasion,
+    version_id: e.version_id, version_label: e.version_label
+  };
+}
+
 export async function getSermon(c: Ctx): Promise<Response> {
   const row = await loadSermon(c, c.params.sermonId);
   if (!row) return notFound();
@@ -62,7 +92,7 @@ export async function getSermon(c: Ctx): Promise<Response> {
     WHERE v.workspace_id = ? AND v.sermon_id = ? ORDER BY v.created_at, v.id LIMIT 200`)
     .bind(c.workspaceId, row.id).all<VersionRow>();
   const events = await eventsForSermon(c, row.id);
-  return reply(200, { ...sermonDto(row), versions: versions.results || [], preaching_events: events, merged_sermons: merged.results || [] });
+  return reply(200, { ...sermonDto(row), versions: versions.results || [], preaching_events: events, locations: locationGroups(events), merged_sermons: merged.results || [] });
 }
 
 function refStatements(c: Ctx, sermonId: string, refs: string[]): D1PreparedStatement[] {
