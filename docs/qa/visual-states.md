@@ -506,14 +506,14 @@ no-location-counts-manage = navigate /?preview=default&preview_layout=a&state=no
 
 | State | What it shows |
 | --- | --- |
-| `settings-layout-side-rail`, `settings-layout-top-bar`, `settings-layout-original` | Settings > Layout in each layout: only the chosen card has the tinted fill and green border. The other two cards are plain white with a grey border. |
-| `settings-layout-focus-other` | Side rail chosen, keyboard focus on the Top bar card: a green ring around the focused card, which keeps its plain white fill. The chosen card keeps its tint with no ring. |
-| `settings-layout-focus-selected` | Keyboard focus on the chosen card: the ring sits outside its tinted fill and border. On a phone the cards are stacked full width. |
+| `settings-layout-side-rail`, `settings-layout-top-bar`, `settings-layout-original` | Settings > Layout in each layout: all three cards are plain white with no tint. Only the chosen card has a heavier green border and ring (in Original it is the solid green button). The other two have a grey border. |
+| `settings-layout-focus-other` | Side rail chosen, keyboard focus on the Top bar card: a green ring around the focused card, which keeps its plain white fill. The chosen card keeps its heavier green border with no ring. |
+| `settings-layout-focus-selected` | Keyboard focus on the chosen card: the ring sits outside its border, still on a white fill. On a phone the cards are stacked full width. |
 | `settings-layout-focus-top-bar` | The same ring in the Top bar layout, on a card that is not chosen. |
 | `loading-side-rail-library`, `loading-side-rail-locations` | Side rail loading: the Library and Locations heading stays at the top and six skeleton rows fill the full width of the same column. The bars are visible on the white rows. |
 | `loading-top-bar-library` | Top bar loading: heading kept, rows as wide as the page column. |
 | `loading-original-library` | Original loading keeps its own loading skeleton under the original header. |
-| `original-header-one-line` | Original header, Library: on a phone the mark and navigation icons sit on one line and the Sermon Bank wordmark never wraps. |
+| `original-header-one-line` | Original header, Library: on a phone the mark, the Sermon Bank wordmark and the navigation icons share one row and the wordmark never wraps. The Original navigation icons show the same green keyboard focus ring as the other layouts (see `nav-focus-original-*`). |
 | `original-scroll-reset-on-navigation` | Original layout, a long filtered table scrolled down, then Search chosen: Search opens. A full-page capture cannot show the scroll position, so the reset to the top is asserted by `tests/ui-shell.test.mjs` (moving to another page scrolls to the top once) and was measured at both widths (scrollY 1500 before, 0 after). |
 | `top-bar-library-top-padding` | Top bar Library: the heading clears the bar with the same top spacing as the toolbar below it. |
 
@@ -548,7 +548,7 @@ Every state below runs at 1280x800 and 390x844. Re-checked on 2026-12-04 with th
 
 | Area | States |
 | --- | --- |
-| Settings > Layout cards: chosen vs focused, green focus ring, Default card without tint | `settings-layout-side-rail`, `settings-layout-top-bar` (Default unchosen, plain white), `settings-layout-original`, `settings-layout-focus-other`, `settings-layout-focus-selected`, `settings-layout-focus-top-bar` |
+| Settings > Layout cards: chosen vs focused, green focus ring, Default card without tint | `settings-layout-side-rail`, `settings-layout-top-bar` (Default unchosen or chosen, plain white), `settings-layout-original`, `settings-layout-focus-other`, `settings-layout-focus-selected`, `settings-layout-focus-top-bar` |
 | Loading skeleton, header kept, full-width rows | `loading-side-rail-library`, `loading-side-rail-locations`, `loading-top-bar-library`, `loading-original-library` |
 | C top padding, Original mobile header, Original scroll reset | `top-bar-library-top-padding`, `original-header-one-line`, `original-scroll-reset-on-navigation` (the page was at scrollY 1500 before Search was chosen and at 0 after, at both widths) |
 | More than 500 locations: picker and search to detail | `many-add-preaching-picker-501`, `many-add-preaching-picker-last`, `many-search-501-opens-detail`, `many-library-last-location`, `many-library-count-table`, `many-locations-manage-501` |

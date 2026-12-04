@@ -14,7 +14,7 @@
   --warn-bg: #faf4e7;
   --danger: #9b2c2c;
   --danger-bg: #fbeeee;
-  --focus: #1d5fa8;
+  --focus: var(--accent-strong);
   --serif: Georgia, 'Times New Roman', serif;
   --sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --radius: 14px;
@@ -485,8 +485,8 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
   /* The workspace and sign-out controls drop to a second row instead of pushing the page wider than the screen. */
   .header-right { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; }
   .brand { flex: none; }
-  .brand-text { display: none; }
-  .brand-workspace { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* The wordmark stays, on one line. The workspace name under it is hidden so the navigation icons keep the row. */
+  .brand-workspace { display: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .main-nav { order: 0; width: auto; flex: 1; gap: 4px; }
   .main-nav .nav-icon-link { width: 44px; height: 44px; }
   .who { display: none; }
