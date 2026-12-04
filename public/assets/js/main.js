@@ -24,6 +24,7 @@ const app = createApp({
   setHash: hash => { location.hash = hash; },
   today: () => localToday(),
   navigate: url => location.assign(url),
+  scrollToTop: () => window.scrollTo(0, 0),
   initialLayout
 });
 

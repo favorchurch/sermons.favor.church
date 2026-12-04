@@ -325,7 +325,7 @@ test('Sermon detail and Find in notes tab render under layouts A and C with acti
       assert.match(links[0].getAttribute('href'), /^https:\/\/docs\.google\.com\/document\/d\/doc1\/edit$/);
       assert.equal(links[1].getAttribute('href'), 'https://example.test/outline');
 
-      // Notes tab keeps Log preaching button as secondary (btn without btn-primary) and marks Find in notes active.
+      // Both tabs show the same action layout (#35 item 12), and Find in notes is the active tab.
       const notes = notesPanel({
         sermon: sampleSermon,
         route: { id: sampleSermon.id, tab: 'notes', q: 'grace' },
@@ -345,7 +345,7 @@ test('Sermon detail and Find in notes tab render under layouts A and C with acti
       });
       assert.ok(findOne(notesPage, n => n.hasClass('notes-panel')));
       const notesLogBtn = findOne(notesPage, n => n.getAttribute('data-action') === 'log');
-      assert.ok(notesLogBtn.hasClass('btn') && !notesLogBtn.hasClass('btn-primary'));
+      assert.ok(notesLogBtn.hasClass('btn') && notesLogBtn.hasClass('btn-primary'));
       assert.equal(findOne(notesPage, n => n.hasClass('tab-bar')).querySelector('[aria-current="page"]').textContent, 'Find in notes');
       assert.equal(findOne(notesPage, n => n.tag === 'mark').textContent, 'grace');
 
@@ -576,4 +576,45 @@ test('F25, F27, F29: one centred column for every page, a sticky phone dialog fo
   assert.match(wide, /html\[data-layout="a"\] body\s*\{[^}]*linear-gradient\(to right, var\(--theme-paper\)[^}]*var\(--rail-w/);
   const narrow = extractMediaBlock(layout, '@media (max-width: 720px)');
   assert.match(narrow, /html\[data-layout="a"\] \.theme-rail\s*\{[^}]*min-height:\s*0;/);
+});
+
+test('#35 item 12: the sermon detail actions have one layout on the Details and Find in notes tabs', async () => {
+  const { sermonPage } = await import('../public/assets/js/views/sermon.js');
+  const actionsOf = tab => {
+    installFakeDom('a');
+    try {
+      const page = sermonPage({ sermon: sampleSermon, role: 'owner', tab, q: '', notes: document.createElement('div'), edit() {}, logPreaching() {}, archive() {}, restore() {} });
+      const bar = findOne(page, n => n.hasClass('detail-actions'));
+      return bar.children.map(button => [button.getAttribute('data-action'), button.getAttribute('class')]);
+    } finally { delete globalThis.document; }
+  };
+  const details = actionsOf('details');
+  assert.deepEqual(actionsOf('notes'), details, 'same buttons, same classes, whichever tab is open');
+  assert.ok(details.some(([action, cls]) => action === 'log' && /btn-primary/.test(cls)), 'Add preaching is the primary action');
+});
+
+test('#35 item 6: the themed loading page keeps its heading, the rows stay in the same column, and no id pulls focus to it', async () => {
+  const { loadingState } = await import('../public/assets/js/views/states.js');
+  for (const layout of ['a', 'c']) {
+    installFakeDom(layout);
+    try {
+      const page = loadingState('Loading library…', 'Library');
+      assert.ok(page.hasClass('browse-page'));
+      const heading = findOne(page, n => n.tag === 'h1', 'the page heading');
+      assert.ok(heading.hasClass('page-title'));
+      assert.equal(heading.getAttribute('id'), null);
+      const rows = findOne(page, n => n.hasClass('skeleton-list'));
+      assert.equal(rows.getAttribute('aria-busy'), 'true');
+      assert.equal(findAll(rows, n => n.hasClass('skeleton-row')).length, 6);
+      const bare = loadingState('Loading sermon…');
+      assert.ok(bare.hasClass('skeleton-list'), 'a page with no heading of its own gets the rows alone');
+      assert.equal(findAll(bare, n => n.tag === 'h1').length, 0);
+    } finally { delete globalThis.document; }
+  }
+  installFakeDom('original');
+  try {
+    const original = loadingState('Loading library…', 'Library');
+    assert.ok(original.hasClass('state-loading'));
+    assert.equal(findAll(original, n => n.tag === 'h1').length, 0, 'Original keeps its own loading screen');
+  } finally { delete globalThis.document; }
 });

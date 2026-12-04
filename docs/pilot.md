@@ -38,6 +38,10 @@ Work through these in a real browser, on a laptop and then on a phone. Expected 
 11. **Access boundaries.** Open a sermon address from one workspace while signed in as an account with no access to it. Open the app address signed out. [Signed out shows the sign-in page. A workspace you do not belong to shows an access-denied message with no title or count.]
 12. **Keyboard and screen reader.** Tab through the icon navigation (Library, Search, Locations, Settings), then the panel-left toggle at the foot of the side rail, the library, a dialog and the search box. Expand the rail, reload, and collapse it again. [The toggle says Expand or Collapse navigation and reports `aria-expanded`, the labels appear beside the icons while expanded, the choice survives the reload, and the top-bar layout switch is gone while the rail is expanded. On a phone the bar never expands. Each icon has a name and tooltip, visible focus and a selected state. There is a skip link, and dialogs trap focus and return it on close.]
 
+## Layouts
+
+Settings > Layout: Side rail (default), Top bar, Original. The choice is saved to your account.
+
 ## Demo data
 
 `pnpm seed:staging` adds ten fictional sermons, thirteen versions, fourteen preaching events, four places and seven indexed notes to one named staging workspace. Every demo sermon has the tag `demo-data`. It never creates accounts or workspaces, refuses any environment other than staging, and re-running it only adds what is missing. It does not recreate a place you merged away or re-index a version whose consent you revoked.

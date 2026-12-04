@@ -89,6 +89,10 @@ A change applies at once, is written to localStorage, and is sent to the account
 
 `GET /api/workspaces/:id/members` (Owner and Admin, `403` for Editor and Viewer, `404` outside the workspace) returns `{"members":[{"account_id","display_name","email","role","accepted_at"}]}` for every accepted, unrevoked member (no row cap), Owner first. It is the read side of the existing `PATCH /members/:accountUuid`. Pending invitations are not listed.
 
+### Places paging
+
+`GET /places` answers one page at a time. A page carries a top-level `next_cursor` (a string, or `null` on the last page) and the client sends it back as `?cursor=`. `listAllPlaces` in `public/assets/js/data.js` loads every page, takes the No location summary from the first, and still works when the field is absent. The Library directory, Locations management, the Add preaching picker and a location opened from Search all read the list it builds, so none of them stops at the first page. A cursor that repeats, or a chain that does not end, fails the load instead of showing a short list.
+
 ## States and accessibility
 
 - Loading (`role=status`, `aria-busy`), empty, error (`role=alert`, retry), access denied (404/403 from the workspace) and signed out (401, link back to sign-in). A signed-in account with no workspace gets a create-workspace form. Any signed-in account can create one. The name is checked like the server does (3 to 120 characters, trimmed). The header switcher lists the account's workspaces and ends with **New workspace**, which opens a dialog with the same name field. Creating one reloads the workspace list and opens the new workspace.

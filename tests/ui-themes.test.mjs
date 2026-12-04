@@ -273,7 +273,8 @@ test('theme text palettes meet WCAG AA contrast on their surfaces', () => {
   const declOf = selector => {
     const entries = {};
     for (const rule of layoutRules) {
-      if (rule.atRules.length === 0 && rule.selectors.includes(selector)) {
+      // Hover rules live inside @media (hover: hover) so a tap on a phone cannot leave a hover look behind.
+      if (rule.atRules.every(at => at === '@media (hover: hover)') && rule.selectors.includes(selector)) {
         for (const [p, v] of rule.declarations) entries[p.toLowerCase()] = stripImportant(v);
       }
     }
