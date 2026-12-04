@@ -424,3 +424,19 @@ test('a merged address in another workspace, or one that never existed, is still
     assert.deepEqual(dom.replaced, []);
   }
 }));
+
+// The visual states are run by Office with no memory of earlier states, but view choices are saved to the account of
+// the preview user. A state that expects something only the Table view renders must therefore choose Table itself.
+test('visual states that expect the history table or the version column choose Table first, and the stated count is right', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const doc = await readFile(`${root}docs/qa/visual-states.md`, 'utf8');
+  const lines = doc.split('```text')[1].split('```')[0].split('\n').filter(line => line.includes(' = navigate '));
+  // fresh, slow and save-error start from the seeded data with no saved view choice, so only the shared databases matter.
+  const tableOnly = lines.filter(line => /preview=(default|viewer)&/.test(line) && /-> expect .*(\.history-table|\[data-version-used\])/.test(line));
+  assert.ok(tableOnly.length >= 6, 'the version column and click-through states are in the list');
+  for (const line of tableOnly) {
+    const [steps] = line.split(' -> expect ');
+    assert.match(steps, /click \[data-view-option=table\]/, `${line.split(' = ')[0]} chooses Table before it expects the table`);
+  }
+  assert.match(doc, new RegExp(`\\b${lines.length} states, run against`), 'the "How these were verified" count matches the state list');
+});
