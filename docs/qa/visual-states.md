@@ -541,3 +541,14 @@ Screens changed by the places pager and the #35 polish pass. Check each in Origi
 - **Original layout.** [Moving to another page starts at the top of the page. On a phone, Sermon Bank stays on one line in the header.]
 
 Left as they are: the Calendar switcher and Calendar day cells (the Calendar view is gone) and the full-height side rail (already done).
+
+### Where each review finding is captured
+
+Every state below runs at 1280x800 and 390x844. Re-checked on 2026-12-04 with the same Playwright calls as the check above: all of them ran at both widths with no sideways scroll.
+
+| Area | States |
+| --- | --- |
+| Settings > Layout cards: chosen vs focused, green focus ring, Default card without tint | `settings-layout-side-rail`, `settings-layout-top-bar` (Default unchosen, plain white), `settings-layout-original`, `settings-layout-focus-other`, `settings-layout-focus-selected`, `settings-layout-focus-top-bar` |
+| Loading skeleton, header kept, full-width rows | `loading-side-rail-library`, `loading-side-rail-locations`, `loading-top-bar-library`, `loading-original-library` |
+| C top padding, Original mobile header, Original scroll reset | `top-bar-library-top-padding`, `original-header-one-line`, `original-scroll-reset-on-navigation` (the page was at scrollY 1500 before Search was chosen and at 0 after, at both widths) |
+| More than 500 locations: picker and search to detail | `many-add-preaching-picker-501`, `many-add-preaching-picker-last`, `many-search-501-opens-detail`, `many-library-last-location`, `many-library-count-table`, `many-locations-manage-501` |
