@@ -647,12 +647,18 @@ const { createApp } = await import(J('app.js'));
 const { createLibraryClient } = await import(J('data.js'));
 
 /** An api object whose requests run through the real Worker handler as `actor`. */
+let requestsInFlight = 0;
 function realApi(f, actor) {
-  const fetchImpl = async (path, init) => handleRequest(new Request(origin + path, {
-    method: init.method,
-    headers: { ...init.headers, ...(actor ? { cookie: SESSION_COOKIE + '=' + f.tokens[actor] } : {}), ...(init.method === 'GET' ? {} : { origin }) },
-    body: init.body
-  }), f.env);
+  const fetchImpl = async (path, init) => {
+    requestsInFlight++;
+    try {
+      return await handleRequest(new Request(origin + path, {
+        method: init.method,
+        headers: { ...init.headers, ...(actor ? { cookie: SESSION_COOKIE + '=' + f.tokens[actor] } : {}), ...(init.method === 'GET' ? {} : { origin }) },
+        body: init.body
+      }), f.env);
+    } finally { requestsInFlight--; }
+  };
   return createApi({ fetchImpl });
 }
 
@@ -675,7 +681,14 @@ async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = 
   return dom;
 }
 const buttons = (node, label) => all(node, e => e.tag === 'button' && textOf(e).trim() === label);
-const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+// Lets the app finish what a click or navigation started: one short pause, then for as long as any API request is still
+// running (a loaded host can take far longer than a fixed pause), then one more turn so the answer is drawn.
+async function settle() {
+  const pause = () => new Promise(resolve => setTimeout(resolve, 20));
+  await pause();
+  for (let i = 0; i < 1000 && requestsInFlight > 0; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  await pause();
+}
 async function until(check, message) {
   for (let i = 0; i < 100; i++) { if (check()) return; await new Promise(resolve => setTimeout(resolve, 10)); }
   assert.fail(message);

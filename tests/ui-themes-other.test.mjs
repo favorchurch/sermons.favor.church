@@ -102,14 +102,18 @@ const one = (node, predicate, message = 'expected element not found') => {
 };
 const textOf = node => node?.textContent ?? '';
 
+let requestsInFlight = 0;
 function realApi(f, actor, { onCall } = {}) {
   const fetchImpl = async (path, init) => {
     onCall?.(init.method, path);
-    return handleRequest(new Request(origin + path, {
-      method: init.method,
-      headers: { ...init.headers, ...(actor ? { cookie: SESSION_COOKIE + '=' + f.tokens[actor] } : {}), ...(init.method === 'GET' ? {} : { origin }) },
-      body: init.body
-    }), f.env);
+    requestsInFlight++;
+    try {
+      return await handleRequest(new Request(origin + path, {
+        method: init.method,
+        headers: { ...init.headers, ...(actor ? { cookie: SESSION_COOKIE + '=' + f.tokens[actor] } : {}), ...(init.method === 'GET' ? {} : { origin }) },
+        body: init.body
+      }), f.env);
+    } finally { requestsInFlight--; }
   };
   return createApi({ fetchImpl });
 }
@@ -148,7 +152,14 @@ async function withFixture(run) {
 }
 
 
-const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+// One short pause, then for as long as any API request is still running (a loaded host can take far longer than a fixed
+// pause), then one more turn so the answer is drawn.
+async function settle() {
+  const pause = () => new Promise(resolve => setTimeout(resolve, 20));
+  await pause();
+  for (let i = 0; i < 1000 && requestsInFlight > 0; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  await pause();
+}
 const searchDone = dom => all(dom.root, e => e.hasClass('result-group')).length > 0 && all(dom.root, e => e.getAttribute('aria-busy') === 'true').length === 0;
 
 // ---------------------------------------------------------------- helpers

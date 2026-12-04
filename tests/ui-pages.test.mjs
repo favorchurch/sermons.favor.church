@@ -112,6 +112,7 @@ const { createApp } = await import(J('app.js'));
 
 // ---------------------------------------------------------------- app harness (real API handler)
 
+let requestsInFlight = 0;
 function realApi(f, actor, { onCall } = {}) {
   const fetchImpl = async (path, init) => {
     onCall?.(init.method, path);
@@ -121,7 +122,7 @@ function realApi(f, actor, { onCall } = {}) {
       body: init.body
     }), f.env);
   };
-  return createApi({ fetchImpl });
+  return createApi({ fetchImpl: async (...args) => { requestsInFlight++; try { return await fetchImpl(...args); } finally { requestsInFlight--; } } });
 }
 
 async function mountApp(f, actor, { hash = '', api, today = '2026-11-13' } = {}) {
@@ -147,7 +148,14 @@ async function mountApp(f, actor, { hash = '', api, today = '2026-11-13' } = {})
 }
 const buttons = (node, label) => all(node, e => e.tag === 'button' && textOf(e).trim() === label);
 const byAction = (node, action) => all(node, e => e.getAttribute('data-action') === action);
-const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+// One short pause, then for as long as any API request is still running (a loaded host can take far longer than a fixed
+// pause), then one more turn so the answer is drawn.
+async function settle() {
+  const pause = () => new Promise(resolve => setTimeout(resolve, 20));
+  await pause();
+  for (let i = 0; i < 1000 && requestsInFlight > 0; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  await pause();
+}
 const searchDone = dom =>
   all(dom.root, e => e.getAttribute('aria-busy') === 'true').length === 0 &&
   (all(dom.root, e => e.hasClass('result-group')).length > 0 || all(dom.root, e => e.hasClass('inline-error')).length > 0 || /0 results/.test(textOf(dom.root)));
