@@ -74,9 +74,16 @@ async function loadEvent(c: Ctx, id: string): Promise<EventRow | null> {
 }
 
 export async function eventsForSermon(c: Ctx, sermonId: string): Promise<ReturnType<typeof eventDto>[]> {
-  const rows = await c.env.DB.prepare(`${EVENT_SELECT} WHERE e.workspace_id = ? AND e.sermon_id = ?${ORDER} LIMIT 500`)
-    .bind(c.workspaceId, sermonId).all<EventRow>();
-  return (rows.results || []).map(eventDto);
+  // The whole history, in pages: a sermon's latest occasion or a location must never fall off a cap.
+  const PAGE = 500;
+  const events: ReturnType<typeof eventDto>[] = [];
+  for (let offset = 0; ; offset += PAGE) {
+    const rows = await c.env.DB.prepare(`${EVENT_SELECT} WHERE e.workspace_id = ? AND e.sermon_id = ?${ORDER} LIMIT ? OFFSET ?`)
+      .bind(c.workspaceId, sermonId, PAGE, offset).all<EventRow>();
+    const page = rows.results || [];
+    events.push(...page.map(eventDto));
+    if (page.length < PAGE) return events;
+  }
 }
 
 /** Calendar and filtered list. `year` alone covers the year; with `month` it covers that month. */
