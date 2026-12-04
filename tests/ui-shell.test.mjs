@@ -759,8 +759,7 @@ test('Viewer sees no edit controls anywhere, and the server still refuses writes
     assert.equal(buttons(dom.root, 'New location').length, 0);
     assert.match(textOf(dom.root), /view-only access/i);
     dom.go('#/sermons/' + ids.sermon1);
-    await settle();
-    assert.match(textOf(dom.root), /Alpha Hope Sermon/);
+    await until(() => /Alpha Hope Sermon/.test(textOf(dom.root)), 'the sermon page is drawn');
     assert.match(textOf(dom.root), /View-only access/);
     for (const label of ['Edit', 'Add preaching', 'Archive', 'Restore']) assert.equal(buttons(dom.root, label).length, 0, label);
     assert.equal(all(dom.root, e => e.getAttribute('data-action')).length, 0);
@@ -1237,9 +1236,8 @@ test('text from the API is rendered as text, never as markup', async () => {
     assert.ok(textOf(card).includes(nasty));
     assert.equal(all(dom.root, e => e.tag === 'img').length, 0);
     dom.go('#/sermons/' + ids.sermon1);
-    await settle();
+    await until(() => textOf(dom.root).includes(nasty), 'the sermon page is drawn');
     assert.equal(all(dom.root, e => e.tag === 'img').length, 0);
-    assert.ok(textOf(dom.root).includes(nasty));
   } finally { f.db.close(); }
 });
 
