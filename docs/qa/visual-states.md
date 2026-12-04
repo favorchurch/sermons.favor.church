@@ -6,7 +6,7 @@ Every state the visual review needs for the location-first UI, in Office state-s
 
 ## How these were verified
 
-155 states, run against the theme preview at 1280x800 and 390x844:
+165 states, run against the theme preview at 1280x800 and 390x844:
 
 ```sh
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
@@ -24,7 +24,7 @@ Every `click`, `type` and `select` selector matched exactly one element, every `
 - **`navigate`** takes a path with query and hash (`/?preview=...#/library`). A bare hash (`#/library`) works only when the fixture and layout are already right.
 - **`select`** picks a `<select>` option by its visible label: `select #location-sort label:Location A–Z` (also `[name=date_precision]` and `[name=target_place_id]`). `type` fills only a text or date input (dates as `YYYY-MM-DD`) and fails on a `<select>`.
 - **Not expressible in these steps:** pressing a key and using a file picker. Files come from `&preview_file=<kind>` (above). Keyboard focus comes from `&preview_focus=<nav-library|nav-search|nav-locations|nav-settings|rail-toggle|quick-layout|library-location|history-row>`, which focuses that control by script once the app has rendered and keeps it focused for 3 s after it first appears; with no click before it, that focus matches `:focus-visible` exactly as Tab would. A dialog closed by a click returns focus to its opener with a `data-focus-return` ring, so the focus-return states show the same ring a keyboard close does.
-- **Seeded data** (`scripts/theme-preview-data.mjs`): Riverbend Chapel has Grace Enough for Today preached twice (Oct 18 and Jan 11, 2026), the same sermon also at Lakeside Hall, Harborview Hall is empty, one event has no place and one sermon has no event. Grace Enough for Today also has stored PDF notes, so its history rows show the PDF notes indicator. The archived sermon The Old Well, Retired was preached once at Riverbend Chapel (Nov 23, 2025). It is left out of every count and list until the Include archived switch is on.
+- **Seeded data** (`scripts/theme-preview-data.mjs`): Riverbend Chapel has Grace Enough for Today preached twice (Oct 18 and Jan 11, 2026), the same sermon also at Lakeside Hall (Guest edition) and Hilltop Community Center (PDF notes), so it has three locations with three different versions, and a hidden duplicate "Grace Enough for Today (copy)" that was merged into it (its old address is `b1000000-0000-4000-8000-000000000900`), Harborview Hall is empty, one event has no place and one sermon has no event. Grace Enough for Today also has stored PDF notes, so its history rows show the PDF notes indicator. The archived sermon The Old Well, Retired was preached once at Riverbend Chapel (Nov 23, 2025). It is left out of every count and list until the Include archived switch is on.
 - **Hooks:** `data-view` on each page root (`locations`, `location-history`, `locations-manage`, `search`, `sermon-detail`, `settings`), `.dialog-footer` around each dialog's form message and buttons, `data-location-card`, `data-view-option`, `data-action`, `data-dialog` on each dialog (`add-preaching`, `edit-preaching`, `edit-sermon`, `new-sermon`, `new-location`, `edit-location`, `merge-location`, `archive-sermon`, `confirm`), `data-impact` on the merge preview, `data-empty-action` on the blank-workspace actions, `data-state="no-match"` on the search no-match message, `data-include-archived` on the Include archived switch (`#include-archived` on Library and history, `#search-archived` on search), `data-action="toggle-rail"` on the rail toggle and `html[data-rail]` for the rail choice.
 
 ## States
@@ -218,6 +218,18 @@ state-permission-denied-history = navigate /?preview=denied&preview_layout=a&sta
 state-error-search = navigate /?preview=error&preview_layout=a&state=state-error-search#/search?q=grace&scope=everything -> expect .state-error
 state-error-locations = navigate /?preview=error&preview_layout=a&state=state-error-locations#/locations -> expect .state-error
 viewer-search = navigate /?preview=viewer&preview_layout=a&state=viewer-search#/search?q=grace&scope=everything ;; wait [data-search-location] -> expect [data-view=search]
+# Sermon locations, version per occasion and merging
+detail-locations = navigate /?preview=default&preview_layout=a&state=detail-locations#/sermons/b1000000-0000-4000-8000-000000000001 -> expect [data-history-place]
+history-version-column-riverbend = navigate /?preview=default&preview_layout=a&state=history-version-column-riverbend#/locations/d1000000-0000-4000-8000-000000000001 -> expect [data-version-used]
+history-version-column-lakeside = navigate /?preview=default&preview_layout=a&state=history-version-column-lakeside#/locations/d1000000-0000-4000-8000-000000000002 -> expect [data-version-used]
+history-version-rows = navigate /?preview=default&preview_layout=a&state=history-version-rows#/locations/d1000000-0000-4000-8000-000000000002 ;; click [data-view-option=rows] -> expect .history-quick-rows
+history-version-covers = navigate /?preview=default&preview_layout=a&state=history-version-covers#/locations/d1000000-0000-4000-8000-000000000002 ;; click [data-view-option=covers] -> expect .history-cards-grid
+merge-sermon-dialog = navigate /?preview=default&preview_layout=a&state=merge-sermon-dialog#/sermons/b1000000-0000-4000-8000-000000000002 ;; click [data-action=merge-sermon] -> expect [data-dialog=merge-sermon]
+merge-sermon-preview = navigate /?preview=default&preview_layout=a&state=merge-sermon-preview#/sermons/b1000000-0000-4000-8000-000000000002 ;; click [data-action=merge-sermon] ;; select [name=target_sermon_id] label:Grace Enough for Today ;; click [data-action=preview] ;; wait [data-impact] -> expect [data-impact]
+merge-sermon-confirmed = navigate /?preview=fresh&preview_layout=a&state=merge-sermon-confirmed#/sermons/b1000000-0000-4000-8000-000000000002 ;; click [data-action=merge-sermon] ;; select [name=target_sermon_id] label:Grace Enough for Today ;; click [data-action=preview] ;; wait [data-impact] ;; click [data-dialog=merge-sermon] [data-action=submit] ;; wait #toast:not(:empty) -> expect #toast:not(:empty)
+merge-sermon-error = navigate /?preview=save-error&preview_layout=a&state=merge-sermon-error#/sermons/b1000000-0000-4000-8000-000000000002 ;; click [data-action=merge-sermon] ;; select [name=target_sermon_id] label:Grace Enough for Today ;; click [data-action=preview] ;; wait [data-dialog=merge-sermon] .form-error:not([hidden]) -> expect [data-dialog=merge-sermon] .form-error:not([hidden])
+viewer-detail-no-merge = navigate /?preview=viewer&preview_layout=a&state=viewer-detail-no-merge#/sermons/b1000000-0000-4000-8000-000000000002 -> expect [data-view=sermon-detail]
+merged-address-opens-survivor = navigate /?preview=default&preview_layout=a&state=merged-address-opens-survivor#/sermons/b1000000-0000-4000-8000-000000000900 ;; wait #toast:not(:empty) -> expect [data-history-place]
 ```
 
 ## What each state shows
@@ -461,3 +473,19 @@ viewer-search = navigate /?preview=viewer&preview_layout=a&state=viewer-search#/
 | `state-error-search` | Error with Try again on Search. |
 | `state-error-locations` | Error with Try again on Locations management. |
 | `viewer-search` | Search as a Viewer: grouped results with no write controls. |
+
+### Sermon locations, version per occasion and merging
+
+| State | What it shows |
+| --- | --- |
+| `detail-locations` | Grace Enough for Today opened with no location context: Preaching history lists every location it was preached at (Riverbend Chapel twice, Lakeside Hall once, Hilltop Community Center once), each with its dates, its count (`1 preaching`, `2 preachings`) and the version used (`Version: Original manuscript`, `Guest edition`, `PDF notes`). Each location name links to that location's history. "Locations" in the Record panel reads 3 locations. Captured at desktop and phone width. |
+| `history-version-column-riverbend` | Table: the new Version used column beside Dates preached here. Grace Enough for Today has two dates here, each with its version on the same line (Original manuscript twice). Actions stays last for Editors. On a phone the cells stack with their labels. |
+| `history-version-column-lakeside` | Table at Lakeside Hall: Grace Enough for Today shows Guest edition, other sermons show Original manuscript. |
+| `history-version-rows` | Quick rows at Lakeside Hall: the versions used here are part of each row's second line (`Version: Guest edition`). |
+| `history-version-covers` | Covers at Lakeside Hall: a `Version: ...` line under the preaching count on each card. |
+| `merge-sermon-dialog` | Walking on Water opened as an Owner: the **Merge into…** action sits with Edit and Archive. Its dialog is open with the Merge into list (no archived sermon, not the sermon itself), Show what will change, and Merge sermons disabled, with focus on the Merge into list. |
+| `merge-sermon-preview` | Dry-run preview for merging Walking on Water into Grace Enough for Today: it will move 1 preaching (Riverbend Chapel), move 1 version, rename the version "Original manuscript" to "Original manuscript (Riverbend Chapel)" because the target has one with that name, add 1 Scripture reference, hide the merged sermon and keep its old address working. Nothing is written. Merge sermons is now enabled. |
+| `merge-sermon-confirmed` | Fresh fixture: the same merge confirmed. The toast "Merged into “Grace Enough for Today”." shows, the address is Grace Enough for Today's, and its history now also lists the moved preaching and the renamed version. |
+| `merge-sermon-error` | Save-error fixture: the server refuses (the preview request fails). The plain-language message shows beside the buttons, Merge sermons stays disabled and the dialog stays open. The same box shows "changed while you were working" when the confirm is refused with `sermon_changed`. |
+| `viewer-detail-no-merge` | A Viewer on the same sermon: "View-only access", no Merge into… (or any other write action). |
+| `merged-address-opens-survivor` | The old address of a merged duplicate (`#/sermons/<merged id>`): Grace Enough for Today opens with the toast "That address belonged to a sermon that was merged. Showing “Grace Enough for Today”." No error or not-found page, and the address bar now shows the survivor's address (Back does not return to the old one). |

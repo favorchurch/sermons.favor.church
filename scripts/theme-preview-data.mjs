@@ -4,6 +4,8 @@
 /** Storage key of the seeded PDF notes for Grace Enough for Today; the preview server stores a PDF under it. */
 export const PREVIEW_PDF_KEY = 'preview/grace-enough-for-today.pdf';
 export const PREVIEW_OWNER = { id: 'a1000000-0000-4000-8000-000000000001', email: 'preview@example.test', name: 'Preview Owner' };
+/** A sermon that was merged into Grace Enough for Today: its old address redirects to the survivor. */
+export const PREVIEW_MERGED_SERMON_ID = 'b1000000-0000-4000-8000-000000000900';
 const uuid = n => `b1000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 const SERMONS = [
@@ -75,11 +77,25 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
   const firstVersion = 'e1000000-0000-4000-8000-000000000001';
   db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision,occasion) VALUES (?,?,?,?,?,?,'exact',?)",
     [uuid(++eventSeq), workspaces[0].id, firstSermon, firstVersion, placeId('Riverbend Chapel'), '2026-01-11', 'New Year Sunday']);
+  // Sermon 1 is preached at three locations, each with a different version: the original at Riverbend Chapel,
+  // a shorter guest edition at Lakeside Hall and the stored PDF notes at Hilltop Community Center.
+  const guestVersion = 'e1000000-0000-4000-8000-000000000102';
+  db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,google_document_id,index_consent_by,index_consent_at,indexing_state) VALUES (?,?,?,'Guest edition','google_doc',?,?,CURRENT_TIMESTAMP,'indexed')",
+    [guestVersion, workspaces[0].id, firstSermon, 'previewGuestEditionDoc01', owner.id]);
   db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision,occasion) VALUES (?,?,?,?,?,?,'exact',?)",
-    [uuid(++eventSeq), workspaces[0].id, firstSermon, firstVersion, placeId('Lakeside Hall'), '2026-08-23', 'Guest Sunday']);
+    [uuid(++eventSeq), workspaces[0].id, firstSermon, guestVersion, placeId('Lakeside Hall'), '2026-08-23', 'Guest Sunday']);
   // Sermon 1 also has stored PDF notes, so its history rows show the PDF notes indicator.
+  const pdfVersion = 'e1000000-0000-4000-8000-000000000101';
   db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,r2_object_key,indexing_state) VALUES (?,?,?,'PDF notes','pdf',?,'not_indexed')",
-    ['e1000000-0000-4000-8000-000000000101', workspaces[0].id, firstSermon, PREVIEW_PDF_KEY]);
+    [pdfVersion, workspaces[0].id, firstSermon, PREVIEW_PDF_KEY]);
+  db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision,occasion) VALUES (?,?,?,?,?,?,'exact',?)",
+    [uuid(++eventSeq), workspaces[0].id, firstSermon, pdfVersion, placeId('Hilltop Community Center'), '2026-11-29', 'Pilot weekend']);
+  // A duplicate of Sermon 1 that was merged into it: hidden like a deleted sermon and kept as an alias, so its old
+  // address (PREVIEW_MERGED_SERMON_ID) still opens Grace Enough for Today.
+  db.execute("INSERT INTO sermons(id,workspace_id,title,scripture_passage,series_name,description,deleted_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP)",
+    [PREVIEW_MERGED_SERMON_ID, workspaces[0].id, 'Grace Enough for Today (copy)', '2 Corinthians 12:7-10', 'Enough', 'A duplicate entry, merged into the original.']);
+  db.execute("INSERT INTO sermon_merges(id,workspace_id,source_sermon_id,target_sermon_id,merged_by_account_id,plan_json,moved_version_count,moved_event_count,moved_reference_count) VALUES (?,?,?,?,?,?,0,0,0)",
+    ['f1000000-0000-4000-8000-000000000001', workspaces[0].id, PREVIEW_MERGED_SERMON_ID, firstSermon, owner.id, JSON.stringify({ versions: [], events: [], references: [] })]);
   // An archived sermon preached at Riverbend Chapel: counted and listed only with the Include archived switch on.
   const archivedId = uuid(++sermonNo);
   const archivedVersion = `e1000000-0000-4000-8000-${String(sermonNo).padStart(12, '0')}`;

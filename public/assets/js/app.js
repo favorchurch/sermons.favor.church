@@ -22,12 +22,13 @@ import { shapeSearch, stagesFor } from './search-model.js';
 import { settingsPage } from './views/settings.js';
 import { joinForm } from './views/join.js';
 import { loadingState, emptyState, errorState, deniedState } from './views/states.js';
+import { canEdit } from './permissions.js';
 import {
-  addPreachingDialog, confirmArchiveDialog, editEventDialog, editSermonDialog, locationDialog,
+  addPreachingDialog, confirmArchiveDialog, editEventDialog, editSermonDialog, locationDialog, mergeSermonDialog,
   mergeLocationDialog, newDraftDialog, newWorkspaceDialog, workspaceNameError, workspaceNameField
 } from './views/dialogs.js';
 
-export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, today, navigate, initialLayout, prefs = createPrefs({ api }) }) {
+export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, replaceHash = setHash, today, navigate, initialLayout, prefs = createPrefs({ api }) }) {
   const savedLayout = prefs.get('layout');
   const bootLayout = isLayout(savedLayout) ? savedLayout : isLayout(initialLayout) ? initialLayout : readLayoutCookie();
   const state = {
@@ -302,7 +303,16 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   async function loadDetail(id, quiet) {
     try {
       const sermon = await client.getSermon(id);
-      if (detail?.id === id) detail = { id, phase: 'ready', sermon };
+      if (detail?.id === id && sermon.id !== id) {
+        // The API followed a merged-away sermon's old id to the survivor: show the survivor at its own address.
+        detail = { id: sermon.id, phase: 'ready', sermon };
+        const route = currentRoute();
+        if (route.name === 'sermon' && route.id === id) {
+          toast(`That address belonged to a sermon that was merged. Showing “${sermon.title}”.`);
+          replaceHash(hrefFor({ ...route, id: sermon.id }));
+          return;
+        }
+      } else if (detail?.id === id) detail = { id, phase: 'ready', sermon };
     } catch (error) {
       if (detail?.id !== id) return;
       if (quiet && detail.phase === 'ready') { toast(describeError(error)); return; }
@@ -508,6 +518,19 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
         client, event, places: state.places, versions: sermon.versions || [],
         onSaved: done('Preaching updated.')
       }),
+      mergeSermon: canEdit(state.role) ? () => mergeSermonDialog({
+        client, sermon, places: state.places,
+        others: state.items.filter(s => s.id !== sermon.id && !s.archived_at),
+        onDone: async merged => {
+          const survivor = merged?.target;
+          toast(survivor ? `Merged into “${survivor.title}”.` : 'Sermons merged.');
+          await refreshLibrary();
+          if (survivor) {
+            detail = null;
+            setHash(sermonHref(survivor.id, route.loc ? { loc: route.loc } : {}));
+          } else render();
+        }
+      }) : null,
       archive: () => confirmArchiveDialog({ client, sermon, restore: false, onDone: done('Sermon archived.') }),
       restore: () => confirmArchiveDialog({ client, sermon, restore: true, onDone: done('Sermon restored.') })
     });

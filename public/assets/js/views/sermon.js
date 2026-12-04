@@ -102,7 +102,9 @@ function historyGroupsView(events, labels, { currentLoc, editor, editEvent, arch
       h('div', { class: 'history-group-head' },
         h('a', { class: 'history-place-link', href: locationHref(group.placeId) },
           lineIcon('pin', 15), group.placeName),
-        group.isCurrent ? h('span', { class: 'pill' }, 'Current location') : null),
+        h('span', { class: 'history-group-meta' },
+          h('span', { class: 'muted' }, plural(group.events.length, 'preaching')),
+          group.isCurrent ? h('span', { class: 'pill' }, 'Current location') : null)),
       h('ol', { class: 'timeline' },
         ...group.events.map(event => occasionLine(event, labels.get(event.version_id), { editor, editEvent }))))));
 }
@@ -115,6 +117,12 @@ function tabContext(route) {
     ctx.searchReturn = route.searchReturn;
   }
   return ctx;
+}
+
+/** Merge into…: Editors only (the API refuses everyone else). Opens a dry-run preview before anything moves. */
+function mergeButton(ctx, icon) {
+  return h('button', { type: 'button', class: 'btn', 'data-action': 'merge-sermon', onclick: ctx.mergeSermon },
+    icon ? lineIcon('merge', 16) : null, 'Merge into…');
 }
 
 function sermonTabs(sermon, tab, q, route, className = 'view-tabs sermon-tabs') {
@@ -149,6 +157,7 @@ function themedSermonPage(ctx, { editor, labels, events }) {
         ? h('div', { class: 'detail-actions' },
           sermon.archived_at ? null : h('button', { type: 'button', class: onNotes ? 'btn' : 'btn btn-primary', 'data-action': 'log', onclick: ctx.logPreaching }, lineIcon('plus', 16), 'Add preaching'),
           h('button', { type: 'button', class: 'btn', 'data-action': 'edit', onclick: ctx.edit }, lineIcon('edit', 16), 'Edit'),
+          ctx.mergeSermon ? mergeButton(ctx, true) : null,
           h('button', { type: 'button', class: 'btn', 'data-action': sermon.archived_at ? 'restore' : 'archive', onclick: sermon.archived_at ? ctx.restore : ctx.archive },
             lineIcon('archive', 16), sermon.archived_at ? 'Restore' : 'Archive'))
         : h('span', { class: 'pill' }, 'View-only access')),
@@ -200,6 +209,7 @@ export function sermonPage(ctx) {
       editor
         ? h('div', { class: 'detail-actions' },
           h('button', { type: 'button', class: 'btn', 'data-action': 'edit', onclick: ctx.edit }, 'Edit'),
+          ctx.mergeSermon ? mergeButton(ctx, false) : null,
           sermon.archived_at ? null : h('button', { type: 'button', class: 'btn', 'data-action': 'log', onclick: ctx.logPreaching }, 'Add preaching'),
           h('button', { type: 'button', class: 'btn', 'data-action': sermon.archived_at ? 'restore' : 'archive', onclick: sermon.archived_at ? ctx.restore : ctx.archive },
             sermon.archived_at ? 'Restore' : 'Archive'))

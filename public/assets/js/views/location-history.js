@@ -24,6 +24,20 @@ function datesList(row) {
       event.date_precision === 'needs_review' ? [' ', h('span', { class: 'pill pill-warn' }, 'Needs review')] : null)));
 }
 
+/** The version each occasion used, in the same order as the dates beside it. */
+function versionsList(row) {
+  if (!row.events.length) return h('span', { class: 'muted' }, '—');
+  return h('div', { class: 'dates-stack' },
+    ...row.events.map(event => h('span', { class: 'date-entry', 'data-version-used': '' },
+      event.version_label || h('span', { class: 'muted' }, 'No version'))));
+}
+
+/** One line for rows and cards: the distinct versions used here, or nothing when no occasion names one. */
+function versionSummary(row) {
+  const labels = [...new Set(row.events.map(event => event.version_label).filter(Boolean))];
+  return labels.length ? `Version: ${labels.join(', ')}` : '';
+}
+
 /** Edit sermon from a history row or card: the editor opens over this view, never in Settings. */
 function editSermonButton(row, editSermon) {
   return h('button', {
@@ -35,7 +49,7 @@ function editSermonButton(row, editSermon) {
 }
 
 function historyTable(rows, locId, { navigate, editSermon }) {
-  const head = ['Sermon', 'Scripture', 'Dates preached here', 'Times here', 'Notes', ...(editSermon ? ['Actions'] : [])];
+  const head = ['Sermon', 'Scripture', 'Dates preached here', 'Version used', 'Times here', 'Notes', ...(editSermon ? ['Actions'] : [])];
   return h('div', { class: 'table-wrap' },
     h('table', { class: 'sermon-table history-table' },
       h('caption', { class: 'sr-only' }, 'Preaching history'),
@@ -54,6 +68,7 @@ function historyTable(rows, locId, { navigate, editSermon }) {
           row.sermon.archived_at ? [' ', h('span', { class: 'pill pill-warn' }, 'Archived')] : null),
         h('td', { 'data-label': 'Scripture' }, row.sermon.scripture_references?.join('; ') || '—'),
         h('td', { 'data-label': 'Dates preached here', class: 'tabular' }, datesList(row)),
+        h('td', { 'data-label': 'Version used' }, versionsList(row)),
         h('td', { 'data-label': 'Times here', class: 'num tabular' }, String(row.countHere)),
         h('td', { 'data-label': 'Notes' }, notesIndicator(row)),
         editSermon ? h('td', { 'data-label': 'Actions', class: 'actions-cell' }, editSermonButton(row, editSermon)) : null);
@@ -67,7 +82,7 @@ function historyQuickRows(rows, locId) {
       const dateText = row.events.length
         ? row.events.map(e => formatWhenShort(e.preached_on, e.date_precision)).join(' · ')
         : 'No preaching date yet';
-      const sub = [row.sermon.scripture_references?.join('; '), dateText].filter(Boolean).join(' · ');
+      const sub = [row.sermon.scripture_references?.join('; '), dateText, versionSummary(row)].filter(Boolean).join(' · ');
       return h('li', null,
         h('a', { class: 'quick-row history-quick-row', href },
           sermonMiniArt(row.sermon),
@@ -95,6 +110,7 @@ function historyCovers(rows, locId, { editSermon } = {}) {
           sermon.scripture_references?.length ? h('p', { class: 'card-scripture' }, sermon.scripture_references.join(' · ')) : null,
           h('p', { class: 'card-meta' }, lastText),
           h('p', { class: 'card-meta' }, `${plural(row.countHere, 'preaching')} here`, row.hasNotes ? ' · PDF notes' : ''),
+          versionSummary(row) ? h('p', { class: 'card-meta' }, versionSummary(row)) : null,
           sermon.archived_at ? h('span', { class: 'pill pill-warn' }, 'Archived') : null,
           editSermon ? editSermonButton(row, editSermon) : null));
     }));

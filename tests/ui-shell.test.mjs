@@ -1224,7 +1224,7 @@ test('text from the API is rendered as text, never as markup', async () => {
     assert.ok(textOf(card).includes(nasty));
     assert.equal(all(dom.root, e => e.tag === 'img').length, 0);
     dom.go('#/sermons/' + ids.sermon1);
-    await settle();
+    await until(() => all(dom.root, e => e.getAttribute('data-view') === 'sermon-detail').length === 1, 'the detail is shown');
     assert.equal(all(dom.root, e => e.tag === 'img').length, 0);
     assert.ok(textOf(dom.root).includes(nasty));
   } finally { f.db.close(); }

@@ -366,6 +366,7 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .history-group { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 8px; }
 .history-group:first-child { border-top: 0; padding-top: 0; }
 .history-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.history-group-meta { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; }
 .history-place-link { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; text-decoration: none; color: var(--accent-strong); }
 .history-place-link:hover { text-decoration: underline; }
 .timeline-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }

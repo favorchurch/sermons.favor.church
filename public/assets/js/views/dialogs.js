@@ -720,6 +720,85 @@ export function mergeLocationDialog({ client, place, others, onDone }) {
   return opened;
 }
 
+function sermonImpactBox(impact, source, target, places) {
+  const placeNames = [...new Set((impact.events_to_move || []).map(e => (places.find(p => p.id === e.place_id)?.display_name) || 'No location'))];
+  const renamed = (impact.versions_to_move || []).filter(v => v.renamed);
+  const kept = impact.references_kept_on_source || [];
+  const events = impact.events_to_move || [];
+  const versions = impact.versions_to_move || [];
+  return h('div', { class: 'impact', role: 'status', 'data-impact': '' },
+    h('p', null, h('strong', null, `Merging “${source.title}” into “${target.title}” will:`)),
+    h('ul', { class: 'bullets' },
+      h('li', null, events.length
+        ? `move ${plural(events.length, 'preaching')} (${placeNames.join(', ')}) to “${target.title}”`
+        : 'move no preachings'),
+      h('li', null, versions.length ? `move ${plural(versions.length, 'version')}: ${versions.map(v => v.label).join(', ')}` : 'move no versions'),
+      ...renamed.map(v => h('li', { 'data-renamed': '' }, `rename the version “${v.label}” to “${v.new_label}”, because “${target.title}” already has one with that name`)),
+      h('li', null, (impact.references_to_move || []).length
+        ? `add ${plural(impact.references_to_move.length, 'Scripture reference')}: ${impact.references_to_move.map(r => r.text).join('; ')}`
+        : 'add no Scripture references'),
+      kept.length ? h('li', null, `not add ${kept.join('; ')}, which “${target.title}” already has`) : null,
+      h('li', null, `hide “${source.title}”. Its old address keeps working and opens “${target.title}”.`)),
+    h('p', { class: 'hint' }, 'Nothing is deleted, and the merge is recorded so it can be put back.'));
+}
+
+/** The list entry for a possible target. Duplicates usually share a title, so a title that appears twice also gets its Scripture and preaching count. */
+function sermonOptionLabel(sermon, all) {
+  const same = all.filter(s => s.title.trim().toLowerCase() === sermon.title.trim().toLowerCase()).length > 1;
+  if (!same) return sermon.title;
+  const scripture = sermon.scripture_references?.join('; ') || 'no Scripture';
+  return `${sermon.title} (${scripture}, ${plural(sermon.preachCount ?? 0, 'preaching')})`;
+}
+
+/** Fold this sermon into another, requiring a dry-run preview of the chosen target first. */
+export function mergeSermonDialog({ client, sermon, others, places = [], onDone }) {
+  const target = field({
+    label: 'Merge into', name: 'target_sermon_id', required: true, autofocus: true,
+    hint: 'Choose the sermon to keep. This one is merged into it and hidden.',
+    children: [h('option', { value: '' }, 'Choose a sermon…'), ...others.map(s => h('option', { value: s.id }, sermonOptionLabel(s, [...others, sermon])))]
+  });
+  const preview = h('div', { class: 'impact-slot' });
+  const formError = formErrorBox();
+  const dialogApi = { close: () => {} };
+  const { submit, node } = actions(dialogApi, 'Merge sermons', { danger: true });
+  submit.setAttribute('disabled', '');
+  const previewButton = h('button', { type: 'button', class: 'btn', 'data-action': 'preview' }, 'Show what will change');
+  let previewed = null;
+  let merged = null;
+  const reset = () => { previewed = null; preview.replaceChildren(); submit.setAttribute('disabled', ''); formError.setAttribute('hidden', ''); };
+  target.control.addEventListener('change', reset);
+  previewButton.addEventListener('click', async () => {
+    const chosen = target.control.value;
+    target.setError('');
+    formError.setAttribute('hidden', '');
+    if (!chosen) { target.setError('Choose the sermon to merge into.'); target.control.focus(); return; }
+    previewButton.setAttribute('disabled', '');
+    try {
+      const impact = await client.previewSermonMerge(sermon.id, chosen);
+      if (target.control.value !== chosen) return;
+      previewed = chosen;
+      preview.replaceChildren(sermonImpactBox(impact, sermon, others.find(s => s.id === chosen), places));
+      submit.removeAttribute('disabled');
+    } catch (error) {
+      formError.textContent = describeError(error);
+      setHidden(formError, false);
+    } finally { previewButton.removeAttribute('disabled'); }
+  });
+  const form = h('form', { novalidate: true },
+    h('p', null, `Merge “${sermon.title}” (${plural(sermon.preaching_events?.length || 0, 'preaching')}) into another sermon.`),
+    target.wrapper, h('div', null, previewButton), preview, dialogFooter(formError, node));
+  const opened = openDialog({ title: 'Merge into another sermon', body: form, name: 'merge-sermon' });
+  dialogApi.close = opened.close;
+  wireForm({
+    form, submit, formError, dialog: opened, onDone: () => onDone?.(merged), fields: { target_sermon_id: target },
+    save: async () => {
+      if (!previewed || previewed !== target.control.value) { target.setError('Show what will change first.'); throw new Handled(); }
+      merged = await client.mergeSermon(sermon.id, previewed);
+    }
+  });
+  return opened;
+}
+
 export function confirmArchiveDialog({ client, sermon, restore, onDone }) {
   const formError = formErrorBox();
   const dialogApi = { close: () => {} };

@@ -1,0 +1,415 @@
+// T2: a sermon's detail lists every location it was preached at, a location history shows the version used per
+// occasion, and Editors can merge a duplicate sermon into another after a dry-run preview. The app runs under the
+// small fake DOM against the real API handler and in-memory D1.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { handleRequest } from '../src/auth/app.ts';
+import { SESSION_COOKIE } from '../src/auth/security.ts';
+import { fixture, ids, origin } from './helpers/library-fixture.mjs';
+import { FakeDocument, FakeElement, all, one, textOf } from './helpers/fake-dom.mjs';
+import { DatabaseMock } from './helpers/d1.mjs';
+import { PREVIEW_MERGED_SERMON_ID, seedPreviewData } from '../scripts/theme-preview-data.mjs';
+
+const root = new URL('../', import.meta.url).pathname;
+const J = path => `${root}public/assets/js/${path}`;
+const { createApp } = await import(J('app.js'));
+const { createApi, describeError, ApiError } = await import(J('api.js'));
+
+const uuid = (group, n) => `${group}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const x = {
+  lake: uuid('e', 11), hill: uuid('e', 12),
+  vShort: uuid('d', 11), vGuest: uuid('d', 12), vDup: uuid('d', 13),
+  dup: uuid('c', 11), archived: uuid('c', 12),
+  eLake: uuid('f', 11), eHill: uuid('f', 12), eDup: uuid('f', 13)
+};
+
+/** Sermon 1 (Alpha Hope Sermon) at three locations with a different version at each, a duplicate whose version label collides, and an archived sermon. */
+function seed(f) {
+  const db = f.db;
+  db.execute('INSERT INTO places(id,workspace_id,display_name) VALUES (?,?,?),(?,?,?)', [x.lake, ids.w1, 'Lakeside Hall', x.hill, ids.w1, 'Hilltop Hall']);
+  db.execute('INSERT INTO sermons(id,workspace_id,title,scripture_passage) VALUES (?,?,?,?)', [x.dup, ids.w1, 'Alpha Hope Sermon (copy)', 'John 3:16; Psalm 23']);
+  db.execute("INSERT INTO sermons(id,workspace_id,title,scripture_passage,archived_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)", [x.archived, ids.w1, 'Archived Hope', 'Isaiah 40']);
+  db.execute('INSERT INTO sermon_scripture_refs(workspace_id,sermon_id,position,reference_text) VALUES (?,?,0,?),(?,?,1,?)', [ids.w1, x.dup, 'John 3:16', ids.w1, x.dup, 'Psalm 23']);
+  db.execute('INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,google_document_id) VALUES (?,?,?,?,?,?),(?,?,?,?,?,?),(?,?,?,?,?,?)',
+    [x.vShort, ids.w1, ids.sermon1, 'Short edition', 'google_doc', 'alphaShortDoc01', x.vGuest, ids.w1, ids.sermon1, 'Guest notes', 'google_doc', 'alphaGuestDoc01', x.vDup, ids.w1, x.dup, 'Original Alpha', 'google_doc', 'alphaDupDoc0001']);
+  db.execute('INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?,?),(?,?,?,?,?,?,?),(?,?,?,?,?,?,?)',
+    [x.eLake, ids.w1, ids.sermon1, x.vShort, x.lake, '2025-06-01', 'exact', x.eHill, ids.w1, ids.sermon1, x.vGuest, x.hill, '2025-09-14', 'exact',
+      x.eDup, ids.w1, x.dup, x.vDup, x.lake, '2025-10-05', 'exact']);
+}
+
+/** Runs requests through the real Worker handler as `actor`. Like a browser, it follows a redirect (the merged-sermon 307) to the new path. */
+function realApi(f, actor, calls = [], { intercept = null } = {}) {
+  const send = async (path, init) => {
+    calls.push(init.method + ' ' + path + (init.body ? ' ' + init.body : ''));
+    const stubbed = intercept?.(path, init);
+    if (stubbed) return stubbed;
+    return handleRequest(new Request(origin + path, {
+      method: init.method,
+      headers: { ...init.headers, cookie: SESSION_COOKIE + '=' + f.tokens[actor], ...(init.method === 'GET' ? {} : { origin }) },
+      body: init.body
+    }), f.env);
+  };
+  const fetchImpl = async (path, init) => {
+    for (let hops = 0; ; hops++) {
+      const response = await send(path, init);
+      const location = response.headers.get('location');
+      if (response.status !== 307 || !location || hops >= 5) return response;
+      path = location;
+    }
+  };
+  return createApi({ fetchImpl });
+}
+
+async function mountApp(f, actor, { hash = '', layout = 'original', api = realApi(f, actor) } = {}) {
+  const document = new FakeDocument();
+  document.documentElement = new FakeElement(document, 'html');
+  document.documentElement.setAttribute('data-layout', layout);
+  globalThis.document = document;
+  const dom = { document, root: document.make('main'), header: document.make('header'), toast: document.make('div'), replaced: [] };
+  let current = hash;
+  let app;
+  app = createApp({
+    api, root: dom.root, headerRoot: dom.header, announcer: document.make('div'), toastRoot: dom.toast,
+    getHash: () => current,
+    setHash: next => { current = next; app.render(); },
+    replaceHash: next => { dom.replaced.push(next); current = next; app.render(); },
+    storage: { get: () => null, set() {} }, today: () => '2026-11-13', navigate() {}, initialLayout: layout
+  });
+  dom.go = next => { current = next; app.render(); };
+  dom.hash = () => current;
+  dom.app = app;
+  document.body.append(dom.root);
+  await app.start();
+  return dom;
+}
+
+const byAction = (node, action) => all(node, e => e.getAttribute('data-action') === action);
+const buttons = (node, label) => all(node, e => e.tag === 'button' && textOf(e).trim() === label);
+const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+async function until(check, message) {
+  for (let i = 0; i < 150; i++) { if (check()) return; await new Promise(resolve => setTimeout(resolve, 10)); }
+  assert.fail(message);
+}
+const openDialog = dom => one(dom.document.body, e => e.tag === 'dialog' && e.open, 'expected an open dialog');
+const noDialog = dom => all(dom.document.body, e => e.tag === 'dialog' && e.open).length === 0;
+const detailTitle = dom => textOf(dom.root.querySelector('#sermon-title'));
+const historyPlaces = dom => all(dom.root, e => e.hasAttribute('data-history-place'));
+const sermonHash = id => '#/sermons/' + id;
+
+async function withFixture(run) {
+  const f = await fixture();
+  seed(f);
+  try { await run(f); await settle(); } finally { f.db.close(); delete globalThis.document; }
+}
+
+/** Open Merge into… on the duplicate, choose Alpha Hope Sermon, and preview. */
+async function previewMerge(dom, targetId = ids.sermon1) {
+  byAction(dom.root, 'merge-sermon')[0].dispatch('click');
+  const dialog = openDialog(dom);
+  const select = one(dialog, e => e.tag === 'select');
+  select.value = targetId;
+  select.dispatch('change');
+  byAction(dialog, 'preview')[0].dispatch('click');
+  await until(() => all(dialog, e => e.hasClass('impact')).length === 1, 'the preview is shown');
+  return dialog;
+}
+
+// ================================================================= preview fixture data
+
+test('the preview data has a sermon preached at three locations with different versions, and a merged duplicate', () => {
+  const db = new DatabaseMock();
+  try {
+    seedPreviewData(db);
+    const grace = 'b1000000-0000-4000-8000-000000000001';
+    const events = db.query('SELECT place_id, version_id FROM preaching_events WHERE sermon_id = ?', [grace]);
+    assert.equal(new Set(events.map(e => e.place_id)).size, 3, 'three locations');
+    assert.equal(new Set(events.map(e => e.version_id)).size, 3, 'three different versions');
+    assert.ok(events.every(e => e.version_id), 'every occasion names its version');
+    const versions = db.query('SELECT v.label FROM preaching_events e JOIN sermon_versions v ON v.id = e.version_id WHERE e.sermon_id = ?', [grace]).map(r => r.label);
+    assert.deepEqual([...new Set(versions)].sort(), ['Guest edition', 'Original manuscript', 'PDF notes']);
+    const copy = db.query('SELECT title, deleted_at FROM sermons WHERE id = ?', [PREVIEW_MERGED_SERMON_ID])[0];
+    assert.match(copy.title, /\(copy\)/);
+    assert.ok(copy.deleted_at, 'the merged duplicate is hidden');
+    const merge = db.query('SELECT target_sermon_id, unmerged_at FROM sermon_merges WHERE source_sermon_id = ?', [PREVIEW_MERGED_SERMON_ID]);
+    assert.deepEqual(merge.map(m => [m.target_sermon_id, m.unmerged_at]), [[grace, null]], 'an active alias of Grace Enough for Today');
+  } finally { db.close(); }
+});
+
+// ================================================================= detail: every location
+
+for (const layout of ['original', 'a']) {
+  test(`detail (${layout}): lists every location with its dates and the version used, each linking to that location's history`, () => withFixture(async f => {
+    const dom = await mountApp(f, 'owner', { hash: sermonHash(ids.sermon1), layout });
+    await until(() => detailTitle(dom) === 'Alpha Hope Sermon', 'the detail is shown');
+    const groups = historyPlaces(dom);
+    assert.deepEqual(groups.map(g => g.getAttribute('data-history-place')).sort(), [ids.place1, x.hill, x.lake].sort());
+    for (const [place, name, when, version] of [
+      [ids.place1, 'Harbor Chapel', 'Mar 9, 2025', 'Original Alpha'],
+      [x.lake, 'Lakeside Hall', 'Jun 1, 2025', 'Short edition'],
+      [x.hill, 'Hilltop Hall', 'Sep 14, 2025', 'Guest notes']
+    ]) {
+      const group = groups.find(g => g.getAttribute('data-history-place') === place);
+      const link = one(group, e => e.tag === 'a' && e.hasClass('history-place-link'));
+      assert.equal(link.getAttribute('href'), '#/locations/' + place);
+      assert.match(textOf(link), new RegExp(name));
+      assert.match(textOf(group), new RegExp(when));
+      assert.match(textOf(group), new RegExp('Version: ' + version));
+      assert.match(textOf(group), /1 preaching/);
+    }
+    assert.match(textOf(dom.root), /Preaching history \(3\)/);
+    assert.match(textOf(dom.root), /3 locations/);
+  }));
+}
+
+test('detail: the location opened from keeps its Current location mark and goes first; a location link opens that history', () => withFixture(async f => {
+  const dom = await mountApp(f, 'owner', { hash: sermonHash(ids.sermon1) + '?loc=' + x.lake });
+  await until(() => detailTitle(dom) === 'Alpha Hope Sermon', 'the detail is shown');
+  const groups = historyPlaces(dom);
+  assert.equal(groups[0].getAttribute('data-history-place'), x.lake);
+  assert.match(textOf(groups[0]), /Current location/);
+  const hill = groups.find(g => g.getAttribute('data-history-place') === x.hill);
+  dom.go(one(hill, e => e.hasClass('history-place-link')).getAttribute('href'));
+  await until(() => dom.root.querySelector('.location-history')?.getAttribute('data-location-id') === x.hill, 'Hilltop Hall history');
+}));
+
+// ================================================================= location history: version per occasion
+
+test('location history: a Version used column shows the version of each occasion, in the same order as the dates', () => withFixture(async f => {
+  // Two occasions at Lakeside Hall for sermon 1, each with its own version.
+  f.db.execute('INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?,?)',
+    [uuid('f', 20), ids.w1, ids.sermon1, ids.version1, x.lake, '2025-12-07', 'exact']);
+  const dom = await mountApp(f, 'owner', { hash: '#/locations/' + x.lake });
+  await until(() => dom.root.querySelector('.history-table'), 'the table is shown');
+  const table = dom.root.querySelector('.history-table');
+  const heads = all(table, e => e.tag === 'th' && e.getAttribute('scope') === 'col').map(textOf);
+  assert.deepEqual(heads, ['Sermon', 'Scripture', 'Dates preached here', 'Version used', 'Times here', 'Notes', 'Actions']);
+  const rows = all(table, e => e.tag === 'tr' && e.hasClass('clickable-row'));
+  assert.equal(rows.length, 2, 'sermon 1 and the duplicate are preached at Lakeside Hall');
+  const row = rows.find(r => /Alpha Hope Sermon$/.test(textOf(r.children[0])) || /^Alpha Hope Sermon(?! \()/.test(textOf(r.children[0])));
+  const dates = all(one(row, e => e.getAttribute('data-label') === 'Dates preached here'), e => e.hasClass('date-entry')).map(textOf);
+  const versions = all(one(row, e => e.getAttribute('data-label') === 'Version used'), e => e.hasAttribute('data-version-used')).map(textOf);
+  assert.deepEqual(dates, ['Dec 7, 2025', 'Jun 1, 2025']);
+  assert.deepEqual(versions, ['Original Alpha', 'Short edition']);
+  const dupRow = rows.find(r => /\(copy\)/.test(textOf(r.children[0])));
+  assert.deepEqual(all(dupRow, e => e.hasAttribute('data-version-used')).map(textOf), ['Original Alpha']);
+}));
+
+test('location history: an occasion with no version says so, and rows and covers name the versions used here', () => withFixture(async f => {
+  f.db.execute('INSERT INTO preaching_events(id,workspace_id,sermon_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?)',
+    [uuid('f', 21), ids.w1, x.archived, x.hill, '2025-01-05', 'exact']);
+  const dom = await mountApp(f, 'owner', { hash: '#/locations/' + x.hill });
+  await until(() => dom.root.querySelector('.history-table'), 'the table is shown');
+  assert.match(textOf(dom.root.querySelector('.history-table')), /Guest notes/);
+  assert.equal(all(dom.root, e => e.hasAttribute('data-version-used')).length, 1, 'the archived sermon is hidden until Include archived is on');
+  const box = one(dom.root, e => e.hasAttribute('data-include-archived'));
+  box.checked = true;
+  box.dispatch('change');
+  await until(() => all(dom.root, e => e.hasAttribute('data-version-used')).length === 2, 'the archived sermon is listed');
+  assert.match(textOf(dom.root.querySelector('.history-table')), /No version/);
+  // Quick rows and covers carry the same fact as a line of text.
+  for (const [view, selector] of [['rows', '.history-quick-rows'], ['covers', '.history-cards-grid']]) {
+    dom.go('#/locations/' + x.hill);
+    const switcher = one(dom.root, e => e.getAttribute('data-view-option') === view);
+    switcher.dispatch('click');
+    await until(() => dom.root.querySelector(selector), view + ' shown');
+    assert.match(textOf(dom.root.querySelector(selector)), /Version: Guest notes/);
+  }
+}));
+
+// ================================================================= Merge into…
+
+test('merge: Owner, Admin and Editor see Merge into…, a Viewer does not and the server still refuses', () => withFixture(async f => {
+  for (const actor of ['owner', 'admin', 'editor']) {
+    const dom = await mountApp(f, actor, { hash: sermonHash(x.dup) });
+    await until(() => /copy/.test(detailTitle(dom)), actor + ' sees the detail');
+    assert.equal(byAction(dom.root, 'merge-sermon').length, 1, actor);
+    assert.equal(textOf(byAction(dom.root, 'merge-sermon')[0]).trim(), 'Merge into…');
+  }
+  const viewer = await mountApp(f, 'viewer', { hash: sermonHash(x.dup) });
+  await until(() => /copy/.test(detailTitle(viewer)), 'viewer sees the detail');
+  assert.equal(byAction(viewer.root, 'merge-sermon').length, 0);
+  assert.match(textOf(viewer.root), /View-only access/);
+  const refused = await f.call('POST', f.w(`/sermons/${x.dup}/merge`), 'viewer', { target_sermon_id: ids.sermon1, dry_run: true });
+  assert.equal(refused.status, 403);
+  // The themed layout shows the same action to Editors only.
+  const themed = await mountApp(f, 'editor', { hash: sermonHash(x.dup), layout: 'a' });
+  await until(() => /copy/.test(detailTitle(themed)), 'themed detail');
+  assert.equal(byAction(themed.root, 'merge-sermon').length, 1);
+}));
+
+test('merge: the preview lists what moves, nothing is written until confirm, and confirm lands on the survivor with every location', () => withFixture(async f => {
+  const calls = [];
+  const dom = await mountApp(f, 'owner', { hash: sermonHash(x.dup), api: realApi(f, 'owner', calls) });
+  await until(() => /copy/.test(detailTitle(dom)), 'the duplicate detail');
+  byAction(dom.root, 'merge-sermon')[0].dispatch('click');
+  const dialog = openDialog(dom);
+  const submit = buttons(dialog, 'Merge sermons')[0];
+  const select = one(dialog, e => e.tag === 'select');
+  assert.ok(submit.hasAttribute('disabled'), 'confirm is disabled before any preview');
+  assert.deepEqual(all(select, e => e.tag === 'option').map(textOf), ['Choose a sermon…', 'Alpha Hope Sermon'],
+    'not the sermon itself, not an archived one, not another workspace\'s');
+
+  byAction(dialog, 'preview')[0].dispatch('click');
+  await settle();
+  assert.match(textOf(dialog), /Choose the sermon to merge into/);
+  assert.equal(calls.filter(c => /merge/.test(c)).length, 0, 'no request without a choice');
+
+  select.value = ids.sermon1;
+  select.dispatch('change');
+  byAction(dialog, 'preview')[0].dispatch('click');
+  await until(() => all(dialog, e => e.hasClass('impact')).length === 1, 'the preview is shown');
+  const impact = textOf(one(dialog, e => e.hasClass('impact')));
+  assert.match(impact, /Merging “Alpha Hope Sermon \(copy\)” into “Alpha Hope Sermon” will:/);
+  assert.match(impact, /move 1 preaching \(Lakeside Hall\) to “Alpha Hope Sermon”/);
+  assert.match(impact, /move 1 version: Original Alpha/);
+  assert.match(impact, /rename the version “Original Alpha” to “Original Alpha \(Lakeside Hall\)”/);
+  assert.match(impact, /add 1 Scripture reference: Psalm 23/);
+  assert.match(impact, /not add John 3:16, which “Alpha Hope Sermon” already has/);
+  assert.match(impact, /Its old address keeps working/);
+  assert.ok(!submit.hasAttribute('disabled'));
+  assert.ok(calls.some(c => c.startsWith('POST') && /merge/.test(c) && /"dry_run":true/.test(c)), 'the preview is a dry run');
+  assert.equal(f.db.query('SELECT COUNT(*) AS n FROM sermon_merges')[0].n, 0, 'previewing writes nothing');
+  assert.equal(f.db.query('SELECT sermon_id FROM preaching_events WHERE id = ?', [x.eDup])[0].sermon_id, x.dup);
+
+  // Another choice invalidates the preview.
+  select.value = '';
+  select.dispatch('change');
+  assert.ok(submit.hasAttribute('disabled'));
+  assert.equal(all(dialog, e => e.hasClass('impact')).length, 0);
+  select.value = ids.sermon1;
+  select.dispatch('change');
+  byAction(dialog, 'preview')[0].dispatch('click');
+  await until(() => !submit.hasAttribute('disabled'), 'previewed again');
+
+  one(dialog, e => e.tag === 'form').dispatch('submit');
+  await until(() => noDialog(dom), 'the merge ran');
+  await until(() => dom.hash() === sermonHash(ids.sermon1) && detailTitle(dom) === 'Alpha Hope Sermon', 'the survivor is shown');
+  assert.match(textOf(dom.toast), /Merged into “Alpha Hope Sermon”/);
+  assert.equal(historyPlaces(dom).length, 3, 'every location, including the moved occasion');
+  assert.match(textOf(dom.root), /Preaching history \(4\)/);
+  assert.match(textOf(dom.root), /Original Alpha \(Lakeside Hall\)/, 'the moved version keeps its own label, renamed');
+  assert.deepEqual(f.auditActions(), ['sermon.merge']);
+  assert.equal(f.db.query('SELECT sermon_id FROM preaching_events WHERE id = ?', [x.eDup])[0].sermon_id, ids.sermon1);
+}));
+
+test('merge: a refused merge shows the plain message, keeps the dialog open and moves nothing', () => withFixture(async f => {
+  // The server answers the first real merge with sermon_changed (a sermon changed between its read and its write).
+  let refuse = true;
+  const intercept = (path, init) => {
+    if (refuse && init.method === 'POST' && /\/merge$/.test(path) && !/"dry_run":true/.test(init.body || '')) {
+      refuse = false;
+      return new Response(JSON.stringify({ error: 'sermon_changed' }), { status: 409, headers: { 'content-type': 'application/json' } });
+    }
+    return null;
+  };
+  const dom = await mountApp(f, 'owner', { hash: sermonHash(x.dup), api: realApi(f, 'owner', [], { intercept }) });
+  await until(() => /copy/.test(detailTitle(dom)), 'the duplicate detail');
+  const dialog = await previewMerge(dom);
+  // Someone logs another preaching of the duplicate after the preview was read.
+  f.db.execute('INSERT INTO preaching_events(id,workspace_id,sermon_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?)',
+    [uuid('f', 30), ids.w1, x.dup, x.hill, '2025-11-02', 'exact']);
+  one(dialog, e => e.tag === 'form').dispatch('submit');
+  await until(() => /changed while you were working/.test(textOf(dialog)), 'the error is shown');
+  assert.match(textOf(one(dialog, e => e.hasClass('form-error'))), /Show what will change again, then confirm/);
+  assert.ok(!noDialog(dom), 'the dialog stays open');
+  assert.equal(dom.hash(), sermonHash(x.dup), 'still on the duplicate');
+  assert.equal(f.db.query('SELECT COUNT(*) AS n FROM sermon_merges')[0].n, 0);
+  assert.equal(f.db.query('SELECT sermon_id FROM preaching_events WHERE id = ?', [x.eDup])[0].sermon_id, x.dup);
+  assert.equal(f.db.query('SELECT deleted_at FROM sermons WHERE id = ?', [x.dup])[0].deleted_at, null);
+  // Previewing again picks up the new occasion and the merge then goes through.
+  buttons(dialog, 'Show what will change')[0].dispatch('click');
+  await until(() => /move 2 preachings/.test(textOf(dialog)), 'the new plan');
+  one(dialog, e => e.tag === 'form').dispatch('submit');
+  await until(() => noDialog(dom), 'the merge ran');
+  assert.equal(f.db.query('SELECT COUNT(*) AS n FROM sermon_merges')[0].n, 1);
+}));
+
+test('merge: confirming without a preview of the chosen target is refused and writes nothing', () => withFixture(async f => {
+  const calls = [];
+  const dom = await mountApp(f, 'owner', { hash: sermonHash(x.dup), api: realApi(f, 'owner', calls) });
+  await until(() => /copy/.test(detailTitle(dom)), 'the duplicate detail');
+  byAction(dom.root, 'merge-sermon')[0].dispatch('click');
+  const dialog = openDialog(dom);
+  const select = one(dialog, e => e.tag === 'select');
+  select.value = ids.sermon1;
+  select.dispatch('change');
+  // Enter in the form submits it even though the button is disabled.
+  one(dialog, e => e.tag === 'form').dispatch('submit');
+  await until(() => /Show what will change first/.test(textOf(dialog)), 'asked to preview first');
+  assert.ok(!noDialog(dom));
+  assert.equal(calls.filter(c => /\/merge/.test(c)).length, 0, 'no merge request, not even a dry run');
+  assert.equal(f.db.query('SELECT COUNT(*) AS n FROM sermon_merges')[0].n, 0);
+  // A preview of one target does not carry over to another.
+  buttons(dialog, 'Show what will change')[0].dispatch('click');
+  await until(() => all(dialog, e => e.hasClass('impact')).length === 1, 'preview shown');
+  select.value = uuid('c', 12);
+  one(dialog, e => e.tag === 'form').dispatch('submit');
+  await until(() => calls.filter(c => /\/merge/.test(c)).length >= 1 && /Show what will change first/.test(textOf(dialog)), 'still refused');
+  assert.equal(calls.filter(c => /\/merge/.test(c) && !/dry_run/.test(c)).length, 0, 'only the dry run was sent');
+}));
+
+test('merge: sermons with the same title are told apart in the list, others keep their plain title', () => withFixture(async f => {
+  f.db.execute('INSERT INTO sermons(id,workspace_id,title,scripture_passage) VALUES (?,?,?,?)', [uuid('c', 40), ids.w1, 'Alpha Hope Sermon', 'Romans 8']);
+  f.db.execute('INSERT INTO sermon_scripture_refs(workspace_id,sermon_id,position,reference_text) VALUES (?,?,0,?)', [ids.w1, uuid('c', 40), 'Romans 8']);
+  const dom = await mountApp(f, 'owner', { hash: sermonHash(x.dup) });
+  await until(() => /copy/.test(detailTitle(dom)), 'the duplicate detail');
+  byAction(dom.root, 'merge-sermon')[0].dispatch('click');
+  const labels = all(one(openDialog(dom), e => e.tag === 'select'), e => e.tag === 'option').map(textOf);
+  assert.equal(labels[0], 'Choose a sermon…');
+  assert.deepEqual(labels.slice(1).sort(), ['Alpha Hope Sermon (John 3:16, 3 preachings)', 'Alpha Hope Sermon (Romans 8, 0 preachings)']);
+}));
+
+test('merge: error text is fixed plain language for each merge refusal', () => {
+  assert.match(describeError(new ApiError(409, 'sermon_changed')), /changed while you were working/);
+  assert.match(describeError(new ApiError(409, 'target_archived')), /archived/);
+  assert.match(describeError(new ApiError(409, 'sermon_merged')), /already merged/);
+  assert.match(describeError(new ApiError(400, 'invalid_request', 'target_sermon_id')), /sermon to merge into/);
+  assert.match(describeError(new ApiError(404, 'not_found')), /no longer exists/);
+  assert.ok(!describeError(new ApiError(409, '<script>x</script>')).includes('<'));
+});
+
+test('merge: a target that vanished is a plain not-found message in the dialog', () => withFixture(async f => {
+  const dom = await mountApp(f, 'owner', { hash: sermonHash(x.dup) });
+  await until(() => /copy/.test(detailTitle(dom)), 'the duplicate detail');
+  byAction(dom.root, 'merge-sermon')[0].dispatch('click');
+  const dialog = openDialog(dom);
+  const select = one(dialog, e => e.tag === 'select');
+  // Add an option the API does not know, as if the sermon were removed after the list loaded.
+  select.append(Object.assign(dom.document.make('option'), {}));
+  const option = all(select, e => e.tag === 'option')[1];
+  option.setAttribute('value', uuid('c', 99));
+  select.value = uuid('c', 99);
+  select.dispatch('change');
+  buttons(dialog, 'Show what will change')[0].dispatch('click');
+  await until(() => /no longer exists/.test(textOf(dialog)), 'the not-found message');
+  assert.ok(buttons(dialog, 'Merge sermons')[0].hasAttribute('disabled'));
+}));
+
+// ================================================================= merged (old) sermon address
+
+test('a merged sermon\'s old address opens the surviving sermon with no error and replaces the address', () => withFixture(async f => {
+  const merged = await f.call('POST', f.w(`/sermons/${x.dup}/merge`), 'owner', { target_sermon_id: ids.sermon1 });
+  assert.equal(merged.status, 200);
+  const dom = await mountApp(f, 'owner', { hash: sermonHash(x.dup) + '?loc=' + x.lake });
+  await until(() => detailTitle(dom) === 'Alpha Hope Sermon', 'the survivor is shown');
+  assert.deepEqual(dom.replaced, [sermonHash(ids.sermon1) + '?loc=' + x.lake], 'the address is replaced, keeping the location context');
+  assert.equal(dom.hash(), sermonHash(ids.sermon1) + '?loc=' + x.lake);
+  assert.doesNotMatch(textOf(dom.root), /Sermon not found|could not be loaded/);
+  assert.match(textOf(dom.toast), /merged\. Showing “Alpha Hope Sermon”/);
+  assert.equal(historyPlaces(dom)[0].getAttribute('data-history-place'), x.lake, 'the location from the old address is still the current one');
+  assert.equal(historyPlaces(dom).length, 3);
+  assert.equal(byAction(dom.root, 'merge-sermon').length, 1);
+  // Reloading the survivor's own address is not a redirect.
+  const again = await mountApp(f, 'owner', { hash: sermonHash(ids.sermon1) });
+  await until(() => detailTitle(again) === 'Alpha Hope Sermon', 'the survivor');
+  assert.deepEqual(again.replaced, []);
+  assert.equal(again.toast.textContent, '');
+}));
+
+test('a merged address in another workspace, or one that never existed, is still the plain not-found page', () => withFixture(async f => {
+  for (const id of [ids.sermon2, uuid('c', 77)]) {
+    const dom = await mountApp(f, 'owner', { hash: sermonHash(id) });
+    await until(() => /Sermon not found/.test(textOf(dom.root)), 'not found for ' + id);
+    assert.deepEqual(dom.replaced, []);
+  }
+}));
