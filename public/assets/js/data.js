@@ -4,6 +4,8 @@ import { emptyFallback } from './locations-model.js';
 
 const SERMON_PAGE = 100;
 const EVENT_PAGE = 1000;
+// Far past any real workspace (10,000 pages is a million sermons). Only a server that never ends its list reaches it, and that is an error.
+const PAGE_LIMIT = 10000;
 
 /** A list that could not be read to its end. Callers show it as a load error, never as a shorter list. */
 export class IncompleteListError extends Error {
@@ -15,30 +17,32 @@ export class IncompleteListError extends Error {
 
 /**
  * Every row of an offset-paged list. A page shorter than `limit` is the server saying it is done, so there is no page cap:
- * a 6,001st sermon is loaded like the first. A response without the list is an error, not an empty last page.
+ * a 6,001st sermon is loaded like the first. A response without the list, or a list that never ends, is an error.
  */
 export async function listAll(api, path, key, limit) {
   const items = [];
-  for (let offset = 0; ; offset += limit) {
+  for (let page = 0, offset = 0; page < PAGE_LIMIT; page++, offset += limit) {
     const sep = path.includes('?') ? '&' : '?';
     const data = await api.get(`${path}${sep}limit=${limit}&offset=${offset}`);
     if (!Array.isArray(data?.[key])) throw new IncompleteListError(key);
     items.push(...data[key]);
     if (data[key].length < limit) return items;
   }
+  throw new IncompleteListError(key);
 }
 
 /**
  * Every place in the workspace: GET /places returns at most 500 per page, so follow next_cursor until it is null.
  * A response without next_cursor is one complete page. The fallback comes from the first page.
- * A missing list or a repeated cursor means the end cannot be reached, which is an error rather than a partial result.
+ * A missing list, a repeated cursor or a chain that never ends means the end cannot be reached: an error, not a partial result.
  */
 export async function listAllPlaces(api, path) {
   const places = [];
   const seen = new Set();
   let fallback;
   let cursor = null;
-  for (;;) {
+  for (let page = 0; ; page++) {
+    if (page === PAGE_LIMIT) throw new IncompleteListError('places');
     const sep = path.includes('?') ? '&' : '?';
     const data = await api.get(cursor === null ? path : `${path}${sep}cursor=${encodeURIComponent(cursor)}`);
     if (!Array.isArray(data?.places)) throw new IncompleteListError('places');

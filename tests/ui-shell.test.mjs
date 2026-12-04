@@ -644,7 +644,7 @@ test('error messages are fixed text and never echo the server', async () => {
 // ---------------------------------------------------------------- app under a fake DOM, real API
 
 const { createApp } = await import(J('app.js'));
-const { createLibraryClient } = await import(J('data.js'));
+const { createLibraryClient, IncompleteListError } = await import(J('data.js'));
 
 /** An api object whose requests run through the real Worker handler as `actor`. */
 let requestsInFlight = 0;
@@ -2291,15 +2291,20 @@ test('a places answer without next_cursor, or with null, is the whole list in on
   }
 });
 
-test('a repeating cursor or an endless chain stops after a bounded number of requests; a failing page is an error, never a short list', async () => {
+test('a repeating cursor or an endless chain is an error after a bounded number of requests, never a short list', async () => {
   let stuckAsked = 0;
   const stuck = createLibraryClient(fakeApi(() => { stuckAsked++; return { places: [syntheticPlace(stuckAsked)], next_cursor: 'same' }; }), 'w');
-  assert.equal((await stuck.loadPlaces()).places.length, 2, 'the repeated cursor is asked once, then the loop stops');
-  assert.equal(stuckAsked, 2);
+  await assert.rejects(() => stuck.loadPlaces(), IncompleteListError);
+  assert.equal(stuckAsked, 2, 'the repeated cursor is asked once more, then the loop stops');
   let n = 0;
   const endless = createLibraryClient(fakeApi(() => ({ places: [syntheticPlace(++n)], next_cursor: 'c' + n })), 'w');
-  await endless.loadPlaces();
-  assert.ok(n > 1 && n <= 60, `an endless chain is cut off at the page cap, asked ${n} times`);
+  await assert.rejects(() => endless.loadPlaces(), IncompleteListError);
+  assert.equal(n, 10000, 'an endless chain is cut off at the page limit, far past 60');
+  let sermonPages = 0;
+  const fullPage = Array(100).fill({ id: 's' }); // a server that answers every offset with a full page never ends the list
+  const endlessRows = createLibraryClient({ get: async path => /\/places/.test(path) ? { places: [] } : /\/sermons/.test(path) ? (sermonPages++, { sermons: fullPage }) : { events: [] } }, 'w');
+  await assert.rejects(() => endlessRows.loadLibrary(), IncompleteListError);
+  assert.equal(sermonPages, 10000);
   let page = 0;
   const failing = createLibraryClient(fakeApi(() => { if (++page === 2) throw new ApiError(500, 'server_error'); return { places: [syntheticPlace(1)], next_cursor: 'next' }; }), 'w');
   await assert.rejects(() => failing.listPlaces(), ApiError);
