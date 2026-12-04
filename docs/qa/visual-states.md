@@ -6,7 +6,7 @@ Every state the visual review needs for the location-first UI, in Office state-s
 
 ## How these were verified
 
-170 states, run against the theme preview at 1280x800 and 390x844:
+173 states, run against the theme preview at 1280x800 and 390x844:
 
 ```sh
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
@@ -234,6 +234,9 @@ detail-location-link-riverbend = navigate /?preview=default&preview_layout=a&sta
 detail-location-link-lakeside = navigate /?preview=default&preview_layout=a&state=detail-location-link-lakeside#/sermons/b1000000-0000-4000-8000-000000000001 ;; click [data-history-place=d1000000-0000-4000-8000-000000000002] .history-place-link ;; click [data-view-option=table] -> expect [data-view=location-history] .history-table
 detail-location-link-hilltop = navigate /?preview=default&preview_layout=a&state=detail-location-link-hilltop#/sermons/b1000000-0000-4000-8000-000000000001 ;; click [data-history-place=d1000000-0000-4000-8000-000000000003] .history-place-link ;; click [data-view-option=table] -> expect [data-view=location-history] .history-table
 viewer-detail-location-link = navigate /?preview=viewer&preview_layout=a&state=viewer-detail-location-link#/sermons/b1000000-0000-4000-8000-000000000001 ;; click [data-history-place=d1000000-0000-4000-8000-000000000002] .history-place-link ;; click [data-view-option=table] -> expect [data-view=location-history] .history-table
+detail-location-hover-riverbend = navigate /?preview=default&preview_layout=a&state=detail-location-hover-riverbend#/sermons/b1000000-0000-4000-8000-000000000001 ;; hover [data-history-place=d1000000-0000-4000-8000-000000000001] .history-place-link -> expect [data-history-place=d1000000-0000-4000-8000-000000000001] .history-place-link:hover
+detail-location-hover-lakeside = navigate /?preview=default&preview_layout=a&state=detail-location-hover-lakeside#/sermons/b1000000-0000-4000-8000-000000000001 ;; hover [data-history-place=d1000000-0000-4000-8000-000000000002] .history-place-link -> expect [data-history-place=d1000000-0000-4000-8000-000000000002] .history-place-link:hover
+detail-location-hover-hilltop = navigate /?preview=default&preview_layout=a&state=detail-location-hover-hilltop#/sermons/b1000000-0000-4000-8000-000000000001 ;; hover [data-history-place=d1000000-0000-4000-8000-000000000003] .history-place-link -> expect [data-history-place=d1000000-0000-4000-8000-000000000003] .history-place-link:hover
 ```
 
 ## What each state shows
@@ -497,3 +500,6 @@ viewer-detail-location-link = navigate /?preview=viewer&preview_layout=a&state=v
 | `detail-location-link-lakeside` | From Grace Enough for Today's detail (opened with no location context), a click on the **Lakeside Hall** name in Preaching history opens that location's history (Lakeside Hall), showing Grace Enough for Today among its sermons with the Version used column. Proves each location name on the detail links to its own history. |
 | `detail-location-link-hilltop` | From Grace Enough for Today's detail (opened with no location context), a click on the **Hilltop Community Center** name in Preaching history opens that location's history (Hilltop Community Center), showing Grace Enough for Today among its sermons with the Version used column. Proves each location name on the detail links to its own history. |
 | `viewer-detail-location-link` | Same click-through as a Viewer (Lakeside Hall): the location names link for read-only users too, and the history has no write controls. |
+| `detail-location-hover-riverbend` | Grace Enough for Today's detail with the pointer on the **Riverbend Chapel** name in Preaching history: the name is underlined, which marks it as a link. On a phone there is no hover, so the capture there shows no underline. The matching click-through state `detail-location-link-riverbend` proves where the link goes. |
+| `detail-location-hover-lakeside` | Grace Enough for Today's detail with the pointer on the **Lakeside Hall** name in Preaching history: the name is underlined, which marks it as a link. On a phone there is no hover, so the capture there shows no underline. The matching click-through state `detail-location-link-lakeside` proves where the link goes. |
+| `detail-location-hover-hilltop` | Grace Enough for Today's detail with the pointer on the **Hilltop Community Center** name in Preaching history: the name is underlined, which marks it as a link. On a phone there is no hover, so the capture there shows no underline. The matching click-through state `detail-location-link-hilltop` proves where the link goes. |

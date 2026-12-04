@@ -796,8 +796,7 @@ test('editing saves metadata and surfaces server validation on the right field',
     assert.equal(field('scripture_references').value, 'John 3:16');
     field('title').value = '';
     one(dialog, e => e.tag === 'form').dispatch('submit');
-    await settle();
-    assert.equal(field('title').getAttribute('aria-invalid'), 'true');
+    await until(() => field('title').getAttribute('aria-invalid') === 'true', 'the empty title is flagged on the field');
     field('title').value = 'Alpha Hope, Revised';
     field('series_name').value = 'Hope Series';
     field('scripture_references').value = 'John 3:16\n\nRomans 5:1-5\n';

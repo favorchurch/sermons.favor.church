@@ -440,3 +440,29 @@ test('visual states that expect the history table or the version column choose T
   }
   assert.match(doc, new RegExp(`\\b${lines.length} states, run against`), 'the "How these were verified" count matches the state list');
 });
+
+// The visual review only sees what a state captures, so each state the acceptance names must exist, and the
+// click-through from the detail must reach a different location history for each location the sermon was preached at.
+test('visual states cover the merge flow, the Viewer, the merged address and a click-through to every location history', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const doc = await readFile(`${root}docs/qa/visual-states.md`, 'utf8');
+  const lines = doc.split('```text')[1].split('```')[0].split('\n').filter(line => line.includes(' = navigate '));
+  const byName = new Map(lines.map(line => [line.split(' = ')[0], line]));
+  for (const name of ['merge-sermon-dialog', 'merge-sermon-preview', 'merge-sermon-confirmed', 'merge-sermon-error', 'viewer-detail-no-merge', 'merged-address-opens-survivor', 'detail-locations']) {
+    assert.ok(byName.has(name), `${name} is a visual state`);
+  }
+  assert.match(byName.get('viewer-detail-no-merge'), /preview=viewer&/);
+  assert.match(byName.get('merge-sermon-error'), /preview=save-error&/);
+  assert.match(byName.get('merged-address-opens-survivor'), /#\/sermons\/b1000000-0000-4000-8000-000000000900 ;; wait #toast:not\(:empty\)/);
+  const placeIds = new Set();
+  for (const place of ['riverbend', 'lakeside', 'hilltop']) {
+    const link = byName.get(`detail-location-link-${place}`);
+    assert.ok(link, `detail-location-link-${place} is a visual state`);
+    const [, id] = link.match(/click \[data-history-place=([0-9a-f-]+)\] \.history-place-link/);
+    placeIds.add(id);
+    assert.match(link, /-> expect \[data-view=location-history\]/, `${place} link ends on a location history`);
+    const hover = byName.get(`detail-location-hover-${place}`);
+    assert.ok(hover?.includes(`hover [data-history-place=${id}] .history-place-link`), `detail-location-hover-${place} hovers the same link`);
+  }
+  assert.equal(placeIds.size, 3, 'each click-through targets a different location');
+});
