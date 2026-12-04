@@ -47,6 +47,26 @@ test('preview routes through the real handler, has prototype seed data, and reje
   } finally { await new Promise(resolve => server.close(resolve)); db.close(); }
 });
 
+test('the preview session outlives a long capture: requests after the real session TTL still render the signed-in app', async t => {
+  const { server, db } = await createPreviewServer({ layout: 'a' });
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    assert.equal((await fetch(base + '/api/me')).status, 200, 'signed in at the start');
+    // Open a lazily created fixture before the clock moves, as a long capture does.
+    assert.equal((await fetch(base + '/api/me?preview=viewer')).status, 200);
+    // Jump past both the old one-hour preview session and the app's seven-day session.
+    const later = Date.now() + 8 * 24 * 60 * 60 * 1000;
+    t.mock.timers.enable({ apis: ['Date'], now: later });
+    for (const fixture of ['default', 'viewer']) {
+      const me = await fetch(`${base}/api/me?preview=${fixture}`);
+      assert.equal(me.status, 200, `${fixture}: still signed in after the session TTL`);
+      assert.equal((await me.json()).account.email_normalized, PREVIEW_OWNER.email);
+    }
+    assert.equal((await fetch(base + '/api/workspaces?preview=default')).status, 200, 'app data still loads after the session TTL');
+  } finally { t.mock.timers.reset(); await new Promise(resolve => server.close(resolve)); db.close(); }
+});
+
 test('preview_focus focuses a listed nav control, unknown targets fail, the slow fixture resets per page load, and Sermon 1 has PDF notes', async () => {
   const { server, db } = await createPreviewServer({ layout: 'a' });
   try {

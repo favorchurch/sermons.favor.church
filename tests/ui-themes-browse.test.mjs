@@ -546,6 +546,35 @@ test('F28: a quick-row thumbnail photo gets the same dark scrim as the card cove
   }
 });
 
+test('F40: an illustrated quick-row thumbnail carries the same motif pattern as its location card', async () => {
+  const { locationMiniArt, locationCoverArt, sermonMiniArt } = await import('../public/assets/js/views/covers.js');
+  installFakeDom('a');
+  try {
+    const wrap = node => ({ children: [node] });
+    const places = [{ id: 'p2', display_name: 'Harborview Hall' }, { id: 'p3', display_name: 'Hilltop Community Center' }, { id: 'none', isFallback: true, display_name: 'No location' }];
+    for (const place of places) {
+      const card = locationCoverArt(place, {});
+      const motif = (card.attrs.get('class') || '').split(/\s+/).find(c => c.startsWith('motif-'));
+      assert.ok(motif, `${place.display_name}: the card cover has a motif`);
+      for (const size of ['sm', 'lg']) {
+        const mini = locationMiniArt(place, {}, { size });
+        assert.ok(mini.hasClass(motif), `${place.display_name} ${size}: the thumbnail uses the card's ${motif}`);
+        const art = findOne(wrap(mini), n => n.hasClass('cover-art'), `${place.display_name} ${size}: the thumbnail draws the motif art`);
+        assert.equal(findAll(wrap(art), n => n.tag === 'i').length, 3, 'the motif art has its three strokes');
+        findOne(wrap(mini), n => n.hasClass('cover-edge'), 'the thumbnail has the cover spine edge');
+      }
+    }
+    const sermonMini = sermonMiniArt({ id: 's1', title: 'Grace Enough for Today' });
+    assert.ok((sermonMini.attrs.get('class') || '').split(/\s+/).some(c => c.startsWith('motif-')), 'a history quick-row thumbnail has its sermon cover motif');
+    findOne(wrap(sermonMini), n => n.hasClass('cover-art'), 'and draws it');
+  } finally {
+    delete globalThis.document;
+  }
+  // Scaled to thumbnail size with no animation.
+  const css = await readFile(join(root, 'public/assets/app.css'), 'utf8');
+  assert.match(css, /\.location-mini \.cover-art\s*\{[^}]*zoom:\s*\.\d+;[^}]*animation:\s*none;/);
+});
+
 test('F25, F27, F29: one centred column for every page, a sticky phone dialog footer, and a full-height rail panel', async () => {
   const strip = css => css.replace(/\/\*[\s\S]*?\*\//g, '');
   const [browse, layout, app] = await Promise.all(['themes/browse.css', 'themes/layout.css', 'app.css']

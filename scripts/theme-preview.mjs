@@ -12,6 +12,9 @@ const root = resolve(fileURLToPath(new URL('../public/', import.meta.url)));
 const mime = { '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
 
 const LAYOUTS = ['a', 'c', 'original'];
+// The preview session never expires (9999-12-31). A full visual capture can run for over an hour, and a session that
+// lapsed mid-run would send every later state to the sign-in screen.
+export const PREVIEW_SESSION_EXPIRES_AT = 253402300799;
 export const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'slow', 'denied', 'blank', 'save-error', 'fresh', 'many'];
 /** The slow fixture holds every write for this long, so the pending state of a form can be captured. */
 const SLOW_WRITE_MS = 3500;
@@ -158,7 +161,7 @@ export async function createPreviewServer(options = {}) {
     const db = new DatabaseMock();
     seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store === 'blank', many: store === 'many', role: store === 'viewer' ? 'viewer' : 'owner' });
     const token = randomToken();
-    db.execute('INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES (?,?,?)', [await sha256(token), PREVIEW_OWNER.id, Math.floor(Date.now() / 1000) + 3600]);
+    db.execute('INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES (?,?,?)', [await sha256(token), PREVIEW_OWNER.id, PREVIEW_SESSION_EXPIRES_AT]);
     const bucket = memoryBucket();
     if (store !== 'empty' && store !== 'no-workspace') await seedThumbnail(db, bucket);
     if (db.query('SELECT 1 FROM sermon_versions WHERE r2_object_key = ?', [PREVIEW_PDF_KEY]).length) {
