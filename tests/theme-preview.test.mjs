@@ -4,7 +4,8 @@ import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request as httpRequest } from 'node:http';
-import { createPreviewServer, FOCUS_TARGETS, parseArgs } from '../scripts/theme-preview.mjs';
+import { createPreviewServer, FILE_KINDS, FOCUS_TARGETS, parseArgs } from '../scripts/theme-preview.mjs';
+import { validateThumbnailFile } from '../public/assets/js/locations-model.js';
 import { PREVIEW_OWNER } from '../scripts/theme-preview-data.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
@@ -108,4 +109,68 @@ test('signed-out and empty preview modes work, and src never imports the preview
   for (const path of files.filter(path => /\.(?:[cm]?js|tsx?)$/.test(path))) {
     assert.doesNotMatch(await readFile(path, 'utf8'), /theme-preview(?:-data)?\.mjs/, `${path.slice(repo.length + 1)} imports preview code`);
   }
+});
+
+test('preview_file injects a listed synthetic thumbnail file that the app check rejects or accepts, and refuses unknown kinds', async () => {
+  const { server, db } = await createPreviewServer({ layout: 'a' });
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const page = await (await fetch(base + '/?preview=default&preview_file=thumb-too-large')).text();
+    assert.match(page, /<script src="\/__preview\/file-thumb-too-large\.js"><\/script>/);
+    assert.doesNotMatch(await (await fetch(base + '/?preview=default')).text(), /__preview\/file-/);
+    assert.equal((await fetch(base + '/?preview_file=%2Fetc%2Fpasswd')).status, 400, 'only listed kinds');
+    for (const kind of Object.keys(FILE_KINDS)) {
+      const stub = await fetch(base + '/__preview/file-' + kind + '.js');
+      assert.equal(stub.status, 200, kind);
+      assert.match(stub.headers.get('content-type'), /javascript/);
+      assert.ok((await stub.text()).includes(`input[type=file][name=${FILE_KINDS[kind].input}]`), kind);
+    }
+    const check = kind => validateThumbnailFile({ name: FILE_KINDS[kind].name, type: FILE_KINDS[kind].type, size: FILE_KINDS[kind].bytes ?? 600 });
+    assert.match(check('thumb-bad-type'), /PNG, JPEG or WebP/i);
+    assert.match(check('thumb-too-large'), /2 MB or smaller/);
+    assert.equal(check('thumb-valid'), '');
+  } finally { await new Promise(resolve => server.close(resolve)); db.close(); }
+});
+
+test('the save-error fixture fails workspace writes with a server error and leaves the data unchanged', async () => {
+  const { server, db } = await createPreviewServer({ layout: 'a' });
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const places = () => db.query('SELECT COUNT(*) AS n FROM places')[0].n;
+    const before = places();
+    assert.equal((await fetch(base + '/?preview=save-error')).status, 200);
+    const failed = await fetch(base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/places', {
+      method: 'POST', headers: { 'content-type': 'application/json', cookie: 'sb_preview=save-error' }, body: JSON.stringify({ display_name: 'Never Hall' })
+    });
+    assert.equal(failed.status, 500);
+    assert.deepEqual(await failed.json(), { error: 'preview_error' });
+    assert.equal(places(), before, 'nothing was written');
+    const read = await fetch(base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/places', { headers: { cookie: 'sb_preview=save-error' } });
+    assert.equal(read.status, 200, 'reads still work');
+    const saved = await fetch(base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/places', {
+      method: 'POST', headers: { 'content-type': 'application/json', cookie: 'sb_preview=default' }, body: JSON.stringify({ display_name: 'Default Hall' })
+    });
+    assert.equal(saved.status, 201, 'the default fixture still writes');
+  } finally { await new Promise(resolve => server.close(resolve)); db.close(); }
+});
+
+test('the fresh fixture writes at once and starts from fresh data on each page load', async () => {
+  const { server, db } = await createPreviewServer({ layout: 'a' });
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const placesUrl = base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/places';
+    const names = async () => JSON.stringify(await (await fetch(placesUrl, { headers: { cookie: 'sb_preview=fresh' } })).json());
+    await fetch(base + '/?preview=fresh');
+    const started = Date.now();
+    const created = await fetch(placesUrl, { method: 'POST', headers: { 'content-type': 'application/json', cookie: 'sb_preview=fresh' }, body: JSON.stringify({ display_name: 'Fresh Hall' }) });
+    assert.equal(created.status, 201);
+    assert.ok(Date.now() - started < 2000, 'no slow-fixture delay');
+    assert.match(await names(), /Fresh Hall/);
+    assert.doesNotMatch(JSON.stringify(db.query('SELECT display_name FROM places')), /Fresh Hall/, 'the default data is untouched');
+    await fetch(base + '/?preview=fresh');
+    assert.doesNotMatch(await names(), /Fresh Hall/, 'a page load resets the fresh data');
+  } finally { await new Promise(resolve => server.close(resolve)); db.close(); }
 });

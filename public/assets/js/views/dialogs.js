@@ -311,6 +311,7 @@ export function addPreachingDialog({ client, places = [], sermons = [], defaultP
       if (pdfErr) {
         pdf.setError(pdfErr);
         pdf.control.focus();
+        pdf.wrapper.scrollIntoView?.({ block: 'center' });
         throw new Handled();
       }
       let placeId = place.control.value || null;
@@ -548,6 +549,8 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
       previewDataUrl = null;
       thumbInput.setError(err);
       syncPreview();
+      // On a phone the sticky action row can cover the field; centre it so the message is read with the field.
+      thumbInput.wrapper.scrollIntoView?.({ block: 'center' });
       return;
     }
     pendingFile = file;

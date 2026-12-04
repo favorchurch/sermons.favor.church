@@ -6,7 +6,7 @@ Every state the visual review needs for the location-first UI, in Office state-s
 
 ## How these were verified
 
-Run against the theme preview, at 1280x800 and 390x844 (the navigation states also at 320x640):
+155 states, run against the theme preview at 1280x800 and 390x844:
 
 ```sh
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
@@ -16,13 +16,14 @@ Every `click`, `type` and `select` selector matched exactly one element, every `
 
 ## Conventions
 
-- **Fixtures and layouts** come from the query string, so each `navigate` carries `?preview=<fixture>&preview_layout=<a|c|original>`. Fixtures: `default`, `empty` (locations, no sermons), `blank` (no locations and no sermons), `error`, `loading`, `denied` (workspace access refused), `no-workspace`, `viewer` (the preview user is a Viewer) and `slow` (every write waits 3.5 s, so the pending state can be captured). `viewer`, `blank` and `slow` use their own database, so writes there never change the other fixtures.
+- **Fixtures and layouts** come from the query string, so each `navigate` carries `?preview=<fixture>&preview_layout=<a|c|original>`. Fixtures: `default`, `empty` (locations, no sermons), `blank` (no locations and no sermons), `error`, `loading`, `denied` (workspace access refused), `no-workspace`, `viewer` (the preview user is a Viewer), `slow` (every write waits 3.5 s, so the pending state can be captured), `fresh` (writes at once on data that starts over on every page load, for completed saves that take several writes) and `save-error` (the default data, but every workspace write fails with a server error before it reaches the database). `viewer`, `blank`, `slow` and `fresh` use their own database, so writes there never change the other fixtures; `slow` and `fresh` start from the seeded data on each page load, so a save captured on desktop can be captured again on a phone. View choices (Library and history views) are saved to the account, so a state that needs one view clicks it first or uses `fresh`.
 - **`&state=<name>`** is ignored by the app. It makes the address unique, so the browser loads a fresh document and a dialog left open by an earlier state cannot carry over. Keep it.
 - **`&preview_rail=<collapsed|expanded>`** sets the stored side rail choice before the app starts, so a navigation state does not depend on the state before it.
-- **`&preview_focus=<target>`** puts keyboard-style focus on one navigation control (see below). Unknown targets are refused.
+- **`&preview_focus=<target>`** puts keyboard-style focus on one control (see below). Unknown targets are refused.
+- **`&preview_file=<kind>`** chooses a synthetic file for the next thumbnail or PDF notes field that opens in a dialog and fires its change event, so the app's own checks and preview run: `thumb-bad-type` (a GIF), `thumb-too-large` (a PNG over 2 MB), `thumb-valid` (a 16x16 PNG), `pdf-bad-type` (a Word file), `pdf-too-large` (a PDF over 10 MB) and `pdf-valid` (a one-page PDF). Unknown kinds are refused.
 - **`navigate`** takes a path with query and hash (`/?preview=...#/library`). A bare hash (`#/library`) works only when the fixture and layout are already right.
 - **`select`** picks a `<select>` option by its visible label: `select #location-sort label:Location A–Z` (also `[name=date_precision]` and `[name=target_place_id]`). `type` fills only a text or date input (dates as `YYYY-MM-DD`) and fails on a `<select>`.
-- **Not expressible in these steps:** choosing a file (PDF notes, thumbnail upload) and pressing a key. The thumbnail control is covered by the cover swatches and by Lakeside Hall's seeded thumbnail with its Remove thumbnail button. Keyboard focus comes from `&preview_focus=<nav-library|nav-search|nav-locations|nav-settings|rail-toggle|quick-layout>`, which focuses that control by script once the app has rendered; with no click before it, that focus matches `:focus-visible` exactly as Tab would. A dialog closed by a click returns focus to its opener with a `data-focus-return` ring, so the focus-return states show the same ring a keyboard close does. The client-side file type and size checks are covered by unit tests.
+- **Not expressible in these steps:** pressing a key and using a file picker. Files come from `&preview_file=<kind>` (above). Keyboard focus comes from `&preview_focus=<nav-library|nav-search|nav-locations|nav-settings|rail-toggle|quick-layout|library-location|history-row>`, which focuses that control by script once the app has rendered and keeps it focused for 3 s after it first appears; with no click before it, that focus matches `:focus-visible` exactly as Tab would. A dialog closed by a click returns focus to its opener with a `data-focus-return` ring, so the focus-return states show the same ring a keyboard close does.
 - **Seeded data** (`scripts/theme-preview-data.mjs`): Riverbend Chapel has Grace Enough for Today preached twice (Oct 18 and Jan 11, 2026), the same sermon also at Lakeside Hall, Harborview Hall is empty, one event has no place and one sermon has no event. Grace Enough for Today also has stored PDF notes, so its history rows show the PDF notes indicator. The archived sermon The Old Well, Retired was preached once at Riverbend Chapel (Nov 23, 2025). It is left out of every count and list until the Include archived switch is on.
 - **Hooks:** `data-view` on each page root (`locations`, `location-history`, `locations-manage`, `search`, `sermon-detail`, `settings`), `.dialog-footer` around each dialog's form message and buttons, `data-location-card`, `data-view-option`, `data-action`, `data-dialog` on each dialog (`add-preaching`, `edit-preaching`, `edit-sermon`, `new-sermon`, `new-location`, `edit-location`, `merge-location`, `archive-sermon`, `confirm`), `data-impact` on the merge preview, `data-empty-action` on the blank-workspace actions, `data-state="no-match"` on the search no-match message, `data-include-archived` on the Include archived switch (`#include-archived` on Library and history, `#search-archived` on search), `data-action="toggle-rail"` on the rail toggle and `html[data-rail]` for the rail choice.
 
@@ -102,11 +103,6 @@ nav-side-rail = navigate /?preview=default&preview_layout=a&state=nav-side-rail#
 nav-top-bar = navigate /?preview=default&preview_layout=c&state=nav-top-bar#/library -> expect [data-nav=library][aria-current=page]
 nav-original = navigate /?preview=default&preview_layout=original&state=nav-original#/library -> expect [data-nav=library][aria-current=page]
 nav-locations-selected = navigate /?preview=default&preview_layout=a&state=nav-locations-selected#/locations ;; click [data-nav=locations] -> expect [data-nav=locations][aria-current=page]
-nav-tooltip-and-focus = navigate /?preview=default&preview_layout=a&preview_rail=collapsed&preview_focus=nav-search&state=nav-tooltip-and-focus#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=search]:focus
-nav-tooltip-and-focus-rail-expanded = navigate /?preview=default&preview_layout=a&preview_rail=expanded&preview_focus=nav-search&state=nav-tooltip-and-focus-rail-expanded#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=search]:focus
-nav-tooltip-and-focus-top-bar = navigate /?preview=default&preview_layout=c&preview_focus=nav-search&state=nav-tooltip-and-focus-top-bar#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=search]:focus
-nav-tooltip-and-focus-original = navigate /?preview=default&preview_layout=original&preview_focus=nav-search&state=nav-tooltip-and-focus-original#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=search]:focus
-nav-tooltip-hover = navigate /?preview=default&preview_layout=c&state=nav-tooltip-hover#/library ;; hover [data-nav=locations] ;; wait .nav-tooltip:not([hidden]) -> expect .nav-tooltip:not([hidden])
 focus-on-typed-filter = navigate /?preview=default&preview_layout=a&state=focus-on-typed-filter#/library ;; type #location-search river -> expect #location-search:focus
 
 # Feedback states
@@ -135,6 +131,93 @@ layout-rail-long-page = navigate /?preview=default&preview_layout=a&preview_rail
 layout-dialog-footer-duplicate = navigate /?preview=default&preview_layout=a&state=layout-dialog-footer-duplicate#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=log] ;; type [name=preached_on] 2026-10-18 ;; click [data-action=submit] ;; wait [data-dialog=add-preaching] .dialog-footer .form-error:not([hidden]) -> expect [data-dialog=add-preaching] .dialog-footer [data-action=submit]
 layout-dialog-footer-validation = navigate /?preview=default&preview_layout=a&state=layout-dialog-footer-validation#/locations ;; click [data-action=new-location] ;; click [data-action=submit] -> expect [data-dialog=new-location] .dialog-footer [data-action=submit]
 layout-quick-row-thumbnail = navigate /?preview=default&preview_layout=a&state=layout-quick-row-thumbnail#/library ;; click [data-view-option=rows] -> expect .location-quick-row .location-mini.has-photo .location-cover-scrim
+
+# Add preaching: completed saves, PDF checks and save errors
+add-preaching-saved-history = navigate /?preview=fresh&preview_layout=a&state=add-preaching-saved-history#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-action=add-preaching] ;; type [name=title] Capture Sermon ;; type [name=preached_on] 2026-11-15 ;; click [data-action=submit] ;; wait #toast:not(:empty) -> expect #toast:not(:empty)
+add-preaching-saved-detail = navigate /?preview=fresh&preview_layout=a&state=add-preaching-saved-detail#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=log] ;; type [name=preached_on] 2026-11-15 ;; click [data-action=submit] ;; wait #toast:not(:empty) -> expect #toast:not(:empty)
+add-preaching-saved-existing-sermon = navigate /?preview=fresh&preview_layout=a&state=add-preaching-saved-existing-sermon#/locations/d1000000-0000-4000-8000-000000000006 ;; click [data-action=add-preaching] ;; select [name=sermon_id] label:Grace Enough for Today ;; type [name=preached_on] 2026-11-15 ;; click [data-action=submit] ;; wait #toast:not(:empty) -> expect #toast:not(:empty)
+add-preaching-saved-no-location = navigate /?preview=fresh&preview_layout=a&state=add-preaching-saved-no-location#/locations/none ;; click [data-action=add-preaching] ;; type [name=title] Unplaced Sermon ;; select [name=place_id] label:No location ;; type [name=preached_on] 2026-11-15 ;; click [data-action=submit] ;; wait #toast:not(:empty) -> expect #toast:not(:empty)
+add-preaching-saved-with-pdf = navigate /?preview=fresh&preview_layout=a&preview_file=pdf-valid&state=add-preaching-saved-with-pdf#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=log] ;; type [name=preached_on] 2026-11-22 ;; click [data-action=submit] ;; wait #toast:not(:empty) -> expect #toast:not(:empty)
+add-preaching-pdf-chosen = navigate /?preview=default&preview_layout=a&preview_file=pdf-valid&state=add-preaching-pdf-chosen#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=log] ;; wait [data-dialog=add-preaching] input[name=pdf][data-preview-file] -> expect [data-dialog=add-preaching] input[name=pdf][data-preview-file]
+add-preaching-pdf-bad-type = navigate /?preview=default&preview_layout=a&preview_file=pdf-bad-type&state=add-preaching-pdf-bad-type#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=log] ;; type [name=preached_on] 2026-11-29 ;; click [data-action=submit] ;; wait [data-dialog=add-preaching] .field-error:not([hidden]) -> expect [data-dialog=add-preaching] .field-error:not([hidden])
+add-preaching-pdf-too-large = navigate /?preview=default&preview_layout=a&preview_file=pdf-too-large&state=add-preaching-pdf-too-large#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=log] ;; type [name=preached_on] 2026-11-29 ;; click [data-action=submit] ;; wait [data-dialog=add-preaching] .field-error:not([hidden]) -> expect [data-dialog=add-preaching] .field-error:not([hidden])
+add-preaching-save-error = navigate /?preview=save-error&preview_layout=a&state=add-preaching-save-error#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=log] ;; type [name=preached_on] 2026-11-29 ;; click [data-action=submit] ;; wait [data-dialog=add-preaching] .form-error:not([hidden]) -> expect [data-dialog=add-preaching] .form-error:not([hidden])
+
+# Location thumbnail upload
+location-thumbnail-bad-type = navigate /?preview=default&preview_layout=a&preview_file=thumb-bad-type&state=location-thumbnail-bad-type#/locations ;; click [data-action=edit-location][data-location-id=d1000000-0000-4000-8000-000000000001] ;; wait [data-dialog=edit-location] .field-error:not([hidden]) -> expect [data-dialog=edit-location] .field-error:not([hidden])
+location-thumbnail-too-large = navigate /?preview=default&preview_layout=a&preview_file=thumb-too-large&state=location-thumbnail-too-large#/locations ;; click [data-action=edit-location][data-location-id=d1000000-0000-4000-8000-000000000001] ;; wait [data-dialog=edit-location] .field-error:not([hidden]) -> expect [data-dialog=edit-location] .field-error:not([hidden])
+location-thumbnail-valid-preview = navigate /?preview=default&preview_layout=a&preview_file=thumb-valid&state=location-thumbnail-valid-preview#/locations ;; click [data-action=edit-location][data-location-id=d1000000-0000-4000-8000-000000000001] ;; wait [data-thumb-preview].has-photo .thumb-preview-img -> expect [data-action=remove-thumbnail]:not([hidden])
+location-new-thumbnail-valid-preview = navigate /?preview=default&preview_layout=a&preview_file=thumb-valid&state=location-new-thumbnail-valid-preview#/locations ;; click [data-action=new-location] ;; wait [data-thumb-preview].has-photo .thumb-preview-img -> expect [data-thumb-preview].has-photo .thumb-preview-img
+location-thumbnail-removed = navigate /?preview=default&preview_layout=a&state=location-thumbnail-removed#/locations ;; click [data-action=edit-location][data-location-id=d1000000-0000-4000-8000-000000000002] ;; click [data-action=remove-thumbnail] -> expect [data-dialog=edit-location] [data-thumb-preview]:not(.has-photo)
+location-thumbnail-saved = navigate /?preview=fresh&preview_layout=a&preview_file=thumb-valid&state=location-thumbnail-saved#/locations ;; click [data-action=edit-location][data-location-id=d1000000-0000-4000-8000-000000000001] ;; wait [data-thumb-preview].has-photo .thumb-preview-img ;; click [data-action=submit] ;; wait #toast:not(:empty) -> expect #toast:not(:empty)
+
+# Navigation: focus and hover tooltip for every icon in every layout
+nav-focus-rail-collapsed-library = navigate /?preview=default&preview_layout=a&preview_rail=collapsed&preview_focus=nav-library&state=nav-focus-rail-collapsed-library#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=library]:focus
+nav-hover-rail-collapsed-library = navigate /?preview=default&preview_layout=a&preview_rail=collapsed&state=nav-hover-rail-collapsed-library#/library ;; hover [data-nav=library] ;; wait .nav-tooltip:not([hidden]) -> expect .nav-tooltip:not([hidden])
+nav-focus-rail-collapsed-locations = navigate /?preview=default&preview_layout=a&preview_rail=collapsed&preview_focus=nav-locations&state=nav-focus-rail-collapsed-locations#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=locations]:focus
+nav-hover-rail-collapsed-locations = navigate /?preview=default&preview_layout=a&preview_rail=collapsed&state=nav-hover-rail-collapsed-locations#/library ;; hover [data-nav=locations] ;; wait .nav-tooltip:not([hidden]) -> expect .nav-tooltip:not([hidden])
+nav-focus-rail-collapsed-search = navigate /?preview=default&preview_layout=a&preview_rail=collapsed&preview_focus=nav-search&state=nav-focus-rail-collapsed-search#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=search]:focus
+nav-hover-rail-collapsed-search = navigate /?preview=default&preview_layout=a&preview_rail=collapsed&state=nav-hover-rail-collapsed-search#/library ;; hover [data-nav=search] ;; wait .nav-tooltip:not([hidden]) -> expect .nav-tooltip:not([hidden])
+nav-focus-rail-collapsed-settings = navigate /?preview=default&preview_layout=a&preview_rail=collapsed&preview_focus=nav-settings&state=nav-focus-rail-collapsed-settings#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=settings]:focus
+nav-hover-rail-collapsed-settings = navigate /?preview=default&preview_layout=a&preview_rail=collapsed&state=nav-hover-rail-collapsed-settings#/library ;; hover [data-nav=settings] ;; wait .nav-tooltip:not([hidden]) -> expect .nav-tooltip:not([hidden])
+nav-focus-rail-expanded-library = navigate /?preview=default&preview_layout=a&preview_rail=expanded&preview_focus=nav-library&state=nav-focus-rail-expanded-library#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=library]:focus
+nav-hover-rail-expanded-library = navigate /?preview=default&preview_layout=a&preview_rail=expanded&state=nav-hover-rail-expanded-library#/library ;; hover [data-nav=library] ;; wait .nav-tooltip:not([hidden]) -> expect .nav-tooltip:not([hidden])
+nav-focus-rail-expanded-locations = navigate /?preview=default&preview_layout=a&preview_rail=expanded&preview_focus=nav-locations&state=nav-focus-rail-expanded-locations#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=locations]:focus
+nav-hover-rail-expanded-locations = navigate /?preview=default&preview_layout=a&preview_rail=expanded&state=nav-hover-rail-expanded-locations#/library ;; hover [data-nav=locations] ;; wait .nav-tooltip:not([hidden]) -> expect .nav-tooltip:not([hidden])
+nav-focus-rail-expanded-search = navigate /?preview=default&preview_layout=a&preview_rail=expanded&preview_focus=nav-search&state=nav-focus-rail-expanded-search#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=search]:focus
+nav-hover-rail-expanded-search = navigate /?preview=default&preview_layout=a&preview_rail=expanded&state=nav-hover-rail-expanded-search#/library ;; hover [data-nav=search] ;; wait .nav-tooltip:not([hidden]) -> expect .nav-tooltip:not([hidden])
+nav-focus-rail-expanded-settings = navigate /?preview=default&preview_layout=a&preview_rail=expanded&preview_focus=nav-settings&state=nav-focus-rail-expanded-settings#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=settings]:focus
+nav-hover-rail-expanded-settings = navigate /?preview=default&preview_layout=a&preview_rail=expanded&state=nav-hover-rail-expanded-settings#/library ;; hover [data-nav=settings] ;; wait .nav-tooltip:not([hidden]) -> expect .nav-tooltip:not([hidden])
+nav-focus-top-bar-library = navigate /?preview=default&preview_layout=c&preview_focus=nav-library&state=nav-focus-top-bar-library#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=library]:focus
+nav-hover-top-bar-library = navigate /?preview=default&preview_layout=c&state=nav-hover-top-bar-library#/library ;; hover [data-nav=library] ;; wait .nav-tooltip:not([hidden]) -> expect .nav-tooltip:not([hidden])
+nav-focus-top-bar-locations = navigate /?preview=default&preview_layout=c&preview_focus=nav-locations&state=nav-focus-top-bar-locations#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=locations]:focus
+nav-hover-top-bar-locations = navigate /?preview=default&preview_layout=c&state=nav-hover-top-bar-locations#/library ;; hover [data-nav=locations] ;; wait .nav-tooltip:not([hidden]) -> expect .nav-tooltip:not([hidden])
+nav-focus-top-bar-search = navigate /?preview=default&preview_layout=c&preview_focus=nav-search&state=nav-focus-top-bar-search#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=search]:focus
+nav-hover-top-bar-search = navigate /?preview=default&preview_layout=c&state=nav-hover-top-bar-search#/library ;; hover [data-nav=search] ;; wait .nav-tooltip:not([hidden]) -> expect .nav-tooltip:not([hidden])
+nav-focus-top-bar-settings = navigate /?preview=default&preview_layout=c&preview_focus=nav-settings&state=nav-focus-top-bar-settings#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=settings]:focus
+nav-hover-top-bar-settings = navigate /?preview=default&preview_layout=c&state=nav-hover-top-bar-settings#/library ;; hover [data-nav=settings] ;; wait .nav-tooltip:not([hidden]) -> expect .nav-tooltip:not([hidden])
+nav-focus-original-library = navigate /?preview=default&preview_layout=original&preview_focus=nav-library&state=nav-focus-original-library#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=library]:focus
+nav-hover-original-library = navigate /?preview=default&preview_layout=original&state=nav-hover-original-library#/library ;; hover [data-nav=library] ;; wait .nav-tooltip:not([hidden]) -> expect .nav-tooltip:not([hidden])
+nav-focus-original-locations = navigate /?preview=default&preview_layout=original&preview_focus=nav-locations&state=nav-focus-original-locations#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=locations]:focus
+nav-hover-original-locations = navigate /?preview=default&preview_layout=original&state=nav-hover-original-locations#/library ;; hover [data-nav=locations] ;; wait .nav-tooltip:not([hidden]) -> expect .nav-tooltip:not([hidden])
+nav-focus-original-search = navigate /?preview=default&preview_layout=original&preview_focus=nav-search&state=nav-focus-original-search#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=search]:focus
+nav-hover-original-search = navigate /?preview=default&preview_layout=original&state=nav-hover-original-search#/library ;; hover [data-nav=search] ;; wait .nav-tooltip:not([hidden]) -> expect .nav-tooltip:not([hidden])
+nav-focus-original-settings = navigate /?preview=default&preview_layout=original&preview_focus=nav-settings&state=nav-focus-original-settings#/library ;; wait .nav-tooltip:not([hidden]) -> expect [data-nav=settings]:focus
+nav-hover-original-settings = navigate /?preview=default&preview_layout=original&state=nav-hover-original-settings#/library ;; hover [data-nav=settings] ;; wait .nav-tooltip:not([hidden]) -> expect .nav-tooltip:not([hidden])
+
+# Location history filter
+history-filter-match = navigate /?preview=default&preview_layout=a&state=history-filter-match#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-view-option=table] ;; type #history-search grace -> expect .history-table
+history-filter-no-match = navigate /?preview=default&preview_layout=a&state=history-filter-no-match#/locations/d1000000-0000-4000-8000-000000000001 ;; type #history-search zzzz -> expect .state-empty
+history-filter-no-match-covers = navigate /?preview=default&preview_layout=a&state=history-filter-no-match-covers#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-view-option=covers] ;; type #history-search zzzz -> expect .state-empty
+
+# Legacy addresses
+legacy-library-calendar = navigate /?preview=default&preview_layout=a&state=legacy-library-calendar#/library/calendar?y=2026&m=1 -> expect [data-view=locations]
+legacy-library-rows = navigate /?preview=default&preview_layout=a&state=legacy-library-rows#/library/rows -> expect [data-view=locations].library-rows
+legacy-library-table = navigate /?preview=default&preview_layout=a&state=legacy-library-table#/library/table -> expect [data-view=locations].library-table
+legacy-settings-places = navigate /?preview=default&preview_layout=a&state=legacy-settings-places#/settings/places -> expect [data-view=locations-manage]
+legacy-library-calendar-top-bar = navigate /?preview=default&preview_layout=c&state=legacy-library-calendar-top-bar#/library/calendar?y=2025&m=3 -> expect [data-view=locations]
+
+# Completed saves, save errors, return paths, hover and focus, feedback on other pages
+detail-edit-sermon-saved = navigate /?preview=fresh&preview_layout=a&state=detail-edit-sermon-saved#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=edit] ;; type [name=title] Grace Enough for Every Day ;; click [data-action=submit] ;; wait #toast:not(:empty) -> expect #toast:not(:empty)
+detail-edit-occasion-saved = navigate /?preview=fresh&preview_layout=a&state=detail-edit-occasion-saved#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=edit-event][data-event-id=b1000000-0000-4000-8000-000000000101] ;; type [name=occasion] Harvest Sunday ;; click [data-action=submit] ;; wait #toast:not(:empty) -> expect #toast:not(:empty)
+edit-sermon-from-history-saved = navigate /?preview=fresh&preview_layout=a&state=edit-sermon-from-history-saved#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-action=edit-sermon][data-sermon-id=b1000000-0000-4000-8000-000000000001] ;; type [name=title] Grace Enough for Every Day ;; click [data-action=submit] ;; wait #toast:not(:empty) -> expect #toast:not(:empty)
+edit-sermon-save-error = navigate /?preview=save-error&preview_layout=a&state=edit-sermon-save-error#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=edit] ;; type [name=title] Grace Enough for Every Day ;; click [data-action=submit] ;; wait [data-dialog=edit-sermon] .form-error:not([hidden]) -> expect [data-dialog=edit-sermon] .form-error:not([hidden])
+detail-archived = navigate /?preview=fresh&preview_layout=a&state=detail-archived#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=archive] ;; click [data-dialog=archive-sermon] [data-action=submit] ;; wait #toast:not(:empty) -> expect #toast:not(:empty)
+location-edit-saved = navigate /?preview=fresh&preview_layout=a&state=location-edit-saved#/locations ;; click [data-action=edit-location][data-location-id=d1000000-0000-4000-8000-000000000001] ;; type [name=city] Riverbend Falls ;; click [data-action=submit] ;; wait #toast:not(:empty) -> expect #toast:not(:empty)
+location-merged = navigate /?preview=fresh&preview_layout=a&state=location-merged#/locations ;; click [data-action=merge-location][data-location-id=d1000000-0000-4000-8000-000000000006] ;; select [name=target_place_id] label:Riverbend Chapel ;; click [data-action=preview] ;; wait [data-impact] ;; click [data-dialog=merge-location] [data-action=submit] ;; wait #toast:not(:empty) -> expect #toast:not(:empty)
+location-save-error = navigate /?preview=save-error&preview_layout=a&state=location-save-error#/locations ;; click [data-action=new-location] ;; type [name=display_name] Error Hall ;; click [data-action=submit] ;; wait [data-dialog=new-location] .form-error:not([hidden]) -> expect [data-dialog=new-location] .form-error:not([hidden])
+history-detail-return = navigate /?preview=default&preview_layout=a&state=history-detail-return#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-view-option=covers] ;; type #history-search grace ;; click a[href="#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001"] ;; wait [data-view=sermon-detail] ;; click .breadcrumb a[href^="#/locations/"] ;; wait [data-view=location-history] -> expect #history-search[value=grace]
+library-history-return = navigate /?preview=default&preview_layout=a&state=library-history-return#/library ;; click [data-view-option=rows] ;; type #location-search river ;; click a[href="#/locations/d1000000-0000-4000-8000-000000000001"] ;; wait [data-view=location-history] ;; click [data-nav=library] ;; wait [data-view=locations] -> expect .library-rows
+library-card-hover = navigate /?preview=default&preview_layout=a&state=library-card-hover#/library ;; click [data-view-option=covers] ;; hover a.card-link[href="#/locations/d1000000-0000-4000-8000-000000000001"] -> expect [data-location-card]:hover
+library-location-focus = navigate /?preview=fresh&preview_layout=a&preview_focus=library-location&state=library-location-focus#/library ;; wait [data-location-card] .card-link:focus -> expect [data-location-card]:focus-within
+history-row-focus = navigate /?preview=fresh&preview_layout=a&preview_focus=history-row&state=history-row-focus#/locations/d1000000-0000-4000-8000-000000000001 ;; wait .history-table .row-title-link:focus -> expect .history-table .row-title-link:focus
+button-hover = navigate /?preview=default&preview_layout=a&state=button-hover#/locations/d1000000-0000-4000-8000-000000000001 ;; hover [data-action=add-preaching] -> expect [data-action=add-preaching]:hover
+state-loading-history = navigate /?preview=loading&preview_layout=a&state=state-loading-history#/locations/d1000000-0000-4000-8000-000000000001 -> expect .state-loading
+state-error-history = navigate /?preview=error&preview_layout=a&state=state-error-history#/locations/d1000000-0000-4000-8000-000000000001 -> expect .state-error
+state-permission-denied-history = navigate /?preview=denied&preview_layout=a&state=state-permission-denied-history#/locations/d1000000-0000-4000-8000-000000000001 -> expect .state-denied
+state-error-search = navigate /?preview=error&preview_layout=a&state=state-error-search#/search?q=grace&scope=everything -> expect .state-error
+state-error-locations = navigate /?preview=error&preview_layout=a&state=state-error-locations#/locations -> expect .state-error
+viewer-search = navigate /?preview=viewer&preview_layout=a&state=viewer-search#/search?q=grace&scope=everything ;; wait [data-search-location] -> expect [data-view=search]
 ```
 
 ## What each state shows
@@ -236,11 +319,6 @@ layout-quick-row-thumbnail = navigate /?preview=default&preview_layout=a&state=l
 | `nav-top-bar` | Top bar layout. |
 | `nav-original` | Original layout. |
 | `nav-locations-selected` | aria-current moves to Locations. |
-| `nav-tooltip-and-focus` | Side rail (collapsed): the Search icon has keyboard focus (`preview_focus`), with its focus ring and its tooltip "Search" beside it. The tooltip is a `role="tooltip"` element named by the link's `aria-describedby`, shown on keyboard focus and hover, hidden on Escape, blur and mouse leave. On a phone the rail is the compact icon top bar and the tooltip sits below the icon. |
-| `nav-tooltip-and-focus-rail-expanded` | The same with the side rail expanded (labels shown beside the icons on desktop). |
-| `nav-tooltip-and-focus-top-bar` | The same in the Top bar layout: focus ring and tooltip below the icon. On a phone the focus ring is not clipped by the bar, which scrolls sideways. |
-| `nav-tooltip-and-focus-original` | The same in the Original layout. |
-| `nav-tooltip-hover` | Hovering the Locations icon in the Top bar layout shows its tooltip. |
 | `focus-on-typed-filter` | The filter keeps keyboard focus while the results update (visible focus ring). |
 
 ### Feedback states
@@ -278,3 +356,108 @@ layout-quick-row-thumbnail = navigate /?preview=default&preview_layout=a&state=l
 | `layout-dialog-footer-duplicate` | Phone: the duplicate-preaching message and the Cancel and Save preaching buttons stick to the bottom of the dialog together, above the fold, while the fields scroll behind them. Desktop is unchanged. |
 | `layout-dialog-footer-validation` | Phone: a field error on Create location, with the action row still on screen. |
 | `layout-quick-row-thumbnail` | Quick rows: Lakeside Hall's thumbnail is its photo under the same dark scrim as its card cover, not a flat square. |
+
+### Add preaching: completed saves, PDF checks and save errors
+
+| State | What it shows |
+| --- | --- |
+| `add-preaching-saved-history` | Fresh fixture: Add preaching from Riverbend Chapel with a new sermon "Capture Sermon" on Nov 15, 2026. The dialog closes, the toast "Preaching saved." is announced and the new sermon's detail opens with its one Riverbend Chapel date and the breadcrumb back to that history. |
+| `add-preaching-saved-detail` | Fresh fixture: Add preaching from the Grace Enough for Today detail. After the save the toast shows and the detail's Riverbend Chapel history lists three dates, Nov 15, 2026 first. |
+| `add-preaching-saved-existing-sermon` | Fresh fixture: from the empty Harborview Hall history, choose the existing sermon Grace Enough for Today. After the save the toast shows and the sermon detail opens with Harborview Hall as the current location in the breadcrumb and its new Nov 15, 2026 date listed first, above Riverbend Chapel and Lakeside Hall. |
+| `add-preaching-saved-no-location` | Fresh fixture: a new sermon saved under No location (the location select set to No location). The toast shows and the new sermon's detail lists it under No location. |
+| `add-preaching-saved-with-pdf` | Fresh fixture: a preaching saved with a chosen PDF (`preview_file=pdf-valid`). The toast reads "Preaching saved." and the new date shows "Version: grace-notes", a new version beside the existing notes, which are not replaced. |
+| `add-preaching-pdf-chosen` | A valid PDF chosen in the PDF notes field before saving: the field shows the file name. |
+| `add-preaching-pdf-bad-type` | A Word file chosen as PDF notes: on Save the field shows "That file is not a PDF." and nothing is written. On a phone the field scrolls to the centre so the message shows above the sticky action row. |
+| `add-preaching-pdf-too-large` | A PDF over 10 MB: "PDF files must be 10 MB or smaller." and nothing is written. |
+| `add-preaching-save-error` | Save-error fixture: the server refuses the write. The form keeps its values and shows "Something went wrong on our side. Try again in a moment." beside the buttons, and the dialog stays open to retry. |
+
+### Location thumbnail upload
+
+| State | What it shows |
+| --- | --- |
+| `location-thumbnail-bad-type` | Edit Riverbend Chapel with a GIF chosen (`preview_file=thumb-bad-type`): "Choose a PNG, JPEG or WebP image." under the upload field. The cover preview is unchanged. |
+| `location-thumbnail-too-large` | The same with a PNG over 2 MB: "Image must be 2 MB or smaller." On a phone the field is centred so the message shows above the sticky action row. |
+| `location-thumbnail-valid-preview` | A valid PNG chosen: the cover preview shows the new image and Remove thumbnail appears. Nothing is saved until Save location. |
+| `location-new-thumbnail-valid-preview` | The same preview in New location. |
+| `location-thumbnail-removed` | Lakeside Hall's stored thumbnail removed in the dialog: the preview falls back to the selected illustrated cover (saved on Save location). |
+| `location-thumbnail-saved` | Fresh fixture: a valid upload saved. The dialog closes, the toast "Location saved." shows and Riverbend Chapel's row has the new thumbnail. |
+
+### Navigation: focus and hover tooltip for every icon in every layout
+
+| State | What it shows |
+| --- | --- |
+| `nav-focus-rail-collapsed-library` | Library icon with keyboard focus (`preview_focus=nav-library`) in the side rail collapsed: focus ring and the tooltip "Library". On a phone the same icon in the compact icon top bar, tooltip below it. |
+| `nav-hover-rail-collapsed-library` | Library icon hovered in the side rail collapsed: its tooltip "Library" beside (rail) or below (top bar, Original, phone) the icon. |
+| `nav-focus-rail-collapsed-locations` | Locations icon with keyboard focus (`preview_focus=nav-locations`) in the side rail collapsed: focus ring and the tooltip "Locations". On a phone the same icon in the compact icon top bar, tooltip below it. |
+| `nav-hover-rail-collapsed-locations` | Locations icon hovered in the side rail collapsed: its tooltip "Locations" beside (rail) or below (top bar, Original, phone) the icon. |
+| `nav-focus-rail-collapsed-search` | Search icon with keyboard focus (`preview_focus=nav-search`) in the side rail collapsed: focus ring and the tooltip "Search". On a phone the same icon in the compact icon top bar, tooltip below it. |
+| `nav-hover-rail-collapsed-search` | Search icon hovered in the side rail collapsed: its tooltip "Search" beside (rail) or below (top bar, Original, phone) the icon. |
+| `nav-focus-rail-collapsed-settings` | Settings icon with keyboard focus (`preview_focus=nav-settings`) in the side rail collapsed: focus ring and the tooltip "Settings". On a phone the same icon in the compact icon top bar, tooltip below it. |
+| `nav-hover-rail-collapsed-settings` | Settings icon hovered in the side rail collapsed: its tooltip "Settings" beside (rail) or below (top bar, Original, phone) the icon. |
+| `nav-focus-rail-expanded-library` | Library icon with keyboard focus (`preview_focus=nav-library`) in the side rail expanded (labels beside the icons on desktop): focus ring and the tooltip "Library". On a phone the same icon in the compact icon top bar, tooltip below it. |
+| `nav-hover-rail-expanded-library` | Library icon hovered in the side rail expanded (labels beside the icons on desktop): its tooltip "Library" beside (rail) or below (top bar, Original, phone) the icon. |
+| `nav-focus-rail-expanded-locations` | Locations icon with keyboard focus (`preview_focus=nav-locations`) in the side rail expanded (labels beside the icons on desktop): focus ring and the tooltip "Locations". On a phone the same icon in the compact icon top bar, tooltip below it. |
+| `nav-hover-rail-expanded-locations` | Locations icon hovered in the side rail expanded (labels beside the icons on desktop): its tooltip "Locations" beside (rail) or below (top bar, Original, phone) the icon. |
+| `nav-focus-rail-expanded-search` | Search icon with keyboard focus (`preview_focus=nav-search`) in the side rail expanded (labels beside the icons on desktop): focus ring and the tooltip "Search". On a phone the same icon in the compact icon top bar, tooltip below it. |
+| `nav-hover-rail-expanded-search` | Search icon hovered in the side rail expanded (labels beside the icons on desktop): its tooltip "Search" beside (rail) or below (top bar, Original, phone) the icon. |
+| `nav-focus-rail-expanded-settings` | Settings icon with keyboard focus (`preview_focus=nav-settings`) in the side rail expanded (labels beside the icons on desktop): focus ring and the tooltip "Settings". On a phone the same icon in the compact icon top bar, tooltip below it. |
+| `nav-hover-rail-expanded-settings` | Settings icon hovered in the side rail expanded (labels beside the icons on desktop): its tooltip "Settings" beside (rail) or below (top bar, Original, phone) the icon. |
+| `nav-focus-top-bar-library` | Library icon with keyboard focus (`preview_focus=nav-library`) in the top-bar layout: focus ring and the tooltip "Library". On a phone the same icon in the compact icon top bar, tooltip below it. |
+| `nav-hover-top-bar-library` | Library icon hovered in the top-bar layout: its tooltip "Library" beside (rail) or below (top bar, Original, phone) the icon. |
+| `nav-focus-top-bar-locations` | Locations icon with keyboard focus (`preview_focus=nav-locations`) in the top-bar layout: focus ring and the tooltip "Locations". On a phone the same icon in the compact icon top bar, tooltip below it. |
+| `nav-hover-top-bar-locations` | Locations icon hovered in the top-bar layout: its tooltip "Locations" beside (rail) or below (top bar, Original, phone) the icon. |
+| `nav-focus-top-bar-search` | Search icon with keyboard focus (`preview_focus=nav-search`) in the top-bar layout: focus ring and the tooltip "Search". On a phone the same icon in the compact icon top bar, tooltip below it. |
+| `nav-hover-top-bar-search` | Search icon hovered in the top-bar layout: its tooltip "Search" beside (rail) or below (top bar, Original, phone) the icon. |
+| `nav-focus-top-bar-settings` | Settings icon with keyboard focus (`preview_focus=nav-settings`) in the top-bar layout: focus ring and the tooltip "Settings". On a phone the same icon in the compact icon top bar, tooltip below it. |
+| `nav-hover-top-bar-settings` | Settings icon hovered in the top-bar layout: its tooltip "Settings" beside (rail) or below (top bar, Original, phone) the icon. |
+| `nav-focus-original-library` | Library icon with keyboard focus (`preview_focus=nav-library`) in the Original layout: focus ring and the tooltip "Library". On a phone the same icon in the compact icon top bar, tooltip below it. |
+| `nav-hover-original-library` | Library icon hovered in the Original layout: its tooltip "Library" beside (rail) or below (top bar, Original, phone) the icon. |
+| `nav-focus-original-locations` | Locations icon with keyboard focus (`preview_focus=nav-locations`) in the Original layout: focus ring and the tooltip "Locations". On a phone the same icon in the compact icon top bar, tooltip below it. |
+| `nav-hover-original-locations` | Locations icon hovered in the Original layout: its tooltip "Locations" beside (rail) or below (top bar, Original, phone) the icon. |
+| `nav-focus-original-search` | Search icon with keyboard focus (`preview_focus=nav-search`) in the Original layout: focus ring and the tooltip "Search". On a phone the same icon in the compact icon top bar, tooltip below it. |
+| `nav-hover-original-search` | Search icon hovered in the Original layout: its tooltip "Search" beside (rail) or below (top bar, Original, phone) the icon. |
+| `nav-focus-original-settings` | Settings icon with keyboard focus (`preview_focus=nav-settings`) in the Original layout: focus ring and the tooltip "Settings". On a phone the same icon in the compact icon top bar, tooltip below it. |
+| `nav-hover-original-settings` | Settings icon hovered in the Original layout: its tooltip "Settings" beside (rail) or below (top bar, Original, phone) the icon. |
+
+### Location history filter
+
+| State | What it shows |
+| --- | --- |
+| `history-filter-match` | Riverbend Chapel in Table filtered to "grace": only the matching rows and the count of matches. |
+| `history-filter-no-match` | Riverbend Chapel filtered to "zzzz": "Showing 0 sermons matching “zzzz”" and the No matching sermons state with Clear search. The filter keeps focus. |
+| `history-filter-no-match-covers` | The same no-match state in Covers. |
+
+### Legacy addresses
+
+| State | What it shows |
+| --- | --- |
+| `legacy-library-calendar` | #/library/calendar?y=2026&m=1 (an old Calendar link) opens the Library directory in the saved Library view (Covers by default). No Calendar view exists and no data changes. |
+| `legacy-library-rows` | #/library/rows opens the Library directory in Quick rows (and saves that view). |
+| `legacy-library-table` | #/library/table opens the Library directory in Table. |
+| `legacy-settings-places` | #/settings/places opens Locations management with Locations selected in the navigation. |
+| `legacy-library-calendar-top-bar` | An old Calendar link in the top-bar layout: the Library directory. |
+
+### Completed saves, save errors, return paths, hover and focus, feedback on other pages
+
+| State | What it shows |
+| --- | --- |
+| `detail-edit-sermon-saved` | Fresh fixture: Edit sermon from the detail saved with a new title. The toast "Changes saved." shows and the detail heading updates. |
+| `detail-edit-occasion-saved` | Fresh fixture: one occasion's Occasion set to "Harvest Sunday". The toast "Preaching updated." shows and only that date carries the new occasion. |
+| `edit-sermon-from-history-saved` | Fresh fixture: Edit sermon from a history row saved with a new title. The toast "Changes saved." shows and the Riverbend Chapel history row reads "Grace Enough for Every Day", still on #/locations/<id>. |
+| `edit-sermon-save-error` | Save-error fixture: Edit sermon refused by the server. The error shows beside the buttons and the dialog stays open. |
+| `detail-archived` | Fresh fixture: Archive confirmed. The toast "Sermon archived." shows, the sermon is flagged Archived and Restore replaces Archive and Add preaching. |
+| `location-edit-saved` | Fresh fixture: Riverbend Chapel's city changed. The toast "Location saved." shows and the row lists the new city. |
+| `location-merged` | Fresh fixture: Harborview Hall merged into Riverbend Chapel after the impact preview. The toast "Locations merged." shows, Harborview Hall is gone from the list and appears as an alias of Riverbend Chapel ("Also known as: Harborview Hall, Riverbend Main"). |
+| `location-save-error` | Save-error fixture: Create location refused by the server. The error shows beside the buttons and the typed name is kept. |
+| `history-detail-return` | Riverbend Chapel in Covers filtered to "grace", a sermon opened, then the breadcrumb back: the history returns in Covers with "grace" still in the filter. |
+| `library-history-return` | Library in Quick rows filtered to "river", a location opened, then Library in the navigation: Quick rows and the filter are kept. |
+| `library-card-hover` | Hovering a location card: the linked-card hover lifts the card with a moss border and a soft shadow, pointer cursor. |
+| `library-location-focus` | Keyboard focus on the first location card link (`preview_focus=library-location`, fresh data so Covers is the view): the card shows the focus ring. |
+| `history-row-focus` | Keyboard focus on the first history row title in Table (`preview_focus=history-row`, fresh data so Table is the view): visible focus ring; Enter opens the detail. |
+| `button-hover` | Hovering Add preaching on a history: the button's hover lift and colour. |
+| `state-loading-history` | Loading skeleton on a location history. |
+| `state-error-history` | Error with Try again on a location history. |
+| `state-permission-denied-history` | Permission denied on a location history. |
+| `state-error-search` | Error with Try again on Search. |
+| `state-error-locations` | Error with Try again on Locations management. |
+| `viewer-search` | Search as a Viewer: grouped results with no write controls. |
