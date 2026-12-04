@@ -44,14 +44,25 @@ export async function listSermons(c: Ctx): Promise<Response> {
   return reply(200, { sermons: (rows.results || []).map(sermonDto), limit, offset });
 }
 
+/** The sermon as the API returns it, or null when it is missing or hidden (deleted or merged away). */
+export async function loadSermonDto(c: Ctx, id: string) {
+  const row = await loadSermon(c, id);
+  return row ? sermonDto(row) : null;
+}
+
 export async function getSermon(c: Ctx): Promise<Response> {
   const row = await loadSermon(c, c.params.sermonId);
   if (!row) return notFound();
+  // Sermons merged into this one: their old ids still resolve here (see docs/library-api.md, Merging sermons).
+  const merged = await c.env.DB.prepare(`SELECT m.source_sermon_id AS id, m.id AS merge_id, s.title, m.created_at AS merged_at
+    FROM sermon_merges m JOIN sermons s ON s.workspace_id = m.workspace_id AND s.id = m.source_sermon_id
+    WHERE m.workspace_id = ? AND m.target_sermon_id = ? AND m.unmerged_at IS NULL ORDER BY m.created_at, m.id LIMIT 200`)
+    .bind(c.workspaceId, row.id).all();
   const versions = await c.env.DB.prepare(`SELECT ${VERSION_COLUMNS} FROM sermon_versions v
     WHERE v.workspace_id = ? AND v.sermon_id = ? ORDER BY v.created_at, v.id LIMIT 200`)
     .bind(c.workspaceId, row.id).all<VersionRow>();
   const events = await eventsForSermon(c, row.id);
-  return reply(200, { ...sermonDto(row), versions: versions.results || [], preaching_events: events });
+  return reply(200, { ...sermonDto(row), versions: versions.results || [], preaching_events: events, merged_sermons: merged.results || [] });
 }
 
 function refStatements(c: Ctx, sermonId: string, refs: string[]): D1PreparedStatement[] {
