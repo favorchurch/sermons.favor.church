@@ -25,6 +25,7 @@ html[data-layout="a"], html[data-layout="c"] {
   --theme-rail: #f7f9f6;
   --theme-ground: #f8f9f5;
   --theme-shadow: #24382a18;
+  --focus: var(--theme-accent-strong);
 }
 html[data-layout="a"] body, html[data-layout="c"] body {
   background: var(--theme-ground);
@@ -478,10 +479,21 @@ html[data-layout="a"] .layout-option, html[data-layout="c"] .layout-option {
   border-radius: 10px;
   cursor: pointer;
 }
-html[data-layout="a"] .layout-option:hover, html[data-layout="c"] .layout-option:hover {
-  border-color: var(--theme-accent);
-  background: var(--theme-rail);
-  color: var(--theme-text);
+/* Hover only where a pointer can hover: on a phone a tap leaves :hover stuck on the last card and it looks selected. */
+@media (hover: hover) {
+  html[data-layout="a"] .layout-option:hover, html[data-layout="c"] .layout-option:hover {
+    border-color: var(--theme-accent);
+    background: var(--theme-rail);
+    color: var(--theme-text);
+  }
+}
+/* Focus is its own state: a ring in the theme green around the card, never the selected border or fill. */
+html[data-layout="a"] .layout-option:focus-visible, html[data-layout="c"] .layout-option:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+html[data-layout="a"] .layout-option:focus:not(:focus-visible), html[data-layout="c"] .layout-option:focus:not(:focus-visible) {
+  outline: none;
 }
 html[data-layout="a"] .layout-option[aria-pressed="true"], html[data-layout="c"] .layout-option[aria-pressed="true"] {
   background: var(--theme-active);
@@ -489,10 +501,12 @@ html[data-layout="a"] .layout-option[aria-pressed="true"], html[data-layout="c"]
   border-color: var(--theme-accent);
   box-shadow: inset 0 0 0 1px var(--theme-accent);
 }
-html[data-layout="a"] .layout-option[aria-pressed="true"]:hover, html[data-layout="c"] .layout-option[aria-pressed="true"]:hover {
-  background: var(--theme-active);
-  color: var(--theme-text);
-  border-color: var(--theme-accent-strong);
+@media (hover: hover) {
+  html[data-layout="a"] .layout-option[aria-pressed="true"]:hover, html[data-layout="c"] .layout-option[aria-pressed="true"]:hover {
+    background: var(--theme-active);
+    color: var(--theme-text);
+    border-color: var(--theme-accent-strong);
+  }
 }
 html[data-layout="a"] .layout-option-title, html[data-layout="c"] .layout-option-title {
   display: block;

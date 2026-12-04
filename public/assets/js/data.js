@@ -5,6 +5,7 @@ import { emptyFallback } from './locations-model.js';
 const SERMON_PAGE = 100;
 const EVENT_PAGE = 1000;
 const MAX_PAGES = 60;
+const MAX_PLACE_PAGES = 200;
 
 async function listAll(api, path, key, limit) {
   const items = [];
@@ -18,30 +19,31 @@ async function listAll(api, path, key, limit) {
   return items;
 }
 
+const unique = items => [...new Map(items.map(item => [item.id, item])).values()];
+
 /**
- * Every place in the workspace: GET /places returns at most 500 per page, so follow next_cursor until it is null.
- * A response without next_cursor is one complete page. The fallback comes from the first page.
+ * Every place of the workspace. GET /places answers one page at a time with a top-level next_cursor (a string, or
+ * null/absent on the last page); a cursor goes back as ?cursor=. The No location summary comes from the first page.
+ * A cursor that repeats or a runaway chain throws rather than returning a short list that looks complete.
  */
-export async function listAllPlaces(api, path) {
+export async function listAllPlaces(api, base, { includeArchived = false } = {}) {
+  const flag = `include_archived=${includeArchived ? 'true' : 'false'}`;
   const places = [];
   const seen = new Set();
-  let fallback;
+  let fallback = null;
   let cursor = null;
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const sep = path.includes('?') ? '&' : '?';
-    const data = await api.get(cursor === null ? path : `${path}${sep}cursor=${encodeURIComponent(cursor)}`);
+  for (let page = 0; page < MAX_PLACE_PAGES; page++) {
+    const data = await api.get(`${base}/places?${flag}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+    if (page === 0) fallback = data?.fallback || null;
     if (Array.isArray(data?.places)) places.push(...data.places);
-    fallback ??= data?.fallback;
-    const next = data?.next_cursor;
-    // A repeated cursor would loop forever; stop rather than ask for the same page again.
-    if (typeof next !== 'string' || !next || seen.has(next)) break;
+    const next = typeof data?.next_cursor === 'string' && data.next_cursor ? data.next_cursor : null;
+    if (!next) return { places: unique(places), fallback: fallback || emptyFallback() };
+    if (seen.has(next)) break;
     seen.add(next);
     cursor = next;
   }
-  return { places: unique(places), fallback: fallback || emptyFallback() };
+  throw new Error('The places list did not end.');
 }
-
-const unique = items => [...new Map(items.map(item => [item.id, item])).values()];
 
 export function createLibraryClient(api, workspaceId) {
   const base = `/api/workspaces/${workspaceId}`;
@@ -52,14 +54,9 @@ export function createLibraryClient(api, workspaceId) {
       const [sermons, events, placeData] = await Promise.all([
         listAll(api, `${base}/sermons?archived=include`, 'sermons', SERMON_PAGE),
         listAll(api, `${base}/events?${flag}`, 'events', EVENT_PAGE),
-        listAllPlaces(api, `${base}/places?${flag}`)
+        listAllPlaces(api, base, { includeArchived })
       ]);
-      return {
-        sermons: unique(sermons),
-        events: unique(events),
-        places: placeData.places,
-        fallback: placeData.fallback
-      };
+      return { sermons: unique(sermons), events: unique(events), ...placeData };
     },
     getSermon: id => api.get(`${base}/sermons/${id}`),
     createSermon: input => api.post(`${base}/sermons`, typeof input === 'string' ? { title: input } : input),
@@ -69,8 +66,8 @@ export function createLibraryClient(api, workspaceId) {
     logPreaching: (id, fields) => api.post(`${base}/sermons/${id}/events`, fields),
     updateEvent: (id, fields) => api.patch(`${base}/events/${id}`, fields),
     deleteEvent: id => api.delete(`${base}/events/${id}`),
-    loadPlaces: ({ includeArchived = false } = {}) => listAllPlaces(api, `${base}/places?include_archived=${includeArchived ? 'true' : 'false'}`),
-    async listPlaces() { return (await listAllPlaces(api, `${base}/places`)).places; },
+    loadPlaces: ({ includeArchived = false } = {}) => listAllPlaces(api, base, { includeArchived }),
+    async listPlaces() { return (await listAllPlaces(api, base)).places; },
     createPlace: input => api.post(`${base}/places`, typeof input === 'string' ? { display_name: input } : input),
     updatePlace: (id, fields) => api.patch(`${base}/places/${id}`, fields),
     renamePlace: (id, displayName) => api.patch(`${base}/places/${id}`, { display_name: displayName }),

@@ -6,7 +6,7 @@ Every state the visual review needs for the location-first UI, in Office state-s
 
 ## How these were verified
 
-155 states, run against the theme preview at 1280x800 and 390x844:
+160 states, run against the theme preview at 1280x800 and 390x844:
 
 ```sh
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
@@ -38,6 +38,11 @@ library-sort-name = navigate /?preview=default&preview_layout=a&state=library-so
 library-sort-count = navigate /?preview=default&preview_layout=a&state=library-sort-count#/library ;; wait [data-view-option=covers] ;; click [data-view-option=covers] ;; select #location-sort label:Most preachings -> expect [data-location-card]
 library-filter-alias = navigate /?preview=default&preview_layout=a&state=library-filter-alias#/library ;; wait [data-view-option=covers] ;; click [data-view-option=covers] ;; type #location-search Riverbend Main -> expect [data-location-card]
 library-filter-no-match = navigate /?preview=default&preview_layout=a&state=library-filter-no-match#/library ;; wait #location-search ;; type #location-search zzzz -> expect .state-empty
+library-filters-closed = navigate /?preview=default&preview_layout=a&state=library-filters-closed#/library ;; wait [data-view-option=covers] ;; click [data-view-option=covers] -> expect #location-filter-continent
+library-filters-continent = navigate /?preview=default&preview_layout=a&state=library-filters-continent#/library ;; wait [data-view-option=covers] ;; click [data-view-option=covers] ;; select #location-filter-continent label:Asia -> expect [data-location-card]
+library-filters-all-three = navigate /?preview=default&preview_layout=a&state=library-filters-all-three#/library ;; wait [data-view-option=covers] ;; click [data-view-option=covers] ;; select #location-filter-continent label:Asia ;; select #location-filter-country label:Philippines ;; select #location-filter-city label:Manila -> expect [data-location-card]
+library-filters-no-match = navigate /?preview=default&preview_layout=a&state=library-filters-no-match#/library ;; wait #location-filter-continent ;; select #location-filter-continent label:Oceania ;; type #location-search Riverbend -> expect .state-empty
+library-filters-mobile = navigate /?preview=default&preview_layout=a&state=library-filters-mobile#/library/rows ;; wait #location-filter-continent ;; select #location-filter-continent label:Asia ;; select #location-filter-country label:Philippines -> expect #location-filter-clear
 library-include-archived = navigate /?preview=default&preview_layout=a&state=library-include-archived#/library ;; wait #include-archived ;; click #include-archived -> expect #include-archived:checked
 
 # Location history
@@ -461,3 +466,21 @@ viewer-search = navigate /?preview=viewer&preview_layout=a&state=viewer-search#/
 | `state-error-search` | Error with Try again on Search. |
 | `state-error-locations` | Error with Try again on Locations management. |
 | `viewer-search` | Search as a Viewer: grouped results with no write controls. |
+
+# Locations beyond the first page, loading heading and polish (issue #35)
+
+Screens changed by the places pager and the #35 polish pass. Check each in Original, A and C, on a laptop and a phone.
+
+- **Library, Locations, Add preaching and a location opened from Search with more than 500 locations.** [Every location is listed, in name order, and the count matches the number of locations in the workspace. The Add preaching location list offers a location past the 500th. Opening a location found by Search shows its history, never Location not found.]
+- **Places list when the server does not page.** [A workspace with a short list loads from one request and looks the same as before.]
+- **Library or Locations while loading (A and C).** [The page heading stays at the top and the loading rows fill the same column below it. The bars are clearly visible on the white rows. Original keeps its own loading screen.]
+- **Library toolbar on a phone and at a narrow desktop width.** [The search box shows its whole placeholder and the sort select shows its whole selected option. The sort select is full width on a phone.]
+- **Dates in Quick rows and tables.** [Each date is on one line, at every width.]
+- **Locations table on a phone.** [Each value sits left-aligned under its label, and Edit and Merge are always stacked, one per line, on every row.]
+- **Settings, Layout on a phone.** [Only the chosen card looks selected. Tapping another card does not leave the first one looking selected or hovered. The card with keyboard focus has a green ring.]
+- **Keyboard focus in A and C.** [The focus ring is green on every page, including Library rows.]
+- **Sermon detail, Details and Find in notes tabs.** [The same three actions in the same places, with Add preaching as the primary button on both.]
+- **Layout C, any Library page.** [The heading clears the top bar, and state cards are as wide as the toolbar.]
+- **Original layout.** [Moving to another page starts at the top of the page. On a phone, Sermon Bank stays on one line in the header.]
+
+Left as they are: the Calendar switcher and Calendar day cells (the Calendar view is gone) and the full-height side rail (already done).

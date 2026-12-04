@@ -24,7 +24,7 @@ The Sermon Bank mark is three shelf spines with a ribbon (`public/assets/icon.sv
 
 | Hash | View |
 |---|---|
-| `#/library` | Library: the location directory (Covers by default, or Quick rows, Table) |
+| `#/library` | Library: the location directory (Covers by default, or Quick rows, Table). Optional `?continent=asia&country=philippines&city=manila` holds the place filters |
 | `#/locations` | Locations management (create, edit, cover or thumbnail, merge) |
 | `#/locations/<uuid>` and `#/locations/none` | Location preaching history (`none` is the No location fallback) |
 | `#/sermons/<uuid>[?loc=<uuid\|none>]` | Sermon detail (Details tab) with a breadcrumb back to that location's history |
@@ -52,7 +52,8 @@ The Library is the location directory. Each location is one card, row or table l
 - **Sermon detail**: opened from a row or title (keyboard operable), with a location breadcrumb back to the history it came from. It shows the complete cross-location history with every date, the notes and metadata, and the existing actions: Edit, Add preaching, Archive/Restore for Editors, Admins and Owners. Archive and Restore ask for confirmation, with focus on Cancel. Returning keeps the search, filter and view.
 - **Add preaching**: one dialog, reachable from the Library, a location history and a sermon. It preselects the contextual location or sermon. Pick an existing sermon or create one, pick a location (or No location), set a date with its precision and optionally attach a PDF. The submit button is disabled while the request is pending, and a `409 duplicate_occasion` shows as a validation message on the form. Editing one occasion changes only that occasion. Editing sermon metadata is shared by every occasion. An existing versioned note is never replaced silently.
 - **Locations management** (`#/locations`): a searchable table with thumbnail, name, city and country, unique sermons, total preachings, last preached and an Edit action for Editors and above. Empty locations are listed. The No location fallback is shown and can be neither renamed nor deleted. Create a location with no sermons, edit its name, city and country, pick an illustrated cover or upload or remove a thumbnail (PNG, JPEG or WebP, checked locally for type and 2 MB, the server decides), or merge it into another with an impact preview. An edit sends only the fields that changed. Viewers see no write controls.
-- Library data loads once per workspace and is reloaded after each write. Searching and sorting the directory are client-side.
+- **Library filters**: above the list, three native selects (`#location-filter-continent`, `-country`, `-city`) and a **Clear filters** button, in a group labelled "Filter by place". The directory shows every location by default, sorted by **Most unique sermons** (the default; Recently preached, Location A–Z and Most preachings stay available). Each select lists only values present in the workspace's locations: a continent narrows the countries, a country narrows the cities, and a selection that no longer fits is dropped. Locations with no country or city (or a country the app does not recognise) are listed under **Unknown**. The continent is derived from the country in `public/assets/js/countries.js` (standard names, common spellings and two-letter codes), because the workspace stores only a country. The filters apply together with the name or alias search in Covers, Quick rows and Table, and stack full width at 720px. The selection lives in the address as folded lower-case values and is written with `replaceHash` (no new history entry and no redraw, so a select keeps focus); the Library link on a location page and a sermon opened from one points back at the same filtered list, while the side rail's Library link starts fresh.
+- Library data loads once per workspace and is reloaded after each write. Searching, sorting and filtering the directory are client-side.
 
 ### Search and Find in notes
 
@@ -88,6 +89,10 @@ A change applies at once, is written to localStorage, and is sent to the account
 ### API addition
 
 `GET /api/workspaces/:id/members` (Owner and Admin, `403` for Editor and Viewer, `404` outside the workspace) returns `{"members":[{"account_id","display_name","email","role","accepted_at"}]}` for every accepted, unrevoked member (no row cap), Owner first. It is the read side of the existing `PATCH /members/:accountUuid`. Pending invitations are not listed.
+
+### Places paging
+
+`GET /places` answers one page at a time. A page carries a top-level `next_cursor` (a string, or `null` on the last page) and the client sends it back as `?cursor=`. `listAllPlaces` in `public/assets/js/data.js` loads every page, takes the No location summary from the first, and still works when the field is absent. The Library directory, Locations management, the Add preaching picker and a location opened from Search all read the list it builds, so none of them stops at the first page. A cursor that repeats, or a chain that does not end, fails the load instead of showing a short list.
 
 ## States and accessibility
 

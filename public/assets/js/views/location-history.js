@@ -1,7 +1,7 @@
 // Location preaching history (#/locations/<id> and #/locations/none).
 // Opens in Table by default and persists historyView independently of Library's locationView.
 import { h } from '../dom.js';
-import { LIBRARY_HREF, VIEWS, sermonHref } from '../router.js';
+import { VIEWS, libraryHref, sermonHref } from '../router.js';
 import { matchesQuery } from '../library-model.js';
 import { placeSubtitle, sermonsForLocation, visibleLibrary } from '../locations-model.js';
 import { formatWhen, formatWhenShort, plural } from '../format.js';
@@ -168,7 +168,7 @@ export function locationHistoryPage(ctx) {
 
   const page = h('div', { class: `location-history history-${activeView} browse-page`, 'data-view': 'location-history', 'data-location-id': loc.id },
     h('div', { class: 'back-bar' },
-      h('a', { class: 'back-link', href: LIBRARY_HREF }, lineIcon('arrowLeft', 16), 'Library')),
+      h('a', { class: 'back-link', href: libraryHref(state.locationFilters) }, lineIcon('arrowLeft', 16), 'Library')),
     h('header', { class: 'location-hero' },
       locationMiniArt(loc, client, { size: 'lg' }),
       h('div', { class: 'location-hero-info' },

@@ -4,7 +4,8 @@
 import { h } from '../dom.js';
 import { VIEWS, VIEW_LABELS, locationHref } from '../router.js';
 import {
-  LOCATION_SORTS, directoryLocations, directoryTotals, filterAndSortLocations, placeSubtitle, visibleLibrary
+  DEFAULT_LOCATION_SORT, FILTER_LEVELS, LOCATION_SORTS, NO_FILTERS, directoryLocations, directoryTotals,
+  filterAndSortLocations, hasLocationFilters, locationFilterOptions, placeSubtitle, visibleLibrary
 } from '../locations-model.js';
 import { formatWhenShort, plural } from '../format.js';
 import { canEdit } from '../permissions.js';
@@ -129,19 +130,67 @@ export function libraryPage(ctx) {
     oninput: event => { state.locationQuery = event.target.value; refresh(); }
   });
 
+  // Continent, Country and City filters. They keep the address in step through ctx.setLocationFilters.
+  let filters = { ...NO_FILTERS, ...state.locationFilters };
+  const filterSelects = {};
+  const filterNames = { continent: ['Continent', 'All continents'], country: ['Country', 'All countries'], city: ['City', 'All cities'] };
+  for (const level of FILTER_LEVELS) {
+    filterSelects[level] = h('select', {
+      id: `location-filter-${level}`,
+      class: 'select',
+      'data-location-filter': level,
+      'aria-label': `Filter by ${filterNames[level][0].toLowerCase()}`,
+      onchange: event => { filters = { ...filters, [level]: event.target.value }; refresh(); ctx.setLocationFilters?.(filters); }
+    });
+  }
+  const clearFilters = h('button', {
+    type: 'button',
+    id: 'location-filter-clear',
+    class: 'btn btn-quiet btn-sm',
+    'data-filter-clear': '',
+    onclick: resetFilters
+  }, 'Clear filters');
+
+  function resetFilters() {
+    filters = { ...NO_FILTERS };
+    refresh();
+    ctx.setLocationFilters?.(filters);
+    filterSelects.continent.focus();
+  }
+
+  /** Rebuild each select from the current options and drop a selection that no longer fits. Returns the option labels in use. */
+  function syncFilters() {
+    const { options, filters: valid } = locationFilterOptions(allLocations, filters);
+    filters = valid;
+    state.locationFilters = filters;
+    for (const level of FILTER_LEVELS) {
+      const select = filterSelects[level];
+      select.replaceChildren(
+        h('option', { value: '', selected: !filters[level] }, filterNames[level][1]),
+        ...options[level].map(option => h('option', { value: option.value, selected: option.value === filters[level] }, option.label)));
+      select.value = filters[level];
+      if (options[level].length) select.removeAttribute('disabled'); else select.setAttribute('disabled', '');
+    }
+    if (hasLocationFilters(filters)) clearFilters.removeAttribute('disabled'); else clearFilters.setAttribute('disabled', '');
+    return FILTER_LEVELS.filter(level => filters[level]).map(level => options[level].find(option => option.value === filters[level]).label);
+  }
+
   const sortSelect = h('select', {
     id: 'location-sort',
     class: 'select',
     'aria-label': 'Sort locations',
     onchange: event => { state.locationSort = event.target.value; refresh(); }
-  }, ...LOCATION_SORTS.map(([value, label]) => h('option', { value, selected: (state.locationSort || 'recent') === value }, label)));
+  }, ...LOCATION_SORTS.map(([value, label]) => h('option', { value, selected: (state.locationSort || DEFAULT_LOCATION_SORT) === value }, label)));
 
   function refresh() {
+    const filterLabels = syncFilters();
     const shown = filterAndSortLocations(allLocations, {
       query: state.locationQuery || '',
-      sort: state.locationSort || 'recent'
+      sort: state.locationSort || DEFAULT_LOCATION_SORT,
+      filters
     });
-    count.textContent = `Showing ${plural(shown.length, 'location')}` + (state.locationQuery ? ` matching “${state.locationQuery}”` : '');
+    count.textContent = `Showing ${plural(shown.length, 'location')}` + (state.locationQuery ? ` matching “${state.locationQuery}”` : '') +
+      (filterLabels.length ? ` in ${filterLabels.join(' / ')}` : '');
     ctx.announce?.(count.textContent);
     if (!shown.length) {
       if (allLocations.length === 0) {
@@ -158,12 +207,18 @@ export function libraryPage(ctx) {
         }));
       } else {
         results.replaceChildren(emptyState({
-          title: 'No locations match your search',
-          body: 'Try another location name, city, or alias.',
-          actions: [h('button', {
-            type: 'button', class: 'btn',
-            onclick: () => { state.locationQuery = ''; search.value = ''; refresh(); search.focus(); }
-          }, 'Clear search')]
+          title: filterLabels.length ? 'No locations match your filters' : 'No locations match your search',
+          body: filterLabels.length ? 'Try other filters, or another location name, city, or alias.' : 'Try another location name, city, or alias.',
+          actions: [
+            state.locationQuery ? h('button', {
+              type: 'button', class: 'btn',
+              onclick: () => { state.locationQuery = ''; search.value = ''; refresh(); search.focus(); }
+            }, 'Clear search') : null,
+            filterLabels.length ? h('button', {
+              type: 'button', class: 'btn',
+              onclick: resetFilters
+            }, 'Clear filters') : null
+          ].filter(Boolean)
         }));
       }
       return;
@@ -200,6 +255,8 @@ export function libraryPage(ctx) {
         h('div', { class: 'filter-selects' }, sortSelect),
         archivedSwitch({ checked: state.includeArchived, onChange: ctx.setIncludeArchived }),
         viewSwitcher(activeView, next => ctx.setLocationView(next), 'Library display mode'))),
+    h('div', { class: 'filter-places', role: 'group', 'aria-label': 'Filter by place' },
+      ...FILTER_LEVELS.map(level => filterSelects[level]), clearFilters),
     h('div', { class: 'results-meta' },
       count,
       editor

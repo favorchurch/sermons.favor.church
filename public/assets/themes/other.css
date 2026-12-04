@@ -9,7 +9,7 @@ html[data-layout="c"] {
   --o-rule2: #eaf0e8;
   --o-accent-border: #c5d9c5;
   --o-mark: #f6e3a1;
-  --o-focus: #1d5fa8;
+  --o-focus: var(--focus);
   --o-good-bg: #e3f1e3;
   --o-good-edge: #c3dfc5;
   --o-good-text: #25552f;

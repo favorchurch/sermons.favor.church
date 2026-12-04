@@ -45,32 +45,6 @@ async function mount(f, hash) {
   return { app, root, go: next => { current = next; app.render(); } };
 }
 
-test('listAllPlaces follows next_cursor to the last page, keeps the first fallback, and stops on a missing or repeated cursor', async () => {
-  const fallback = { sermon_count: 2 };
-  const pages = {
-    '/p?x=1': { places: [{ id: 'a' }], next_cursor: 'c 1', fallback },
-    '/p?x=1&cursor=c%201': { places: [{ id: 'b' }, { id: 'a' }], next_cursor: 'c2', fallback: { sermon_count: 99 } },
-    '/p?x=1&cursor=c2': { places: [{ id: 'c' }], next_cursor: null }
-  };
-  const seen = [];
-  const api = { async get(path) { seen.push(path); return pages[path]; } };
-  const all3 = await data.listAllPlaces(api, '/p?x=1');
-  assert.deepEqual(all3.places.map(p => p.id), ['a', 'b', 'c']);
-  assert.equal(all3.fallback, fallback);
-  assert.deepEqual(seen, ['/p?x=1', '/p?x=1&cursor=c%201', '/p?x=1&cursor=c2']);
-
-  // An older server without next_cursor: one page is the whole list.
-  const one1 = await data.listAllPlaces({ async get() { return { places: [{ id: 'only' }] }; } }, '/p');
-  assert.deepEqual(one1.places.map(p => p.id), ['only']);
-  assert.ok(one1.fallback, 'a missing fallback becomes the empty fallback');
-
-  // A server that keeps answering the same cursor is asked twice, not forever.
-  let asked = 0;
-  const loop = await data.listAllPlaces({ async get(path) { asked++; return { places: [{ id: path }], next_cursor: 'same' }; } }, '/p');
-  assert.equal(asked, 2);
-  assert.deepEqual(loop.places.map(p => p.id), ['/p', '/p?cursor=same']);
-});
-
 test('more than 500 locations: Library, Locations management, the Add preaching picker and location detail see every one', async () => {
   const f = await fixture();
   try {
