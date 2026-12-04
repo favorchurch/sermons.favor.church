@@ -138,7 +138,20 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     }
   }
 
-  async function start() {
+  // Async work started by start() and layout changes; idle() resolves once all of it, and work it started, has finished.
+  const work = new Set();
+  function track(promise) {
+    work.add(promise);
+    promise.then(() => work.delete(promise), () => work.delete(promise));
+    return promise;
+  }
+  async function idle() {
+    while (work.size) await Promise.allSettled([...work]);
+  }
+
+  function start() { return track(boot()); }
+
+  async function boot() {
     applyLayout(state.layout);
     renderHeader();
     render();
@@ -151,7 +164,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     state.layout = isLayout(prefs.get('layout')) ? prefs.get('layout') : 'original';
     applyLayout(state.layout);
     loadViewPrefs();
-    prefs.flush(); // sends what an earlier visit could not
+    track(prefs.flush()); // sends what an earlier visit could not
     state.workspaces = list.workspaces || [];
     if (!state.workspaces.length) { state.phase = 'no-workspace'; renderHeader(); render(); return; }
     // A saved workspace the account no longer belongs to is ignored.
@@ -160,7 +173,9 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     await loadWorkspace();
   }
 
-  async function changeLayout(layout, source = null) {
+  function changeLayout(layout, source = null) { return track(saveLayout(layout, source)); }
+
+  async function saveLayout(layout, source) {
     if (!state.account || state.phase === 'signedout' || !isLayout(layout) || layout === state.layout || state.layoutSaving) return;
     const active = document.activeElement;
     const origin = source ?? (
@@ -654,5 +669,5 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     } else restoreFocus(root, focused);
   }
 
-  return { start, render, state };
+  return { start, render, state, idle };
 }

@@ -28,4 +28,5 @@ const app = createApp({
 });
 
 window.addEventListener('hashchange', app.render);
-app.start();
+// Resolves when the first load has finished; nothing in the page needs it, tests await it.
+export const ready = app.start().then(() => app.idle());

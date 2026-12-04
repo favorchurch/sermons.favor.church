@@ -688,7 +688,7 @@ test('Settings > Layout works in all three themes, PATCHes /api/me with exact pa
       navigate() {}
     });
     await app.start();
-    await settle();
+    await app.idle();
 
     // Original highlights active option with btn-primary and keeps settings-nav on the settings index column.
     assert.equal(doc.documentElement.getAttribute('data-layout'), 'original');
@@ -704,7 +704,7 @@ test('Settings > Layout works in all three themes, PATCHes /api/me with exact pa
 
     // Clicking the already-active layout is a no-op (no PATCH).
     origBtn.dispatch('click');
-    await settle();
+    await app.idle();
     assert.equal(patches.length, 0);
 
     // Deferred PATCH tests in-flight disabled buttons, Saving layout... status, concurrent click guard, and focus restoration.
@@ -720,7 +720,7 @@ test('Settings > Layout works in all three themes, PATCHes /api/me with exact pa
     staleCBtn.dispatch('click');
     assert.equal(patches.length, 1);
     finishFirstPatch();
-    await settle();
+    await app.idle();
     assert.deepEqual(patches, [{ layout: 'a' }]);
     assert.equal(doc.activeElement, findOne(rootEl, el => el.getAttribute('data-layout-option') === 'a'), 'focus restored to selected settings option');
     assert.match(announcer.textContent, /Default \(side rail\)/);
@@ -730,7 +730,7 @@ test('Settings > Layout works in all three themes, PATCHes /api/me with exact pa
     const quickTop = findOne(headerRoot, el => el.getAttribute('data-quick-layout') === 'c');
     quickTop.focus();
     quickTop.dispatch('click');
-    await settle();
+    await app.idle();
     assert.deepEqual(patches, [{ layout: 'a' }, { layout: 'c' }]);
     assert.equal(doc.documentElement.getAttribute('data-layout'), 'c');
     assert.equal(doc.activeElement, findOne(headerRoot, el => el.hasAttribute('data-quick-layout')), 'focus restored to header quick toggle');
@@ -741,20 +741,20 @@ test('Settings > Layout works in all three themes, PATCHes /api/me with exact pa
     const mobileRail = findOne(headerRoot, el => el.getAttribute('data-mobile-layout') === 'a');
     mobileRail.focus();
     mobileRail.dispatch('click');
-    await settle();
+    await app.idle();
     assert.equal(doc.documentElement.getAttribute('data-layout'), 'a');
     assert.equal(doc.activeElement, findOne(headerRoot, el => el.getAttribute('data-test') === 'account-menu'), 'focus restored to mobile menu toggle');
     assert.match(announcer.textContent, /Default \(side rail\)/);
 
     // Switch back to C so the failure rollback test starts from C.
     findOne(headerRoot, el => el.getAttribute('data-quick-layout') === 'c').dispatch('click');
-    await settle();
+    await app.idle();
     assert.equal(doc.documentElement.getAttribute('data-layout'), 'c');
 
     // Failure keeps the old layout, reverts html[data-layout], shows alert and toast.
     failPatch = true;
     findOne(rootEl, el => el.getAttribute('data-layout-option') === 'original').dispatch('click');
-    await settle();
+    await app.idle();
     assert.equal(doc.documentElement.getAttribute('data-layout'), 'c');
     assert.equal(findOne(rootEl, el => el.getAttribute('data-layout-option') === 'c').getAttribute('aria-pressed'), 'true');
     assert.match(findOne(rootEl, el => el.getAttribute('role') === 'alert').textContent, /layout option is not available/i);
@@ -770,7 +770,7 @@ test('Settings > Layout works in all three themes, PATCHes /api/me with exact pa
     // Successful switch back to Original works end-to-end.
     failPatch = false;
     findOne(rootEl, el => el.getAttribute('data-layout-option') === 'original').dispatch('click');
-    await settle();
+    await app.idle();
     assert.deepEqual(patches, [{ layout: 'a' }, { layout: 'c' }, { layout: 'a' }, { layout: 'c' }, { layout: 'original' }, { layout: 'original' }]);
     assert.equal(doc.documentElement.getAttribute('data-layout'), 'original');
     assert.match(announcer.textContent, /Original/);
@@ -778,13 +778,13 @@ test('Settings > Layout works in all three themes, PATCHes /api/me with exact pa
 
     // Switching from A to Original via mobile menu on a non-Settings route (#/library/covers) falls back focus to main root.
     findOne(rootEl, el => el.getAttribute('data-layout-option') === 'a').dispatch('click');
-    await settle();
+    await app.idle();
     currentHash = '#/library/covers';
     app.render();
     const mobileOrig = findOne(headerRoot, el => el.getAttribute('data-mobile-layout') === 'original');
     mobileOrig.focus();
     mobileOrig.dispatch('click');
-    await settle();
+    await app.idle();
     assert.equal(doc.documentElement.getAttribute('data-layout'), 'original');
     assert.equal(doc.activeElement?.getAttribute?.('id'), 'page-title', 'focus moves to page title when switching to Original from mobile menu on Library');
   } finally {
@@ -901,6 +901,7 @@ test('startup applies validated sb_layout cookie with fallback a before /api/me 
       } finally {
         releaseMe();
         await started;
+        await app.idle();
       }
       assert.equal(doc.documentElement.getAttribute('data-layout'), tc.expectFinal, `after /api/me for dbLayout "${tc.dbLayout}"`);
       assert.equal(app.state.layout, tc.expectFinal);
@@ -968,15 +969,15 @@ test('startup applies validated sb_layout cookie with fallback a before /api/me 
       const res = await f.call(init.method || 'GET', path, 'owner', init.body ? JSON.parse(init.body) : undefined);
       return new Response(res.text, { status: res.status, headers: res.headers });
     };
+    let main;
     try {
-      await import('../public/assets/js/main.js');
+      main = await import('../public/assets/js/main.js');
       assert.equal(layoutBeforeCreateApp, 'c', 'main.js applies sb_layout via initLayout() before createApp/app.start runs');
       assert.equal(doc.documentElement.getAttribute('data-layout'), 'c', 'main.js applies sb_layout before /api/me resolves');
       assert.ok(findOne(headerEl, el => (el.getAttribute('class') || '').includes('theme-topbar')));
     } finally {
       releaseMainMe();
-      await settle();
-      await settle();
+      await main?.ready;
     }
     assert.equal(doc.documentElement.getAttribute('data-layout'), 'original', 'main.js overrides with /api/me account layout');
     assert.ok(findOne(headerEl, el => el.getAttribute('class') === 'header-inner'));
