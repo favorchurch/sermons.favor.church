@@ -6,8 +6,8 @@
  * member-only (the route layer has already checked membership) and are never cached.
  */
 import { reply } from '../auth/security.ts';
-import { auditStatement, changes, notFound, type Ctx } from './http.ts';
-import { readCapped, sha256Hex } from '../sources/pdf.ts';
+import { Conflict, auditStatement, changes, notFound, type Ctx } from './http.ts';
+import { readCapped } from '../sources/pdf.ts';
 
 export const MAX_THUMBNAIL_BYTES = 2 * 1024 * 1024;
 
@@ -24,17 +24,22 @@ export function sniffImage(bytes: Uint8Array): ThumbnailType | null {
   return null;
 }
 
-export const thumbnailKey = (workspaceId: string, placeId: string, sha256: string, type: ThumbnailType): string =>
-  `workspaces/${workspaceId}/places/${placeId}/thumbnail-${sha256.slice(0, 32)}.${EXTENSION[type]}`;
+/**
+ * Every upload gets its own object key, so a key is written once and never reused. That makes
+ * "the row no longer points at this key" permanent, and it is what lets a replace or delete
+ * remove the old object without ever touching one that a later upload made current.
+ */
+export const thumbnailKey = (workspaceId: string, placeId: string, type: ThumbnailType): string =>
+  `workspaces/${workspaceId}/places/${placeId}/thumbnail-${crypto.randomUUID()}.${EXTENSION[type]}`;
 
-type ThumbnailRow = { id: string; thumbnail_key: string | null; thumbnail_content_type: ThumbnailType | null };
+type ThumbnailRow = { id: string; thumbnail_key: string | null; thumbnail_content_type: ThumbnailType | null; thumbnail_version: number };
 
 async function loadThumbnailRow(c: Ctx): Promise<ThumbnailRow | null> {
-  return c.env.DB.prepare(`SELECT id, thumbnail_key, thumbnail_content_type FROM places WHERE workspace_id = ? AND id = ?`)
+  return c.env.DB.prepare(`SELECT id, thumbnail_key, thumbnail_content_type, thumbnail_version FROM places WHERE workspace_id = ? AND id = ?`)
     .bind(c.workspaceId, c.params.placeId).first<ThumbnailRow>();
 }
 
-/** Best effort: a leftover object is unreachable (no row points at it), so a failed delete is not an error. */
+/** Best effort. Only call it for a key the row has been moved off (or never pointed at): a failed delete just leaves an unreachable orphan. */
 export async function deleteThumbnailObject(c: Ctx, key: string | null): Promise<void> {
   if (!key) return;
   try { await c.env.PRIVATE_PDFS.delete(key); } catch { /* unreachable orphan; nothing points at it */ }
@@ -54,27 +59,31 @@ export async function uploadThumbnail(c: Ctx): Promise<Response> {
   const actual = sniffImage(bytes);
   if (!actual || actual !== declared) return reply(415, { error: 'not_an_image' });
 
-  const key = thumbnailKey(c.workspaceId, place.id, await sha256Hex(bytes), actual);
+  // The new object is private to this request until the row points at it. The swap below is a
+  // compare-and-swap on the (version, key) this request saw: if another upload or delete got in
+  // first, nothing changes, this request removes only its own unreferenced object, and answers 409.
+  const key = thumbnailKey(c.workspaceId, place.id, actual);
   await c.env.PRIVATE_PDFS.put(key, bytes, { httpMetadata: { contentType: actual } });
   let results;
   try {
     results = await c.env.DB.batch([
       c.env.DB.prepare(`UPDATE places SET thumbnail_key = ?, thumbnail_content_type = ?, thumbnail_updated_at = CURRENT_TIMESTAMP, thumbnail_version = thumbnail_version + 1,
-        updated_at = CURRENT_TIMESTAMP WHERE workspace_id = ? AND id = ?`).bind(key, actual, c.workspaceId, place.id),
+        updated_at = CURRENT_TIMESTAMP WHERE workspace_id = ? AND id = ? AND thumbnail_version = ? AND thumbnail_key IS ?`)
+        .bind(key, actual, c.workspaceId, place.id, place.thumbnail_version, place.thumbnail_key),
       auditStatement(c, 'place.thumbnail_set', 'place', place.id, { bytes: bytes.byteLength, content_type: actual }, true)
     ]);
   } catch (error) {
-    if (key !== place.thumbnail_key) await deleteThumbnailObject(c, key);
+    await deleteThumbnailObject(c, key);
     throw error;
   }
   if (changes(results[0]) !== 1) {
-    if (key !== place.thumbnail_key) await deleteThumbnailObject(c, key);
-    return notFound();
+    await deleteThumbnailObject(c, key);
+    if (!(await loadThumbnailRow(c))) return notFound();
+    throw new Conflict('thumbnail_changed');
   }
-  if (place.thumbnail_key && place.thumbnail_key !== key) await deleteThumbnailObject(c, place.thumbnail_key);
-  const { thumbnail_version } = (await c.env.DB.prepare(`SELECT thumbnail_version FROM places WHERE workspace_id = ? AND id = ?`)
-    .bind(c.workspaceId, place.id).first<{ thumbnail_version: number }>())!;
-  return reply(200, { place_id: place.id, has_thumbnail: true, thumbnail_version, content_type: actual, bytes: bytes.byteLength });
+  // The swap committed: the previous key is no longer referenced and, being unique, never will be again.
+  await deleteThumbnailObject(c, place.thumbnail_key);
+  return reply(200, { place_id: place.id, has_thumbnail: true, thumbnail_version: place.thumbnail_version + 1, content_type: actual, bytes: bytes.byteLength });
 }
 
 /** GET /places/:placeId/thumbnail  (any member). Streams the stored image with the verified type. */
@@ -106,7 +115,11 @@ export async function deleteThumbnail(c: Ctx): Promise<Response> {
       updated_at = CURRENT_TIMESTAMP WHERE workspace_id = ? AND id = ? AND thumbnail_key = ?`).bind(c.workspaceId, place.id, place.thumbnail_key),
     auditStatement(c, 'place.thumbnail_delete', 'place', place.id, {}, true)
   ]);
-  if (changes(results[0]) !== 1) return notFound();
+  if (changes(results[0]) !== 1) {
+    // An upload replaced the image after it was read: its object is current and must stay.
+    if ((await loadThumbnailRow(c))?.thumbnail_key) throw new Conflict('thumbnail_changed');
+    return notFound();
+  }
   await deleteThumbnailObject(c, place.thumbnail_key);
   return reply(200, { deleted: true, place_id: place.id });
 }

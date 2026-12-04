@@ -5,7 +5,7 @@ import { deleteThumbnailObject } from './place-thumbnails.ts';
 /** Highest preset cover theme index (0 to 5 inclusive). Matches the CHECK in migration 0010. */
 const MAX_COVER = 5;
 import {
-  Conflict, Invalid, auditStatement, boolParam, changes, line, notFound, optionalLine, readBody, uuidParam, type Ctx
+  Conflict, Invalid, auditStatement, boolParam, changes, intParam, line, notFound, optionalLine, readBody, uuidParam, type Ctx
 } from './http.ts';
 
 type PlaceRow = {
@@ -87,11 +87,43 @@ async function fallbackSummary(c: Ctx, includeArchived: boolean) {
   return { event_count, sermon_count, eventless_sermon_count, ...dateFields(first_json, last_json) };
 }
 
+/** Largest page, and the page size when `limit` is absent. */
+const PLACES_PAGE_MAX = 500;
+
+/** Opaque keyset cursor: the last row's name and id. Ordering is (name ignoring case, id), which is total and stable under inserts. */
+function encodeCursor(row: { display_name: string; id: string }): string {
+  const bytes = new TextEncoder().encode(JSON.stringify([row.display_name, row.id]));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function decodeCursor(raw: string | null): { name: string; id: string } | null {
+  if (raw === null) return null;
+  try {
+    const bytes = Uint8Array.from(atob(raw.replace(/-/g, '+').replace(/_/g, '/')), ch => ch.charCodeAt(0));
+    const parsed: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    if (Array.isArray(parsed) && parsed.length === 2 && typeof parsed[0] === 'string' && isUuid(parsed[1])) return { name: parsed[0], id: parsed[1] };
+  } catch { /* fall through */ }
+  throw new Invalid('cursor');
+}
+
+/**
+ * GET /places. One page of the directory in (name, id) order, up to `limit` (default and maximum 500).
+ * `next_cursor` is null on the last page; otherwise pass it back as `cursor` for the next one.
+ * Callers that need every place must follow it until it is null.
+ */
 export async function listPlaces(c: Ctx): Promise<Response> {
   const includeArchived = boolParam(c.url, 'include_archived');
-  const rows = await c.env.DB.prepare(`${placeSelect(includeArchived)} WHERE p.workspace_id = ? ORDER BY p.display_name COLLATE NOCASE LIMIT 500`)
-    .bind(c.workspaceId).all<PlaceRow>();
-  return reply(200, { places: (rows.results || []).map(placeDto), fallback: await fallbackSummary(c, includeArchived) });
+  const limit = intParam(c.url, 'limit', PLACES_PAGE_MAX, 1, PLACES_PAGE_MAX);
+  const after = decodeCursor(c.url.searchParams.get('cursor'));
+  const rows = await c.env.DB.prepare(`${placeSelect(includeArchived)} WHERE p.workspace_id = ?${after ? ` AND (p.display_name COLLATE NOCASE > ? OR
+      (p.display_name COLLATE NOCASE = ? AND p.id > ?))` : ''} ORDER BY p.display_name COLLATE NOCASE, p.id LIMIT ?`)
+    .bind(...(after ? [c.workspaceId, after.name, after.name, after.id, limit + 1] : [c.workspaceId, limit + 1])).all<PlaceRow>();
+  const page = rows.results || [];
+  const more = page.length > limit;
+  if (more) page.length = limit;
+  return reply(200, {
+    places: page.map(placeDto), next_cursor: more ? encodeCursor(page[limit - 1]) : null, fallback: await fallbackSummary(c, includeArchived)
+  });
 }
 
 export async function getPlace(c: Ctx): Promise<Response> {
