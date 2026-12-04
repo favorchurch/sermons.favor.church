@@ -53,14 +53,20 @@ test('#35 item 1: a Layout card shows hover only where a pointer can hover, and 
 
   const [base] = withSelector(css.layout, both('\\.layout-option'));
   assert.equal(decl(base.body, 'background'), 'var(--theme-paper)', 'an unselected card has no tint');
+  // No card state sets a fill: the chosen Default card is plain white too, so only its border and ring tell it apart.
+  const states = withSelector(css.layout, /\.layout-option(?::hover|\[aria-pressed="true"\])/);
+  assert.ok(states.length >= 3);
+  for (const r of states) assert.equal(decl(r.body, 'background'), undefined, r.selector + ' sets no fill');
   const [pressed] = withSelector(css.layout, both('\\.layout-option\\[aria-pressed="true"\\]'));
-  assert.ok(pressed && decl(pressed.body, 'background') && decl(pressed.body, 'box-shadow'), 'the selected card keeps its own fill and ring');
+  assert.notEqual(decl(pressed.body, 'border-color'), decl(base.body, 'border').split(' ').pop(), 'the chosen card has its own border colour');
+  assert.ok(decl(pressed.body, 'box-shadow'), 'and an inset ring');
 });
 
 test('#35 item 2: the focus ring in layouts A and C is the theme green, with enough contrast on every surface', () => {
   assert.equal(variable(css.layout, '--focus'), 'var(--theme-accent-strong)');
   assert.equal(variable(css.other, '--o-focus'), 'var(--focus)');
-  for (const [name, source] of Object.entries(css)) if (name !== 'app') assert.doesNotMatch(source, /#1d5fa8/i, name + ' has no blue ring left');
+  assert.equal(variable(css.app, '--focus'), 'var(--accent-strong)', 'Original shares the green ring');
+  for (const [name, source] of Object.entries(css)) assert.doesNotMatch(source, /#1d5fa8/i, name + ' has no blue ring left');
   const green = hex(variable(css.layout, '--theme-accent-strong'));
   assert.ok(green[1] > green[0] && green[1] > green[2], 'the ring colour is a green');
   for (const surface of ['--theme-paper', '--theme-rail', '--theme-ground', '--theme-active']) {
@@ -120,9 +126,14 @@ test('#35 item 10, 11: stacked phone tables left-align their values and always s
   assert.equal(decl(buttons.body, 'width'), '100%');
 });
 
-test('#35 item 14: the Original header wordmark never wraps to a second line', () => {
+test('#35 item 14: the Original header wordmark never wraps to a second line and stays visible on phones', () => {
   const [brand] = rules(css.app).filter(r => r.selector === '.brand-name' && !r.media);
   assert.equal(decl(brand.body, 'white-space'), 'nowrap');
+  for (const r of rules(css.app).filter(r => /max-width/.test(r.media))) {
+    for (const selector of r.selector.split(',').map(s => s.trim())) {
+      if (selector === '.brand-text' || selector === '.brand-name') assert.notEqual(decl(r.body, 'display'), 'none', selector + ' is shown on a phone');
+    }
+  }
 });
 
 test('#35 items 8, 13: in C a browse page and the state cards share the column and top spacing of the toolbar', () => {
