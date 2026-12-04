@@ -677,6 +677,22 @@ test('GET /places pages past 500 with next_cursor; every location is reachable a
   assert.equal((await f.call('GET', f.w(`/places/${last.id}`), 'viewer')).json.id, last.id, 'a place beyond the first 500 opens its detail');
 }));
 
+test('sermon detail and /sermons/:id/events return every occasion past 500, including the latest and its location', () => withFixture(async f => {
+  f.seed.place(90, 'Late Chapel');
+  for (let n = 1; n <= 501; n++) {
+    const day = new Date(Date.UTC(2090, 0, n)).toISOString().slice(0, 10);
+    f.seed.event(1000 + n, 1, n === 501 ? 90 : null, day, 'exact');
+  }
+  const total = one(f, 'SELECT COUNT(*) AS n FROM preaching_events WHERE sermon_id = ?', [ids.sermon1]).n;
+  const detail = await f.call('GET', f.w(`/sermons/${ids.sermon1}`), 'viewer');
+  const listed = await f.call('GET', f.w(`/sermons/${ids.sermon1}/events`), 'viewer');
+  for (const events of [detail.json.preaching_events, listed.json.events]) {
+    assert.equal(events.length, total, 'every stored event is returned');
+    assert.equal(new Set(events.map(e => e.id)).size, total, 'no event repeats across pages');
+    assert.equal(events[events.length - 1].place_name, 'Late Chapel', 'the latest occasion and its location are present');
+  }
+}));
+
 test('GET /places takes limit and cursor, and a walk survives inserts between pages', () => withFixture(async f => {
   for (let n = 1; n <= 12; n++) f.seed.place(n + 10, placeNo(n).name);
   const first = await f.call('GET', f.w('/places?limit=5'), 'viewer');
