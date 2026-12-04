@@ -214,3 +214,30 @@ test('unknown fixture or layout values are rejected and the cookie is not set', 
     assert.equal((await get('/api/workspaces')).status, 200);
   });
 });
+
+test('the many fixture pages the places list in name order, past the 500th location, and other fixtures do not page', async () => {
+  await withPreview({}, async ({ get }) => {
+    const [workspace] = (await (await get('/api/workspaces')).json()).workspaces;
+    const url = cursor => `/api/workspaces/${workspace.id}/places${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`;
+    const plain = await (await get(url())).json();
+    assert.equal('next_cursor' in plain, false, 'the default fixture answers in one piece');
+
+    await get('/?preview=many');
+    const names = [];
+    const pages = [];
+    let cursor = null;
+    do {
+      const page = await (await get(url(cursor))).json();
+      pages.push(page.places.length);
+      names.push(...page.places.map(place => place.display_name));
+      assert.ok(page.next_cursor === null || typeof page.next_cursor === 'string');
+      cursor = page.next_cursor;
+    } while (cursor);
+    assert.ok(names.length > 600, 'more locations than the old single page held');
+    assert.ok(pages.length > 1 && pages.every(size => size <= 200));
+    assert.equal(new Set(names).size, names.length, 'no location repeats across pages');
+    assert.deepEqual(names, [...names].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })), 'name order is stable across pages');
+    assert.ok(names.indexOf('Riverbend Chapel') >= 500, 'a location with sermons sits past the 500th');
+    assert.equal((await get(url('nonsense'))).status, 400);
+  });
+});

@@ -103,6 +103,12 @@ test('#35 item 6: the loading page fills the column its heading sits in', () => 
   assert.equal(decl(fill.body, 'margin'), '0');
 });
 
+test('#35 item 6: the loading rows stretch across the list instead of shrinking to their content and centring', () => {
+  const [list] = withSelector(css.browse, both('\\.skeleton-list')).filter(r => decl(r.body, 'display') === 'block');
+  assert.equal(decl(list.body, 'justify-items'), 'stretch', '.state centres its items, so the themed list must override it');
+  assert.notEqual(decl(withSelector(css.app, /^\.state$/)[0].body, 'justify-items'), 'stretch', 'the base .state rule is what the override answers');
+});
+
 test('#35 item 10, 11: stacked phone tables left-align their values and always stack row actions', () => {
   const phone = rules(css.app).filter(r => /max-width:\s*720px/.test(r.media));
   const values = phone.find(r => /\.sermon-table td\.num/.test(r.selector));
@@ -130,4 +136,17 @@ test('#35 items 8, 13: in C a browse page and the state cards share the column a
   assert.equal(decl(cards[0].body, 'max-width'), width, 'state cards are as wide as the toolbar');
   const source = css.browse;
   assert.ok(source.indexOf(cards[0].selector) > source.indexOf('html[data-layout="a"] .state-panel, html[data-layout="c"] .state-panel {'), 'it comes after the base rule, so it wins');
+});
+
+const J = name => new URL('../public/assets/js/' + name, import.meta.url).href;
+
+test('the No location card says how many of its sermons were never preached, so its sermon and preaching counts can differ', async () => {
+  const { fallbackLocation, placeSubtitle } = await import(J('locations-model.js'));
+  const counted = (eventless, sermons = 2, events = 1) => placeSubtitle(fallbackLocation({ sermon_count: sermons, event_count: events, eventless_sermon_count: eventless }));
+  const none = counted(0, 1, 1);
+  assert.notEqual(counted(1), none, 'an event-less sermon shows up in the subtitle');
+  assert.ok(counted(1).includes('1'), 'with its number');
+  assert.ok(counted(3, 5, 2).includes('3'), 'and a different number when there are more');
+  assert.equal(counted(0), none, 'no event-less sermon, no extra text');
+  assert.equal(placeSubtitle({ id: 'x', city: 'Manila', country: 'Philippines', eventless_sermon_count: 4 }), 'Manila, Philippines', 'a real location is untouched');
 });
