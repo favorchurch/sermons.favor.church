@@ -126,6 +126,13 @@ test('F37: listAll reads past 60 pages to the short page the server ends on, and
 
   await assert.rejects(data.listAll({ async get() { return { error: 'nope' }; } }, '/events', 'events', 10), data.IncompleteListError);
   await assert.rejects(data.listAllPlaces({ async get() { return { error: 'nope' }; } }, '/p'), data.IncompleteListError);
+  // A missing list after full pages is an error too, not the end of the list.
+  let n1 = 0;
+  await assert.rejects(data.listAll({ async get() { return ++n1 === 1 ? { events: Array(10).fill({ id: 'e' }) } : { events: null }; } }, '/events', 'events', 10), data.IncompleteListError);
+  assert.equal(n1, 2);
+  let n2 = 0;
+  await assert.rejects(data.listAllPlaces({ async get() { return ++n2 === 1 ? { places: [{ id: 'a' }], next_cursor: 'c' } : { error: 'nope' }; } }, '/p'), data.IncompleteListError);
+  assert.equal(n2, 2);
   // A server that keeps answering the same cursor can never reach the end.
   let rounds = 0;
   await assert.rejects(data.listAllPlaces({ async get(path) { rounds++; return { places: [{ id: path }], next_cursor: 'same' }; } }, '/p'), data.IncompleteListError);
@@ -175,6 +182,7 @@ test('F39: sermon detail shows every one of 501 occasions, including the latest 
     for (let i = 0; i < 200 && !all(dom.root, e => e.getAttribute('data-view') === 'sermon-detail').length; i++) await new Promise(r => setTimeout(r, 10));
     const detail = one(dom.root, e => e.getAttribute('data-view') === 'sermon-detail');
     assert.match(textOf(detail), /Late Chapel/, 'the location only the 502nd occasion uses is listed');
+    assert.match(textOf(detail), /Preaching history \(502\)/, 'the fixture occasion plus 501 more');
   } finally {
     f.db.close();
     delete globalThis.document;

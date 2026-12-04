@@ -4,8 +4,9 @@ import { emptyFallback } from './locations-model.js';
 
 const SERMON_PAGE = 100;
 const EVENT_PAGE = 1000;
-// Far past any real workspace (10,000 pages is a million sermons). Only a server that never ends its list reaches it, and that is an error.
-const PAGE_LIMIT = 10000;
+// Far past any real workspace. Only a server that never ends its list reaches these, and that is an error.
+const PAGE_LIMIT = 10000; // cursor pages of places
+const MAX_OFFSET = 100000; // the highest offset the list endpoints accept
 
 /** A list that could not be read to its end. Callers show it as a load error, never as a shorter list. */
 export class IncompleteListError extends Error {
@@ -17,11 +18,12 @@ export class IncompleteListError extends Error {
 
 /**
  * Every row of an offset-paged list. A page shorter than `limit` is the server saying it is done, so there is no page cap:
- * a 6,001st sermon is loaded like the first. A response without the list, or a list that never ends, is an error.
+ * a 6,001st sermon is loaded like the first. A response without the list, or a list still full at the server's highest
+ * offset, is an error.
  */
 export async function listAll(api, path, key, limit) {
   const items = [];
-  for (let page = 0, offset = 0; page < PAGE_LIMIT; page++, offset += limit) {
+  for (let offset = 0; offset <= MAX_OFFSET; offset += limit) {
     const sep = path.includes('?') ? '&' : '?';
     const data = await api.get(`${path}${sep}limit=${limit}&offset=${offset}`);
     if (!Array.isArray(data?.[key])) throw new IncompleteListError(key);

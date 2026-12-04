@@ -281,7 +281,7 @@ export function addPreachingDialog({ client, places = [], sermons = [], defaultP
       const current = place.control.value;
       place.control.replaceChildren(...placeChoices(knownPlaces));
       if (current) place.control.value = current;
-    }).catch(() => {});
+    }).catch(error => place.setError(describeError(error))); // a short location list must not pass for the whole one
   }
 
   let savedResult = null;

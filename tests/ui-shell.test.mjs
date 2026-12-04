@@ -2304,7 +2304,7 @@ test('a repeating cursor or an endless chain is an error after a bounded number 
   const fullPage = Array(100).fill({ id: 's' }); // a server that answers every offset with a full page never ends the list
   const endlessRows = createLibraryClient({ get: async path => /\/places/.test(path) ? { places: [] } : /\/sermons/.test(path) ? (sermonPages++, { sermons: fullPage }) : { events: [] } }, 'w');
   await assert.rejects(() => endlessRows.loadLibrary(), IncompleteListError);
-  assert.equal(sermonPages, 10000);
+  assert.equal(sermonPages, 1001, 'offsets 0 to 100000, the highest the server accepts, then an error rather than a 400');
   let page = 0;
   const failing = createLibraryClient(fakeApi(() => { if (++page === 2) throw new ApiError(500, 'server_error'); return { places: [syntheticPlace(1)], next_cursor: 'next' }; }), 'w');
   await assert.rejects(() => failing.listPlaces(), ApiError);
