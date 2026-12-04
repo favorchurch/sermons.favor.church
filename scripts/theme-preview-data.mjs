@@ -4,6 +4,8 @@
 /** Storage key of the seeded PDF notes for Grace Enough for Today; the preview server stores a PDF under it. */
 export const PREVIEW_PDF_KEY = 'preview/grace-enough-for-today.pdf';
 export const PREVIEW_OWNER = { id: 'a1000000-0000-4000-8000-000000000001', email: 'preview@example.test', name: 'Preview Owner' };
+/** Locations the many fixture adds in front of Riverbend Chapel in name order. */
+export const MANY_FILLER_PLACES = 600;
 const uuid = n => `b1000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 const SERMONS = [
@@ -21,7 +23,7 @@ const SERMONS = [
   ['Named Before You Achieved Anything', 'Unshaken', 'Matthew 3:16-17', '2026-12-06', 'Tagaytay Camp Hall', 'The Father speaks delight before a single miracle is performed.']
 ];
 
-export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace = false, blank = false, role = 'owner' } = {}) {
+export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace = false, blank = false, many = false, role = 'owner' } = {}) {
   if (!['a', 'c', 'original'].includes(layout)) throw new Error('Unsupported preview layout');
   if (!['owner', 'viewer'].includes(role)) throw new Error('Unsupported preview role');
   const owner = PREVIEW_OWNER;
@@ -48,6 +50,15 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
     db.execute('INSERT INTO places(id,workspace_id,display_name,city,country,cover) VALUES (?,?,?,?,?,?)', [id, workspaceId, name, city, country, cover]);
   }
   db.execute('INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES (?,?,?)', [workspaces[0].id, places[0][0], 'Riverbend Main']);
+  // The many fixture: 600 more empty locations in the first workspace, named so that they sort between Lakeside Hall and
+  // Riverbend Chapel. A name-ordered list is then 4 + 600 long before Riverbend Chapel, so it and the sermons preached
+  // there sit past the 500th location (the first page of the old, unpaged list).
+  if (many) {
+    for (let n = 1; n <= MANY_FILLER_PLACES; n++) {
+      db.execute('INSERT INTO places(id,workspace_id,display_name,city,country,cover) VALUES (?,?,?,?,?,?)',
+        [`d1000000-0000-4000-8000-${String(1000 + n).padStart(12, '0')}`, workspaces[0].id, `Mission Site ${String(n).padStart(3, '0')}`, 'Davao', 'Philippines', n % 6]);
+    }
+  }
   if (empty) return;
   const placeId = name => (name ? places.find(place => place[2] === name)[0] : null);
   let sermonNo = 0;
