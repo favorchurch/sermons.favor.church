@@ -172,6 +172,35 @@ for (const layout of ['original', 'a']) {
   }));
 }
 
+test('detail reads the API\'s locations[] (place, dates, version_label), not the flat preaching_events[]', () => withFixture(async f => {
+  // The real response with locations[] changed so it cannot be rebuilt from preaching_events[].
+  const rewrite = async (path, init) => {
+    const real = await handleRequest(new Request(origin + path, { method: 'GET', headers: { ...init.headers, cookie: SESSION_COOKIE + '=' + f.tokens.owner } }), f.env);
+    const body = await real.json();
+    body.locations = [{
+      place_id: x.hill, name: 'Renamed Hall',
+      dates: [
+        { event_id: x.eHill, preached_on: '2031-02-03', date_precision: 'exact', raw_date: null, occasion: null, version_id: x.vGuest, version_label: 'Label From Locations' },
+        { event_id: x.eLake, preached_on: '2030-01-02', date_precision: 'exact', raw_date: null, occasion: null, version_id: null, version_label: null }
+      ]
+    }];
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const intercept = path => new RegExp(`/sermons/${ids.sermon1}$`).test(path) ? rewrite(path, { headers: {} }) : null;
+  const dom = await mountApp(f, 'owner', { hash: sermonHash(ids.sermon1), api: realApi(f, 'owner', [], { intercept }) });
+  await until(() => detailTitle(dom) === 'Alpha Hope Sermon', 'the detail is shown');
+  const groups = historyPlaces(dom);
+  assert.deepEqual(groups.map(g => g.getAttribute('data-history-place')), [x.hill]);
+  const text = textOf(groups[0]);
+  assert.match(text, /Renamed Hall/);
+  assert.match(text, /Feb 3, 2031/);
+  assert.match(text, /Jan 2, 2030/);
+  assert.match(text, /Version: Label From Locations/);
+  assert.match(text, /2 preachings/);
+  assert.match(textOf(dom.root), /Preaching history \(2\)/);
+  assert.match(textOf(dom.root), /1 location\b/);
+}));
+
 test('detail: the location opened from keeps its Current location mark and goes first; a location link opens that history', () => withFixture(async f => {
   const dom = await mountApp(f, 'owner', { hash: sermonHash(ids.sermon1) + '?loc=' + x.lake });
   await until(() => detailTitle(dom) === 'Alpha Hope Sermon', 'the detail is shown');

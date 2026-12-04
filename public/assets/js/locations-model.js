@@ -208,39 +208,21 @@ export function sermonsForLocation(locationId, sermons, events) {
 }
 
 /**
- * Group a sermon's full cross-location preaching history by location.
- * Current context location (if provided) appears first, then newest activity first, No location last.
+ * The sermon detail's locations[] (see docs/library-api.md) as list groups. The API already groups by place,
+ * newest first, with No location last, so this only names the fallback group and puts the location the reader
+ * came from first.
  */
-export function groupSermonOccasions(events, currentLocId = null) {
-  const byPlace = new Map();
-  for (const event of events || []) {
-    const placeId = event.place_id || NO_LOCATION_ID;
-    let group = byPlace.get(placeId);
-    if (!group) {
-      group = {
-        placeId,
-        placeName: event.place_id ? (event.place_name || 'Unknown location') : 'No location',
-        isFallback: !event.place_id,
-        isCurrent: Boolean(currentLocId && placeId === currentLocId),
-        events: []
-      };
-      byPlace.set(placeId, group);
-    }
-    group.events.push(event);
-  }
-  const groups = [...byPlace.values()].map(group => {
-    const sorted = sortEventsNewest(group.events);
-    const latest = sorted.find(e => parseDay(e.preached_on) && e.date_precision !== 'unknown') || null;
-    return { ...group, events: sorted, latest };
+export function detailLocationGroups(locations, currentLocId = null) {
+  const groups = (locations || []).map(group => {
+    const placeId = group.place_id || NO_LOCATION_ID;
+    return {
+      placeId,
+      placeName: group.place_id ? (group.name || 'Unknown location') : 'No location',
+      isCurrent: Boolean(currentLocId && placeId === currentLocId),
+      dates: group.dates || []
+    };
   });
-  return groups.sort((a, b) => {
-    if (a.isCurrent && !b.isCurrent) return -1;
-    if (!a.isCurrent && b.isCurrent) return 1;
-    if (a.isFallback && !b.isFallback) return 1;
-    if (!a.isFallback && b.isFallback) return -1;
-    return compareDatedDesc(a.latest?.preached_on, a.latest?.date_precision, b.latest?.preached_on, b.latest?.date_precision) ||
-      a.placeName.localeCompare(b.placeName, undefined, { sensitivity: 'base' });
-  });
+  return [...groups.filter(g => g.isCurrent), ...groups.filter(g => !g.isCurrent)];
 }
 
 /** Client-side check for location thumbnail uploads. The server re-verifies bytes and size. */
