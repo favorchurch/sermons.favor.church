@@ -721,11 +721,12 @@ export function mergeLocationDialog({ client, place, others, onDone }) {
 }
 
 function sermonImpactBox(impact, source, target, places) {
-  const placeNames = [...new Set((impact.events_to_move || []).map(e => (places.find(p => p.id === e.place_id)?.display_name) || 'No location'))];
-  const renamed = (impact.versions_to_move || []).filter(v => v.renamed);
-  const kept = impact.references_kept_on_source || [];
   const events = impact.events_to_move || [];
   const versions = impact.versions_to_move || [];
+  const references = impact.references_to_move || [];
+  const kept = impact.references_kept_on_source || [];
+  const placeNames = [...new Set(events.map(e => places.find(p => p.id === e.place_id)?.display_name || 'No location'))];
+  const renamed = versions.filter(v => v.renamed);
   return h('div', { class: 'impact', role: 'status', 'data-impact': '' },
     h('p', null, h('strong', null, `Merging “${source.title}” into “${target.title}” will:`)),
     h('ul', { class: 'bullets' },
@@ -734,8 +735,8 @@ function sermonImpactBox(impact, source, target, places) {
         : 'move no preachings'),
       h('li', null, versions.length ? `move ${plural(versions.length, 'version')}: ${versions.map(v => v.label).join(', ')}` : 'move no versions'),
       ...renamed.map(v => h('li', { 'data-renamed': '' }, `rename the version “${v.label}” to “${v.new_label}”, because “${target.title}” already has one with that name`)),
-      h('li', null, (impact.references_to_move || []).length
-        ? `add ${plural(impact.references_to_move.length, 'Scripture reference')}: ${impact.references_to_move.map(r => r.text).join('; ')}`
+      h('li', null, references.length
+        ? `add ${plural(references.length, 'Scripture reference')}: ${references.map(r => r.text).join('; ')}`
         : 'add no Scripture references'),
       kept.length ? h('li', null, `not add ${kept.join('; ')}, which “${target.title}” already has`) : null,
       h('li', null, `hide “${source.title}”. Its old address keeps working and opens “${target.title}”.`)),
