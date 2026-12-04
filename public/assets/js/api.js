@@ -70,6 +70,7 @@ const CODE_TEXT = {
 
 /** Plain-language message for an ApiError. Only the status and a known code ever shape the text. */
 export function describeError(error) {
+  if (error?.name === 'IncompleteListError') return error.message;
   if (!(error instanceof ApiError)) return 'Something went wrong. Try again in a moment.';
   const { status, code, field } = error;
   if (status === 401) return 'Your session has ended. Sign in again to continue.';
