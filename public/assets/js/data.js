@@ -18,6 +18,29 @@ async function listAll(api, path, key, limit) {
   return items;
 }
 
+/**
+ * Every place in the workspace: GET /places returns at most 500 per page, so follow next_cursor until it is null.
+ * A response without next_cursor is one complete page. The fallback comes from the first page.
+ */
+export async function listAllPlaces(api, path) {
+  const places = [];
+  const seen = new Set();
+  let fallback;
+  let cursor = null;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const sep = path.includes('?') ? '&' : '?';
+    const data = await api.get(cursor === null ? path : `${path}${sep}cursor=${encodeURIComponent(cursor)}`);
+    if (Array.isArray(data?.places)) places.push(...data.places);
+    fallback ??= data?.fallback;
+    const next = data?.next_cursor;
+    // A repeated cursor would loop forever; stop rather than ask for the same page again.
+    if (typeof next !== 'string' || !next || seen.has(next)) break;
+    seen.add(next);
+    cursor = next;
+  }
+  return { places: unique(places), fallback: fallback || emptyFallback() };
+}
+
 const unique = items => [...new Map(items.map(item => [item.id, item])).values()];
 
 export function createLibraryClient(api, workspaceId) {
@@ -29,13 +52,13 @@ export function createLibraryClient(api, workspaceId) {
       const [sermons, events, placeData] = await Promise.all([
         listAll(api, `${base}/sermons?archived=include`, 'sermons', SERMON_PAGE),
         listAll(api, `${base}/events?${flag}`, 'events', EVENT_PAGE),
-        api.get(`${base}/places?${flag}`)
+        listAllPlaces(api, `${base}/places?${flag}`)
       ]);
       return {
         sermons: unique(sermons),
         events: unique(events),
-        places: Array.isArray(placeData?.places) ? placeData.places : [],
-        fallback: placeData?.fallback || emptyFallback()
+        places: placeData.places,
+        fallback: placeData.fallback
       };
     },
     getSermon: id => api.get(`${base}/sermons/${id}`),
@@ -46,11 +69,8 @@ export function createLibraryClient(api, workspaceId) {
     logPreaching: (id, fields) => api.post(`${base}/sermons/${id}/events`, fields),
     updateEvent: (id, fields) => api.patch(`${base}/events/${id}`, fields),
     deleteEvent: id => api.delete(`${base}/events/${id}`),
-    async loadPlaces({ includeArchived = false } = {}) {
-      const data = await api.get(`${base}/places?include_archived=${includeArchived ? 'true' : 'false'}`);
-      return { places: Array.isArray(data?.places) ? data.places : [], fallback: data?.fallback || emptyFallback() };
-    },
-    async listPlaces() { return (await api.get(`${base}/places`)).places || []; },
+    loadPlaces: ({ includeArchived = false } = {}) => listAllPlaces(api, `${base}/places?include_archived=${includeArchived ? 'true' : 'false'}`),
+    async listPlaces() { return (await listAllPlaces(api, `${base}/places`)).places; },
     createPlace: input => api.post(`${base}/places`, typeof input === 'string' ? { display_name: input } : input),
     updatePlace: (id, fields) => api.patch(`${base}/places/${id}`, fields),
     renamePlace: (id, displayName) => api.patch(`${base}/places/${id}`, { display_name: displayName }),
