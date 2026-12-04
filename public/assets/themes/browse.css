@@ -307,6 +307,21 @@ html[data-layout="a"] .search-input-wrap .input, html[data-layout="c"] .search-i
   padding-left: 38px;
   text-overflow: ellipsis;
 }
+html[data-layout="a"] .filter-places, html[data-layout="c"] .filter-places {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding: 0;
+}
+html[data-layout="a"] .filter-places .select, html[data-layout="c"] .filter-places .select {
+  width: auto;
+  min-width: 154px;
+  max-width: 100%;
+  flex: none;
+  text-overflow: ellipsis;
+}
 html[data-layout="a"] .filter-selects .select, html[data-layout="c"] .filter-selects .select {
   width: auto;
   min-width: 154px;
@@ -1195,6 +1210,15 @@ html[data-layout="a"] .panel-body > .muted[role="status"], html[data-layout="c"]
     width: 100%;
   }
   html[data-layout="a"] .filter-selects .select, html[data-layout="c"] .filter-selects .select {
+    width: 100%;
+  }
+  html[data-layout="a"] .filter-places, html[data-layout="c"] .filter-places {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    margin-bottom: 12px;
+  }
+  html[data-layout="a"] .filter-places .select, html[data-layout="c"] .filter-places .select,
+  html[data-layout="a"] .filter-places .btn, html[data-layout="c"] .filter-places .btn {
     width: 100%;
   }
   html[data-layout="a"] .segmented, html[data-layout="c"] .segmented,

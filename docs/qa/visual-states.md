@@ -6,7 +6,7 @@ Every state the visual review needs for the location-first UI, in Office state-s
 
 ## How these were verified
 
-155 states, run against the theme preview at 1280x800 and 390x844:
+160 states, run against the theme preview at 1280x800 and 390x844:
 
 ```sh
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
@@ -38,6 +38,11 @@ library-sort-name = navigate /?preview=default&preview_layout=a&state=library-so
 library-sort-count = navigate /?preview=default&preview_layout=a&state=library-sort-count#/library ;; click [data-view-option=covers] ;; select #location-sort label:Most preachings -> expect [data-location-card]
 library-filter-alias = navigate /?preview=default&preview_layout=a&state=library-filter-alias#/library ;; click [data-view-option=covers] ;; type #location-search Riverbend Main -> expect [data-location-card]
 library-filter-no-match = navigate /?preview=default&preview_layout=a&state=library-filter-no-match#/library ;; type #location-search zzzz -> expect .state-empty
+library-filters-closed = navigate /?preview=default&preview_layout=a&state=library-filters-closed#/library ;; click [data-view-option=covers] -> expect #location-filter-continent
+library-filters-continent = navigate /?preview=default&preview_layout=a&state=library-filters-continent#/library ;; click [data-view-option=covers] ;; select #location-filter-continent label:Asia -> expect [data-location-card]
+library-filters-all-three = navigate /?preview=default&preview_layout=a&state=library-filters-all-three#/library ;; click [data-view-option=covers] ;; select #location-filter-continent label:Asia ;; select #location-filter-country label:Philippines ;; select #location-filter-city label:Manila -> expect [data-location-card]
+library-filters-no-match = navigate /?preview=default&preview_layout=a&state=library-filters-no-match#/library ;; select #location-filter-continent label:Oceania ;; type #location-search Riverbend -> expect .state-empty
+library-filters-mobile = navigate /?preview=default&preview_layout=a&state=library-filters-mobile#/library/rows ;; select #location-filter-continent label:Asia ;; select #location-filter-country label:Philippines -> expect #location-filter-clear
 library-include-archived = navigate /?preview=default&preview_layout=a&state=library-include-archived#/library ;; click #include-archived -> expect #include-archived:checked
 
 # Location history
