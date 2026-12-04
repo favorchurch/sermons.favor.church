@@ -26,8 +26,11 @@ export function actions(dialogApi, submitLabel, { danger = false, cancelFirst = 
   return { submit, cancel, node: h('div', { class: 'dialog-actions' }, status, cancel, submit) };
 }
 
-/** Wire a form: run `save`, map failures to inline messages, close on success. */
-export function wireForm({ form, submit, formError, fields, save, dialog, onDone }) {
+/**
+ * Wire a form: run `save`, map failures to inline messages, close on success. A dialog closed while the save
+ * was running (only a route change can do that) gets `onClosedMidSave` once the save settles, never `onDone`.
+ */
+export function wireForm({ form, submit, formError, fields, save, dialog, onDone, onClosedMidSave }) {
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (form.getAttribute('aria-busy') === 'true') return; // a save is already running: Enter must not send it twice
@@ -39,14 +42,18 @@ export function wireForm({ form, submit, formError, fields, save, dialog, onDone
     // A short visible status beside the disabled button while the save is pending, also read out by a screen reader.
     const status = form.querySelector('[data-form-status]');
     if (status) status.textContent = 'Saving…';
+    const closedMidSave = () => dialog.dialog?.open === false;
     try {
       await save();
+      form.removeAttribute('aria-busy');
+      if (closedMidSave()) { await onClosedMidSave?.(); return; }
       dialog.close();
       await onDone?.();
     } catch (error) {
       if (status) status.textContent = '';
       submit.removeAttribute('disabled');
       form.removeAttribute('aria-busy');
+      if (closedMidSave()) { await onClosedMidSave?.(); return; }
       if (error instanceof Handled) return;
       const named = error instanceof ApiError && error.field && fields[error.field];
       if (named) { named.setError(describeError(error)); named.control.focus(); }
@@ -282,7 +289,7 @@ export function addPreachingDialog({ client, places = [], sermons = [], defaultP
   let wrote = false; // a location, sermon or preaching exists on the server even if a later step failed
   let completed = false;
   // Closing after a partial save still refreshes the lists, so what was created is visible.
-  opened.dialog.addEventListener('close', () => { if (wrote && !completed) onPartial?.(); });
+  opened.dialog.addEventListener('close', () => { if (wrote && !completed && form.getAttribute('aria-busy') !== 'true') onPartial?.(); });
 
   wireForm({
     form, submit, formError, dialog: opened,
@@ -366,7 +373,9 @@ export function addPreachingDialog({ client, places = [], sermons = [], defaultP
       savedResult = { sermonId, placeId: placeId || NO_LOCATION_ID, event: logged, pdfFailed: null, pdfLinkFailed: null };
       completed = true;
     },
-    onDone: () => onSaved?.(savedResult)
+    onDone: () => onSaved?.(savedResult),
+    // Closed by a route change mid-save: refresh what was written, but do not navigate away from the new page.
+    onClosedMidSave: () => { if (wrote) onPartial?.(); }
   });
   return opened;
 }
@@ -583,7 +592,7 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
   let wrote = false;
   let completed = false;
   // A saved location whose thumbnail failed still shows up after the dialog is closed.
-  opened.dialog.addEventListener('close', () => { if (wrote && !completed) onPartial?.(savedPlace); });
+  opened.dialog.addEventListener('close', () => { if (wrote && !completed && form.getAttribute('aria-busy') !== 'true') onPartial?.(savedPlace); });
 
   wireForm({
     form, submit, formError, dialog: opened,
@@ -639,7 +648,8 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
       }
       completed = true;
     },
-    onDone: () => onSaved?.(savedPlace)
+    onDone: () => onSaved?.(savedPlace),
+    onClosedMidSave: () => { if (wrote) onPartial?.(savedPlace); }
   });
   return opened;
 }

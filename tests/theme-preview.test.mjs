@@ -200,6 +200,14 @@ test('the save-error fixture fails workspace writes with a server error and leav
     assert.notEqual(layout.status, 500, 'saving the layout choice still works');
     const read = await fetch(base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/places', { headers: { cookie: 'sb_preview=save-error' } });
     assert.equal(read.status, 200, 'reads still work');
+    // The refused writes are checked in the save-error data itself, which is not the default store above.
+    const seen = (await read.json()).places;
+    assert.ok(seen.length > 0, 'the save-error data has locations');
+    assert.ok(!seen.some(p => p.display_name === 'Never Hall'), 'POST wrote nothing to the save-error data');
+    assert.equal(seen.find(p => p.id === 'd1000000-0000-4000-8000-000000000001')?.display_name, 'Riverbend Chapel', 'PATCH wrote nothing to the save-error data');
+    assert.ok(seen.some(p => p.id === 'd1000000-0000-4000-8000-000000000006'), 'DELETE removed nothing from the save-error data');
+    const ownWorkspaces = (await (await fetch(base + '/api/workspaces', { headers: { cookie: 'sb_preview=save-error' } })).json()).workspaces;
+    assert.ok(!ownWorkspaces.some(w => w.name === 'Never Church'), 'no workspace was written to the save-error data');
     const saved = await fetch(base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/places', {
       method: 'POST', headers: { 'content-type': 'application/json', cookie: 'sb_preview=default' }, body: JSON.stringify({ display_name: 'Default Hall' })
     });
@@ -224,4 +232,36 @@ test('the fresh fixture writes at once and starts from fresh data on each page l
     await fetch(base + '/?preview=fresh');
     assert.doesNotMatch(await names(), /Fresh Hall/, 'a page load resets the fresh data');
   } finally { await new Promise(resolve => server.close(resolve)); db.close(); }
+});
+
+test('docs/qa/visual-states.md: the stated count, unique names, known fixtures, focus targets, files and sort labels, and a wait before each first action', async () => {
+  const { FIXTURES, FILE_KINDS } = previewModule;
+  const { LOCATION_SORTS } = await import('../public/assets/js/locations-model.js');
+  const doc = await readFile(resolve(fileURLToPath(new URL('..', import.meta.url)), 'docs/qa/visual-states.md'), 'utf8');
+  const block = doc.slice(doc.indexOf('## States'));
+  const text = block.slice(block.indexOf('```text') + 7, block.indexOf('```', block.indexOf('```text') + 7));
+  const states = text.split('\n').filter(line => / = navigate /.test(line));
+  const stated = Number(/(\d+) states, run against/.exec(doc)?.[1]);
+  assert.equal(states.length, stated, 'the doc states how many states it lists');
+  const names = states.map(line => line.split(' = ')[0]);
+  assert.equal(new Set(names).size, names.length, 'state names are unique');
+  const sortLabels = LOCATION_SORTS.map(([, label]) => label);
+  for (const line of states) {
+    const [name, body] = line.split(' = ');
+    const steps = body.split(' -> expect ')[0].split(' ;; ');
+    const url = new URL(steps[0].replace(/^navigate /, ''), 'http://preview.test');
+    assert.ok(FIXTURES.includes(url.searchParams.get('preview')), `${name}: known fixture`);
+    assert.ok(['a', 'c', 'original'].includes(url.searchParams.get('preview_layout')), `${name}: known layout`);
+    assert.equal(url.searchParams.get('state'), name, `${name}: &state= matches its name`);
+    const focus = url.searchParams.get('preview_focus');
+    if (focus !== null) assert.ok(Object.hasOwn(FOCUS_TARGETS, focus), `${name}: known focus target ${focus}`);
+    const file = url.searchParams.get('preview_file');
+    if (file !== null) assert.ok(Object.hasOwn(FILE_KINDS, file), `${name}: known file kind ${file}`);
+    const firstAction = steps.findIndex(step => /^(click|type|select) /.test(step));
+    if (firstAction > 0) assert.match(steps[firstAction - 1], /^wait /, `${name}: waits before its first action`);
+    for (const step of steps) {
+      const sort = /^select #location-sort label:(.+)$/.exec(step);
+      if (sort) assert.ok(sortLabels.includes(sort[1]), `${name}: sort label ${sort[1]} exists`);
+    }
+  }
 });

@@ -230,12 +230,27 @@ test('filtered to no match, the page says so and offers Clear filters (and Clear
   controls.search.dispatch('input', { target: controls.search });
   assert.equal(names(page).length, 0);
   assert.match(textOf(page), /No locations match your filters/);
-  const buttons = all(page, e => e.tag === 'button').map(e => textOf(e).trim());
-  assert.ok(buttons.includes('Clear filters') && buttons.includes('Clear search'));
-  all(page, e => e.tag === 'button' && textOf(e).trim() === 'Clear search').at(0).dispatch('click');
+  // The buttons inside the empty state itself, not the toolbar's Clear filters.
+  const emptyButtons = () => all(one(page, e => e.hasClass('state-empty')), e => e.tag === 'button');
+  assert.deepEqual(emptyButtons().map(e => textOf(e).trim()), ['Clear search', 'Clear filters']);
+  emptyButtons().find(e => textOf(e).trim() === 'Clear search').dispatch('click');
   assert.deepEqual(names(page), ['Lakeside Hall']);
   choose(controls.continent, '');
   assert.equal(names(page).length, 6);
+  assert.deepEqual(calls.at(-1), NO_FILTERS);
+});
+
+test('the empty state\'s own Clear filters resets every filter and keeps the search', () => {
+  const { page, calls } = mountPage();
+  const controls = filterControls(page);
+  choose(controls.continent, 'oceania');
+  controls.search.value = 'riverbend';
+  controls.search.dispatch('input', { target: controls.search });
+  assert.equal(names(page).length, 0);
+  const clear = all(one(page, e => e.hasClass('state-empty')), e => e.tag === 'button').find(e => textOf(e).trim() === 'Clear filters');
+  clear.dispatch('click');
+  assert.deepEqual(names(page), ['Riverbend Chapel'], 'every filter is cleared, the search still applies');
+  assert.equal(controls.search.value, 'riverbend');
   assert.deepEqual(calls.at(-1), NO_FILTERS);
 });
 
