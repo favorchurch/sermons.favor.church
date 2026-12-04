@@ -6,7 +6,7 @@ Every state the visual review needs for the location-first UI, in Office state-s
 
 ## How these were verified
 
-165 states, run against the theme preview at 1280x800 and 390x844:
+170 states, run against the theme preview at 1280x800 and 390x844:
 
 ```sh
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
@@ -220,8 +220,8 @@ state-error-locations = navigate /?preview=error&preview_layout=a&state=state-er
 viewer-search = navigate /?preview=viewer&preview_layout=a&state=viewer-search#/search?q=grace&scope=everything ;; wait [data-search-location] -> expect [data-view=search]
 # Sermon locations, version per occasion and merging
 detail-locations = navigate /?preview=default&preview_layout=a&state=detail-locations#/sermons/b1000000-0000-4000-8000-000000000001 -> expect [data-history-place]
-history-version-column-riverbend = navigate /?preview=default&preview_layout=a&state=history-version-column-riverbend#/locations/d1000000-0000-4000-8000-000000000001 -> expect [data-version-used]
-history-version-column-lakeside = navigate /?preview=default&preview_layout=a&state=history-version-column-lakeside#/locations/d1000000-0000-4000-8000-000000000002 -> expect [data-version-used]
+history-version-column-riverbend = navigate /?preview=default&preview_layout=a&state=history-version-column-riverbend#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-view-option=table] -> expect .history-table [data-version-used]
+history-version-column-lakeside = navigate /?preview=default&preview_layout=a&state=history-version-column-lakeside#/locations/d1000000-0000-4000-8000-000000000002 ;; click [data-view-option=table] -> expect .history-table [data-version-used]
 history-version-rows = navigate /?preview=default&preview_layout=a&state=history-version-rows#/locations/d1000000-0000-4000-8000-000000000002 ;; click [data-view-option=rows] -> expect .history-quick-rows
 history-version-covers = navigate /?preview=default&preview_layout=a&state=history-version-covers#/locations/d1000000-0000-4000-8000-000000000002 ;; click [data-view-option=covers] -> expect .history-cards-grid
 merge-sermon-dialog = navigate /?preview=default&preview_layout=a&state=merge-sermon-dialog#/sermons/b1000000-0000-4000-8000-000000000002 ;; click [data-action=merge-sermon] -> expect [data-dialog=merge-sermon]
@@ -230,6 +230,10 @@ merge-sermon-confirmed = navigate /?preview=fresh&preview_layout=a&state=merge-s
 merge-sermon-error = navigate /?preview=save-error&preview_layout=a&state=merge-sermon-error#/sermons/b1000000-0000-4000-8000-000000000002 ;; click [data-action=merge-sermon] ;; select [name=target_sermon_id] label:Grace Enough for Today ;; click [data-action=preview] ;; wait [data-dialog=merge-sermon] .form-error:not([hidden]) -> expect [data-dialog=merge-sermon] .form-error:not([hidden])
 viewer-detail-no-merge = navigate /?preview=viewer&preview_layout=a&state=viewer-detail-no-merge#/sermons/b1000000-0000-4000-8000-000000000002 -> expect [data-view=sermon-detail]
 merged-address-opens-survivor = navigate /?preview=default&preview_layout=a&state=merged-address-opens-survivor#/sermons/b1000000-0000-4000-8000-000000000900 ;; wait #toast:not(:empty) -> expect [data-history-place]
+detail-location-link-riverbend = navigate /?preview=default&preview_layout=a&state=detail-location-link-riverbend#/sermons/b1000000-0000-4000-8000-000000000001 ;; click [data-history-place=d1000000-0000-4000-8000-000000000001] .history-place-link ;; click [data-view-option=table] -> expect [data-view=location-history] .history-table
+detail-location-link-lakeside = navigate /?preview=default&preview_layout=a&state=detail-location-link-lakeside#/sermons/b1000000-0000-4000-8000-000000000001 ;; click [data-history-place=d1000000-0000-4000-8000-000000000002] .history-place-link ;; click [data-view-option=table] -> expect [data-view=location-history] .history-table
+detail-location-link-hilltop = navigate /?preview=default&preview_layout=a&state=detail-location-link-hilltop#/sermons/b1000000-0000-4000-8000-000000000001 ;; click [data-history-place=d1000000-0000-4000-8000-000000000003] .history-place-link ;; click [data-view-option=table] -> expect [data-view=location-history] .history-table
+viewer-detail-location-link = navigate /?preview=viewer&preview_layout=a&state=viewer-detail-location-link#/sermons/b1000000-0000-4000-8000-000000000001 ;; click [data-history-place=d1000000-0000-4000-8000-000000000002] .history-place-link ;; click [data-view-option=table] -> expect [data-view=location-history] .history-table
 ```
 
 ## What each state shows
@@ -479,7 +483,7 @@ merged-address-opens-survivor = navigate /?preview=default&preview_layout=a&stat
 | State | What it shows |
 | --- | --- |
 | `detail-locations` | Grace Enough for Today opened with no location context: Preaching history lists every location it was preached at (Riverbend Chapel twice, Lakeside Hall once, Hilltop Community Center once), each with its dates, its count (`1 preaching`, `2 preachings`) and the version used (`Version: Original manuscript`, `Guest edition`, `PDF notes`). Each location name links to that location's history. "Locations" in the Record panel reads 3 locations. Captured at desktop and phone width. |
-| `history-version-column-riverbend` | Table: the new Version used column beside Dates preached here. Grace Enough for Today has two dates here, each with its version on the same line (Original manuscript twice). Actions stays last for Editors. On a phone the cells stack with their labels. |
+| `history-version-column-riverbend` | Table: the new Version used column beside Dates preached here (the state clicks Table first, because a view chosen by an earlier state is saved to the account). Grace Enough for Today has two dates here, each with its version on the same line (Original manuscript twice). Actions stays last for Editors. On a phone the cells stack with their labels. |
 | `history-version-column-lakeside` | Table at Lakeside Hall: Grace Enough for Today shows Guest edition, other sermons show Original manuscript. |
 | `history-version-rows` | Quick rows at Lakeside Hall: the versions used here are part of each row's second line (`Version: Guest edition`). |
 | `history-version-covers` | Covers at Lakeside Hall: a `Version: ...` line under the preaching count on each card. |
@@ -489,3 +493,7 @@ merged-address-opens-survivor = navigate /?preview=default&preview_layout=a&stat
 | `merge-sermon-error` | Save-error fixture: the server refuses (the preview request fails). The plain-language message shows beside the buttons, Merge sermons stays disabled and the dialog stays open. The same box shows "changed while you were working" when the confirm is refused with `sermon_changed`. |
 | `viewer-detail-no-merge` | A Viewer on the same sermon: "View-only access", no Merge into… (or any other write action). |
 | `merged-address-opens-survivor` | The old address of a merged duplicate (`#/sermons/<merged id>`): Grace Enough for Today opens with the toast "That address belonged to a sermon that was merged. Showing “Grace Enough for Today”." No error or not-found page, and the address bar now shows the survivor's address (Back does not return to the old one). |
+| `detail-location-link-riverbend` | From Grace Enough for Today's detail (opened with no location context), a click on the **Riverbend Chapel** name in Preaching history opens that location's history (Riverbend Chapel), showing Grace Enough for Today among its sermons with the Version used column. Proves each location name on the detail links to its own history. |
+| `detail-location-link-lakeside` | From Grace Enough for Today's detail (opened with no location context), a click on the **Lakeside Hall** name in Preaching history opens that location's history (Lakeside Hall), showing Grace Enough for Today among its sermons with the Version used column. Proves each location name on the detail links to its own history. |
+| `detail-location-link-hilltop` | From Grace Enough for Today's detail (opened with no location context), a click on the **Hilltop Community Center** name in Preaching history opens that location's history (Hilltop Community Center), showing Grace Enough for Today among its sermons with the Version used column. Proves each location name on the detail links to its own history. |
+| `viewer-detail-location-link` | Same click-through as a Viewer (Lakeside Hall): the location names link for read-only users too, and the history has no write controls. |
