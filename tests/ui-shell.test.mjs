@@ -2129,6 +2129,19 @@ const recording = (f, actor) => {
 };
 const flipArchived = (dom, on) => { const box = archivedSwitchOf(dom); box.checked = on; box.dispatch('change'); };
 
+test('Include archived: a failed reload of the counts says so, without claiming anything was saved', async () => {
+  const f = await fixture();
+  try {
+    const real = realApi(f, 'editor');
+    const api = { ...real, get: path => (/include_archived=true/.test(path) ? Promise.reject(new ApiError(500, 'server_error')) : real.get(path)) };
+    const dom = await mountApp(f, 'editor', { hash: '#/library', api });
+    flipArchived(dom, true);
+    await until(() => textOf(dom.toast).length > 0, 'a message appears');
+    assert.match(textOf(dom.toast), /counts could not be reloaded/);
+    assert.doesNotMatch(textOf(dom.toast), /Saved/);
+  } finally { f.db.close(); }
+});
+
 test('Include archived: a labelled switch, off by default, drives Library counts and history through include_archived', async () => {
   const f = await fixture();
   try {

@@ -40,6 +40,7 @@ test('#35 item 1: a Layout card shows hover only where a pointer can hover, and 
   assert.ok(card.length >= 1);
   for (const r of card) assert.match(r.media, /\(hover:\s*hover\)/, 'a tap on a phone must not leave a hover look on the card');
   const pressedHover = withSelector(css.layout, both('\\.layout-option\\[aria-pressed="true"\\]:hover'));
+  assert.ok(pressedHover.length >= 1, 'the selected card has its own hover rule');
   for (const r of pressedHover) assert.match(r.media, /\(hover:\s*hover\)/);
 
   const [focus] = withSelector(css.layout, both('\\.layout-option:focus-visible'));
