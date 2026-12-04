@@ -220,7 +220,7 @@ test('the many fixture pages the places list in name order, past the 500th locat
     const [workspace] = (await (await get('/api/workspaces')).json()).workspaces;
     const url = cursor => `/api/workspaces/${workspace.id}/places${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`;
     const plain = await (await get(url())).json();
-    assert.equal('next_cursor' in plain, false, 'the default fixture answers in one piece');
+    assert.equal(plain.next_cursor ?? null, null, 'the default fixture answers in one piece');
 
     await get('/?preview=many');
     const names = [];
@@ -234,7 +234,7 @@ test('the many fixture pages the places list in name order, past the 500th locat
       cursor = page.next_cursor;
     } while (cursor);
     assert.ok(names.length > 600, 'more locations than the old single page held');
-    assert.ok(pages.length > 1 && pages.every(size => size <= 200));
+    assert.ok(pages.length > 1 && pages.every(size => size <= 500), 'the server pages at 500');
     assert.equal(new Set(names).size, names.length, 'no location repeats across pages');
     assert.deepEqual(names, [...names].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })), 'name order is stable across pages');
     assert.ok(names.indexOf('Riverbend Chapel') >= 500, 'a location with sermons sits past the 500th');

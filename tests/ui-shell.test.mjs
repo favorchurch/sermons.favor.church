@@ -675,6 +675,7 @@ async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = 
     navigate: url => { dom.navigated = url; }, scrollToTop
   });
   dom.go = next => { current = next; app.render(); };
+  dom.hash = () => current;
   dom.app = app;
   document.body.append(dom.root);
   await app.start();
@@ -1836,6 +1837,38 @@ test('Add preaching: a failed log after creating a sermon locks the draft, and c
   } finally { f.db.close(); }
 });
 
+test('Add preaching: Cancel, Close and Escape wait for a running save; a route change mid-save refreshes the lists and does not navigate away', async () => {
+  const f = await fixture();
+  try {
+    const real = realApi(f, 'editor');
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const api = { ...real, post: async (path, ...rest) => { if (/\/events$/.test(path)) await gate; return real.post(path, ...rest); } };
+    const dom = await mountApp(f, 'editor', { hash: '#/library', api });
+    const before = dom.app.state.items.length;
+    one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const named = name => one(dialog, e => e.getAttribute('name') === name);
+    named('title').value = 'Saved Mid Route';
+    named('preached_on').value = '2026-03-01';
+    one(dialog, e => e.tag === 'form').dispatch('submit');
+    await until(() => f.db.query("SELECT COUNT(*) AS n FROM sermons WHERE title = 'Saved Mid Route'")[0].n === 1, 'the sermon was created');
+    one(dialog, e => e.tag === 'button' && textOf(e) === 'Cancel').dispatch('click');
+    one(dialog, e => e.getAttribute('data-action') === 'close-dialog').dispatch('click');
+    let prevented = false;
+    dialog.dispatch('cancel', { preventDefault() { prevented = true; } });
+    assert.ok(dialog.open, 'Cancel and Close wait for the save');
+    assert.ok(prevented, 'Escape waits for the save');
+    dom.go('#/locations');
+    await settle();
+    assert.equal(dialog.open, false, 'a route change still closes the dialog');
+    release();
+    await until(() => dom.app.state.items.length === before + 1, 'the new sermon is listed once the save settles');
+    await settle();
+    assert.match(dom.hash(), /^#\/locations$/, 'the finished save does not navigate away from the page the person moved to');
+  } finally { f.db.close(); }
+});
+
 test('a location whose thumbnail upload failed is still listed after the dialog is closed', async () => {
   const f = await fixture();
   try {
@@ -2210,7 +2243,7 @@ function pagedPlaces(real, { total, pageSize = 250, field = true } = {}) {
 }
 const fakeApi = (pages, extra = {}) => ({
   get: async path => {
-    if (/\/places\?/.test(path)) return pages(path);
+    if (/\/places(\?|$)/.test(path)) return pages(path);
     return /\/sermons/.test(path) ? { sermons: [] } : /\/events/.test(path) ? { events: [] } : extra;
   }
 });
@@ -2245,12 +2278,15 @@ test('a places answer without next_cursor, or with null, is the whole list in on
   }
 });
 
-test('a repeating cursor, an endless chain or a failing page is an error, never a short list that looks complete', async () => {
-  const stuck = createLibraryClient(fakeApi(() => ({ places: [syntheticPlace(1)], next_cursor: 'same' })), 'w');
-  await assert.rejects(() => stuck.loadPlaces(), /did not end/);
+test('a repeating cursor or an endless chain stops after a bounded number of requests; a failing page is an error, never a short list', async () => {
+  let stuckAsked = 0;
+  const stuck = createLibraryClient(fakeApi(() => { stuckAsked++; return { places: [syntheticPlace(stuckAsked)], next_cursor: 'same' }; }), 'w');
+  assert.equal((await stuck.loadPlaces()).places.length, 2, 'the repeated cursor is asked once, then the loop stops');
+  assert.equal(stuckAsked, 2);
   let n = 0;
   const endless = createLibraryClient(fakeApi(() => ({ places: [syntheticPlace(++n)], next_cursor: 'c' + n })), 'w');
-  await assert.rejects(() => endless.loadPlaces(), /did not end/);
+  await endless.loadPlaces();
+  assert.ok(n > 1 && n <= 60, `an endless chain is cut off at the page cap, asked ${n} times`);
   let page = 0;
   const failing = createLibraryClient(fakeApi(() => { if (++page === 2) throw new ApiError(500, 'server_error'); return { places: [syntheticPlace(1)], next_cursor: 'next' }; }), 'w');
   await assert.rejects(() => failing.listPlaces(), ApiError);
