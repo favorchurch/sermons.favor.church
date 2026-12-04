@@ -4,7 +4,9 @@ import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request as httpRequest } from 'node:http';
-import { createPreviewServer, FILE_KINDS, FOCUS_TARGETS, parseArgs } from '../scripts/theme-preview.mjs';
+import { createPreviewServer, FOCUS_TARGETS, parseArgs } from '../scripts/theme-preview.mjs';
+import * as previewModule from '../scripts/theme-preview.mjs';
+import { runInNewContext } from 'node:vm';
 import { validateThumbnailFile } from '../public/assets/js/locations-model.js';
 import { PREVIEW_OWNER } from '../scripts/theme-preview-data.mjs';
 
@@ -111,7 +113,23 @@ test('signed-out and empty preview modes work, and src never imports the preview
   }
 });
 
-test('preview_file injects a listed synthetic thumbnail file that the app check rejects or accepts, and refuses unknown kinds', async () => {
+/** Runs a served preview_file stub against a dialog file input stand-in; returns the input after two timer ticks. */
+function runFileStub(code, inputName) {
+  let tick = null;
+  const input = { dataset: {}, files: null, events: [], dispatchEvent(event) { this.events.push(event.type); } };
+  const document = { querySelector: selector => (selector === `dialog[open] input[type=file][name=${inputName}]` ? input : null) };
+  class DataTransfer { constructor() { const list = []; this.items = { add: file => list.push(file) }; this.files = list; } }
+  runInNewContext(code, { document, DataTransfer, File, Event, Uint8Array, atob, setInterval: fn => { tick = fn; return 1; }, clearInterval() {}, setTimeout() {} });
+  assert.equal(typeof tick, 'function', 'the stub polls for the input');
+  tick(); tick();
+  return input;
+}
+
+test('preview_file feeds each listed synthetic file through the dialog input once, the app checks reject or accept it as named, and unknown kinds are refused', async () => {
+  const FILE_KINDS = previewModule.FILE_KINDS;
+  assert.ok(FILE_KINDS, 'FILE_KINDS is exported');
+  const { validatePdfFile } = await import('../public/assets/js/views/dialogs.js');
+  assert.equal(typeof validatePdfFile, 'function', 'the add-preaching PDF check is exported');
   const { server, db } = await createPreviewServer({ layout: 'a' });
   try {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -120,16 +138,32 @@ test('preview_file injects a listed synthetic thumbnail file that the app check 
     assert.match(page, /<script src="\/__preview\/file-thumb-too-large\.js"><\/script>/);
     assert.doesNotMatch(await (await fetch(base + '/?preview=default')).text(), /__preview\/file-/);
     assert.equal((await fetch(base + '/?preview_file=%2Fetc%2Fpasswd')).status, 400, 'only listed kinds');
-    for (const kind of Object.keys(FILE_KINDS)) {
+    const expected = {
+      'thumb-bad-type': [validateThumbnailFile, /PNG, JPEG or WebP/],
+      'thumb-too-large': [validateThumbnailFile, /2 MB or smaller/],
+      'thumb-valid': [validateThumbnailFile, ''],
+      'pdf-bad-type': [validatePdfFile, /not a PDF/],
+      'pdf-too-large': [validatePdfFile, /10 MB or smaller/],
+      'pdf-valid': [validatePdfFile, '']
+    };
+    assert.deepEqual(Object.keys(FILE_KINDS).sort(), Object.keys(expected).sort());
+    for (const [kind, [check, outcome]] of Object.entries(expected)) {
       const stub = await fetch(base + '/__preview/file-' + kind + '.js');
       assert.equal(stub.status, 200, kind);
       assert.match(stub.headers.get('content-type'), /javascript/);
-      assert.ok((await stub.text()).includes(`input[type=file][name=${FILE_KINDS[kind].input}]`), kind);
+      const input = runFileStub(await stub.text(), FILE_KINDS[kind].input);
+      assert.deepEqual(input.events, ['change'], kind + ': one change event, not repeated on the next tick');
+      assert.equal(input.dataset.previewFile, 'set');
+      const [file] = input.files;
+      assert.equal(file.name, FILE_KINDS[kind].name, kind);
+      assert.equal(file.type, FILE_KINDS[kind].type, kind);
+      if (outcome === '') assert.equal(check(file), '', kind + ' is accepted');
+      else assert.match(check(file), outcome, kind + ' is refused');
+      const head = Buffer.from(await file.slice(0, 5).arrayBuffer());
+      if (kind === 'thumb-valid') assert.equal(head.toString('latin1', 1, 4), 'PNG', 'a real PNG');
+      if (kind === 'pdf-valid') assert.equal(head.toString('latin1'), '%PDF-', 'a real PDF');
     }
-    const check = kind => validateThumbnailFile({ name: FILE_KINDS[kind].name, type: FILE_KINDS[kind].type, size: FILE_KINDS[kind].bytes ?? 600 });
-    assert.match(check('thumb-bad-type'), /PNG, JPEG or WebP/i);
-    assert.match(check('thumb-too-large'), /2 MB or smaller/);
-    assert.equal(check('thumb-valid'), '');
+    assert.equal(runFileStub(await (await fetch(base + '/__preview/file-pdf-valid.js')).text(), 'thumbnail').events.length, 0, 'a PDF kind never fills the thumbnail field');
   } finally { await new Promise(resolve => server.close(resolve)); db.close(); }
 });
 
@@ -139,6 +173,7 @@ test('the save-error fixture fails workspace writes with a server error and leav
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const base = `http://127.0.0.1:${server.address().port}`;
     const places = () => db.query('SELECT COUNT(*) AS n FROM places')[0].n;
+    const placesUrlFor = id => base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/places/' + id;
     const before = places();
     assert.equal((await fetch(base + '/?preview=save-error')).status, 200);
     const failed = await fetch(base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/places', {
@@ -147,6 +182,22 @@ test('the save-error fixture fails workspace writes with a server error and leav
     assert.equal(failed.status, 500);
     assert.deepEqual(await failed.json(), { error: 'preview_error' });
     assert.equal(places(), before, 'nothing was written');
+    const name = () => db.query("SELECT display_name FROM places WHERE id = 'd1000000-0000-4000-8000-000000000001'")[0].display_name;
+    const renamed = await fetch(placesUrlFor('d1000000-0000-4000-8000-000000000001'), { method: 'PATCH', headers: { 'content-type': 'application/json', cookie: 'sb_preview=save-error' }, body: JSON.stringify({ display_name: 'Never Renamed' }) });
+    assert.equal(renamed.status, 500);
+    assert.equal(name(), 'Riverbend Chapel', 'PATCH is refused too');
+    const removed = await fetch(placesUrlFor('d1000000-0000-4000-8000-000000000006'), { method: 'DELETE', headers: { cookie: 'sb_preview=save-error' } });
+    assert.equal(removed.status, 500);
+    assert.equal(places(), before, 'DELETE is refused too');
+    const workspaces = () => db.query('SELECT COUNT(*) AS n FROM workspaces')[0].n;
+    const workspacesBefore = workspaces();
+    const newWorkspace = await fetch(base + '/api/workspaces', { method: 'POST', headers: { 'content-type': 'application/json', cookie: 'sb_preview=save-error' }, body: JSON.stringify({ name: 'Never Church' }) });
+    assert.equal(newWorkspace.status, 500, 'creating a workspace is refused too');
+    const accepted = await fetch(base + '/api/invitations/accept', { method: 'POST', headers: { 'content-type': 'application/json', cookie: 'sb_preview=save-error' }, body: JSON.stringify({ token: 'x' }) });
+    assert.equal(accepted.status, 500, 'accepting an invitation is refused too');
+    assert.equal(workspaces(), workspacesBefore, 'no workspace was written to the default data');
+    const layout = await fetch(base + '/api/me', { method: 'PATCH', headers: { 'content-type': 'application/json', cookie: 'sb_preview=save-error' }, body: JSON.stringify({ layout: 'c' }) });
+    assert.notEqual(layout.status, 500, 'saving the layout choice still works');
     const read = await fetch(base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/places', { headers: { cookie: 'sb_preview=save-error' } });
     assert.equal(read.status, 200, 'reads still work');
     const saved = await fetch(base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/places', {

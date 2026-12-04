@@ -1929,6 +1929,40 @@ test('Add preaching with a PDF says whether the upload or only the link to the p
 });
 
 
+test('a rejected thumbnail or PDF centres its field, so the message is not hidden under the sticky phone action row', async () => {
+  const f = await fixture();
+  try {
+    const dom = await mountApp(f, 'editor', { hash: '#/locations' });
+    one(dom.root, e => e.getAttribute('data-action') === 'new-location').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const file = one(dialog, e => e.getAttribute('type') === 'file');
+    assert.match(file.parent.getAttribute('class'), /\bfield\b/, 'the field wrapper');
+    const calls = [];
+    file.parent.scrollIntoView = options => calls.push(options);
+    file.files = [{ type: 'image/png', size: 10, name: 'ok.png' }];
+    file.dispatch('change');
+    assert.equal(calls.length, 0, 'a valid image does not scroll');
+    file.files = [{ type: 'image/gif', size: 10, name: 'x.gif' }];
+    file.dispatch('change');
+    assert.deepEqual(calls, [{ block: 'center' }], 'a refused image centres its field');
+
+    const page = await mountApp(f, 'editor', { hash: '#/locations/' + ids.place1 });
+    one(page.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
+    const add = one(page.document.body, e => e.tag === 'dialog' && e.open);
+    const choose = one(add, e => e.getAttribute('name') === 'sermon_id');
+    choose.value = ids.sermon1; choose.dispatch('change');
+    one(add, e => e.getAttribute('name') === 'preached_on').value = '2026-03-04';
+    const pdf = one(add, e => e.getAttribute('name') === 'pdf');
+    const pdfCalls = [];
+    pdf.parent.scrollIntoView = options => pdfCalls.push(options);
+    pdf.files = [{ type: 'text/plain', size: 10, name: 'notes.txt' }];
+    one(add, e => e.tag === 'form').dispatch('submit');
+    await until(() => /not a PDF/.test(textOf(add)), 'the PDF error');
+    assert.ok(add.open, 'nothing saved, the dialog stays open');
+    assert.deepEqual(pdfCalls, [{ block: 'center' }], 'a refused PDF centres its field');
+  } finally { f.db.close(); }
+});
+
 // ---------------------------------------------------------------- PDF notes availability comes from has_pdf
 
 const { sermonsForLocation } = await import(J('locations-model.js'));

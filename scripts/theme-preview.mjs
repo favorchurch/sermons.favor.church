@@ -49,8 +49,9 @@ export const FOCUS_TARGETS = {
 };
 const focusStubPath = target => `/__preview/focus-${target}.js`;
 // ?preview_file=<kind> chooses a file for the next thumbnail or PDF notes input that opens in a dialog, so a capture can show the
-// client-side checks (Office states cannot use a file picker). The file goes through the input's own change handler,
-// so the app's real validation and preview run. Each kind is one fixed synthetic file; nothing else is accepted.
+// client-side checks (Office states cannot use a file picker). The file goes through the input's own change event, so
+// the app's real checks run: a thumbnail is checked and previewed at once, PDF notes are checked on Save. It fills the
+// first matching field of the page load only. Each kind is one fixed synthetic file; nothing else is accepted.
 export const FILE_KINDS = {
   'thumb-bad-type': { input: 'thumbnail', name: 'notes.gif', type: 'image/gif', bytes: 64 },
   'thumb-too-large': { input: 'thumbnail', name: 'large-photo.png', type: 'image/png', bytes: 2 * 1024 * 1024 + 1 },
@@ -70,6 +71,7 @@ const timer = setInterval(() => {
   const input = document.querySelector(${JSON.stringify(`dialog[open] input[type=file][name=${FILE_KINDS[kind].input}]`)});
   if (!input || input.dataset.previewFile) return;
   input.dataset.previewFile = 'set';
+  clearInterval(timer);
   const transfer = new DataTransfer();
   transfer.items.add(make());
   input.files = transfer.files;
@@ -178,7 +180,7 @@ export async function createPreviewServer(options = {}) {
   const primary = await openFixture(defaultStore, settings.layout);
   const stores = new Map([[defaultStore, primary]]);
   const fixtureFor = (name, layout) => {
-    const store = ['empty', 'no-workspace', 'viewer', 'slow', 'blank', 'fresh'].includes(name) ? name : defaultStore;
+    const store = ['empty', 'no-workspace', 'viewer', 'slow', 'blank', 'fresh', 'save-error'].includes(name) ? name : defaultStore;
     if (!stores.has(store)) stores.set(store, openFixture(store, layout));
     return stores.get(store);
   };
@@ -266,9 +268,10 @@ export async function createPreviewServer(options = {}) {
         if (fixtureName === 'denied') return outgoing.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ error: 'forbidden' }));
       }
 
-      // The save-error fixture reads the default data but fails every workspace write with a server error before it
-      // reaches the database, so a form's save-failure message can be captured without changing any data.
-      if (fixtureName === 'save-error' && !['GET', 'HEAD'].includes(incoming.method) && url.pathname.startsWith('/api/workspaces/')) {
+      // The save-error fixture fails every API write (except saving the layout choice) with a server error before it
+      // reaches the database, so a form's save-failure message can be captured. It also has its own copy of the data.
+      if (fixtureName === 'save-error' && !['GET', 'HEAD'].includes(incoming.method) && url.pathname.startsWith('/api/')
+        && !(incoming.method === 'PATCH' && url.pathname === '/api/me')) {
         return outgoing.writeHead(500, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ error: 'preview_error' }));
       }
 

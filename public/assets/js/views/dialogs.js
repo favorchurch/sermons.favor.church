@@ -157,7 +157,7 @@ function pdfLabelFromFile(file, dateStr) {
   return dateStr ? `PDF notes (${dateStr})` : 'PDF notes';
 }
 
-function validatePdfFile(file) {
+export function validatePdfFile(file) {
   if (!file) return '';
   const isPdfType = file.type === 'application/pdf' || (!file.type && /\.pdf$/i.test(file.name || ''));
   if (!isPdfType) return 'That file is not a PDF.';
