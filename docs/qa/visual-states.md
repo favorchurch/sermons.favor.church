@@ -6,7 +6,7 @@ Every state the visual review needs for the location-first UI, in Office state-s
 
 ## How these were verified
 
-160 states, run against the theme preview at 1280x800 and 390x844:
+181 states, run against the theme preview at 1280x800 and 390x844:
 
 ```sh
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
@@ -16,14 +16,14 @@ Every `click`, `type` and `select` selector matched exactly one element, every `
 
 ## Conventions
 
-- **Fixtures and layouts** come from the query string, so each `navigate` carries `?preview=<fixture>&preview_layout=<a|c|original>`. Fixtures: `default`, `empty` (locations, no sermons), `blank` (no locations and no sermons), `error`, `loading`, `denied` (workspace access refused), `no-workspace`, `viewer` (the preview user is a Viewer), `slow` (every write waits 3.5 s, so the pending state can be captured), `fresh` (writes at once on data that starts over on every page load, for completed saves that take several writes) and `save-error` (every API write except saving the layout choice fails with a server error before it reaches the database). `viewer`, `blank`, `slow`, `fresh` and `save-error` use their own database, so writes there never change the other fixtures; `slow` and `fresh` start from the seeded data on each page load, so a save captured on desktop can be captured again on a phone. View choices (Library and history views) are saved to the account, so a state that needs one view clicks it first or uses `fresh`.
+- **Fixtures and layouts** come from the query string, so each `navigate` carries `?preview=<fixture>&preview_layout=<a|c|original>`. Fixtures: `default`, `empty` (locations, no sermons), `blank` (no locations and no sermons), `error`, `loading`, `denied` (workspace access refused), `no-workspace`, `viewer` (the preview user is a Viewer), `slow` (every write waits 3.5 s, so the pending state can be captured), `fresh` (writes at once on data that starts over on every page load, for completed saves that take several writes) and `save-error` (every API write except saving the layout choice fails with a server error before it reaches the database) and `many` (Riverbend Church has 604 locations: 600 empty ones named Mission Site 001 to Mission Site 600 sit between Lakeside Hall and Riverbend Chapel in name order, so Riverbend Chapel is the 605th and Mission Site 550 the 554th, both past the old 500-location limit; `GET /places` answers in pages of 200 with a top-level `next_cursor`). `viewer`, `blank`, `slow`, `fresh`, `save-error` and `many` use their own database, so writes there never change the other fixtures; `slow` and `fresh` start from the seeded data on each page load, so a save captured on desktop can be captured again on a phone. View choices (Library and history views) are saved to the account, so a state that needs one view clicks it first or uses `fresh`.
 - **`&state=<name>`** is ignored by the app. It makes the address unique, so the browser loads a fresh document and a dialog left open by an earlier state cannot carry over. Keep it.
 - **`&preview_rail=<collapsed|expanded>`** sets the stored side rail choice before the app starts, so a navigation state does not depend on the state before it.
 - **`&preview_focus=<target>`** puts keyboard-style focus on one control (see below). Unknown targets are refused.
 - **`&preview_file=<kind>`** chooses a synthetic file for the next thumbnail or PDF notes field that opens in a dialog and fires its change event, so the app's own checks run (a thumbnail is checked and previewed at once, PDF notes are checked on Save). It fills the first matching field of the page load only: `thumb-bad-type` (a GIF), `thumb-too-large` (a PNG over 2 MB), `thumb-valid` (a 16x16 PNG), `pdf-bad-type` (a Word file), `pdf-too-large` (a PDF over 10 MB) and `pdf-valid` (a one-page PDF). Unknown kinds are refused.
 - **`navigate`** takes a path with query and hash (`/?preview=...#/library`). A bare hash (`#/library`) works only when the fixture and layout are already right.
 - **`select`** picks a `<select>` option by its visible label: `select #location-sort label:Location A–Z` (also `[name=date_precision]` and `[name=target_place_id]`). `type` fills only a text or date input (dates as `YYYY-MM-DD`) and fails on a `<select>`.
-- **Not expressible in these steps:** pressing a key and using a file picker. Files come from `&preview_file=<kind>` (above). Keyboard focus comes from `&preview_focus=<nav-library|nav-search|nav-locations|nav-settings|rail-toggle|quick-layout|library-location|history-row>`, which focuses that control by script once the app has rendered and keeps it focused for 3 s after it first appears; with no click before it, that focus matches `:focus-visible` exactly as Tab would. A dialog closed by a click returns focus to its opener with a `data-focus-return` ring, so the focus-return states show the same ring a keyboard close does.
+- **Not expressible in these steps:** pressing a key and using a file picker. Files come from `&preview_file=<kind>` (above). Keyboard focus comes from `&preview_focus=<nav-library|nav-search|nav-locations|nav-settings|rail-toggle|quick-layout|library-location|history-row|layout-card|layout-card-selected>`, which focuses that control by script once the app has rendered and keeps it focused for 3 s after it first appears; with no click before it, that focus matches `:focus-visible` exactly as Tab would. A dialog closed by a click returns focus to its opener with a `data-focus-return` ring, so the focus-return states show the same ring a keyboard close does.
 - **Seeded data** (`scripts/theme-preview-data.mjs`): Riverbend Chapel has Grace Enough for Today preached twice (Oct 18 and Jan 11, 2026), the same sermon also at Lakeside Hall, Harborview Hall is empty, one event has no place and one sermon has no event. Grace Enough for Today also has stored PDF notes, so its history rows show the PDF notes indicator. The archived sermon The Old Well, Retired was preached once at Riverbend Chapel (Nov 23, 2025). It is left out of every count and list until the Include archived switch is on.
 - **Hooks:** `data-view` on each page root (`locations`, `location-history`, `locations-manage`, `search`, `sermon-detail`, `settings`), `.dialog-footer` around each dialog's form message and buttons, `data-location-card`, `data-view-option`, `data-action`, `data-dialog` on each dialog (`add-preaching`, `edit-preaching`, `edit-sermon`, `new-sermon`, `new-location`, `edit-location`, `merge-location`, `archive-sermon`, `confirm`), `data-impact` on the merge preview, `data-empty-action` on the blank-workspace actions, `data-state="no-match"` on the search no-match message, `data-include-archived` on the Include archived switch (`#include-archived` on Library and history, `#search-archived` on search), `data-action="toggle-rail"` on the rail toggle and `html[data-rail]` for the rail choice.
 
@@ -223,6 +223,35 @@ state-permission-denied-history = navigate /?preview=denied&preview_layout=a&sta
 state-error-search = navigate /?preview=error&preview_layout=a&state=state-error-search#/search?q=grace&scope=everything ;; wait .state-error -> expect .state-error
 state-error-locations = navigate /?preview=error&preview_layout=a&state=state-error-locations#/locations ;; wait .state-error -> expect .state-error
 viewer-search = navigate /?preview=viewer&preview_layout=a&state=viewer-search#/search?q=grace&scope=everything ;; wait [data-search-location] -> expect [data-view=search]
+
+# Locations beyond the first page (more than 500 locations)
+many-library-last-location = navigate /?preview=many&preview_layout=a&state=many-library-last-location#/library ;; click [data-view-option=covers] ;; type #location-search Riverbend Chapel -> expect [data-location-card]
+many-library-count-table = navigate /?preview=many&preview_layout=a&state=many-library-count-table#/library ;; click [data-view-option=table] ;; type #location-search Mission Site 6 -> expect .library-table
+many-locations-manage-501 = navigate /?preview=many&preview_layout=a&state=many-locations-manage-501#/locations ;; type #manage-location-search Mission Site 550 -> expect [data-location-row=d1000000-0000-4000-8000-000000001550]
+many-add-preaching-picker-501 = navigate /?preview=many&preview_layout=a&state=many-add-preaching-picker-501#/library ;; click [data-view-option=covers] ;; type #location-search Riverbend Chapel ;; click [data-action=add-preaching] ;; select [name=place_id] label:Mission Site 550 -> expect [data-dialog=add-preaching] [name=place_id]
+many-add-preaching-picker-last = navigate /?preview=many&preview_layout=a&state=many-add-preaching-picker-last#/library ;; click [data-view-option=covers] ;; type #location-search Riverbend Chapel ;; click [data-action=add-preaching] ;; select [name=place_id] label:Riverbend Chapel -> expect [data-dialog=add-preaching] [name=place_id]
+many-search-501-opens-detail = navigate /?preview=many&preview_layout=a&state=many-search-501-opens-detail#/search?q=Mission%20Site%20550&scope=everything ;; wait [data-search-location=d1000000-0000-4000-8000-000000001550] ;; click [data-search-location=d1000000-0000-4000-8000-000000001550] a -> expect [data-view=location-history]
+
+# Settings > Layout cards and the three layouts
+settings-layout-side-rail = navigate /?preview=default&preview_layout=a&preview_rail=collapsed&state=settings-layout-side-rail#/settings/layout -> expect [data-layout-option=a][aria-pressed=true]
+settings-layout-top-bar = navigate /?preview=default&preview_layout=c&state=settings-layout-top-bar#/settings/layout -> expect [data-layout-option=c][aria-pressed=true]
+settings-layout-original = navigate /?preview=default&preview_layout=original&state=settings-layout-original#/settings/layout -> expect [data-layout-option=original][aria-pressed=true]
+settings-layout-focus-other = navigate /?preview=default&preview_layout=a&preview_rail=collapsed&preview_focus=layout-card&state=settings-layout-focus-other#/settings/layout -> expect [data-layout-option][aria-pressed=false]:focus
+settings-layout-focus-selected = navigate /?preview=default&preview_layout=a&preview_rail=collapsed&preview_focus=layout-card-selected&state=settings-layout-focus-selected#/settings/layout -> expect [data-layout-option][aria-pressed=true]:focus
+settings-layout-focus-top-bar = navigate /?preview=default&preview_layout=c&preview_focus=layout-card&state=settings-layout-focus-top-bar#/settings/layout -> expect [data-layout-option][aria-pressed=false]:focus
+
+# Loading, top padding and Original header
+loading-side-rail-library = navigate /?preview=loading&preview_layout=a&preview_rail=collapsed&state=loading-side-rail-library#/library -> expect .loading-page .page-title
+loading-side-rail-locations = navigate /?preview=loading&preview_layout=a&preview_rail=collapsed&state=loading-side-rail-locations#/locations -> expect .loading-page .skeleton-row
+loading-top-bar-library = navigate /?preview=loading&preview_layout=c&state=loading-top-bar-library#/library -> expect .loading-page .skeleton-row
+loading-original-library = navigate /?preview=loading&preview_layout=original&state=loading-original-library#/library -> expect .state-loading
+original-header-one-line = navigate /?preview=default&preview_layout=original&state=original-header-one-line#/library -> expect [data-view=locations]
+original-scroll-reset-on-navigation = navigate /?preview=many&preview_layout=original&state=original-scroll-reset-on-navigation#/library ;; click [data-view-option=table] ;; type #location-search Mission Site 0 ;; scroll 1500 ;; click [data-nav=search] -> expect [data-view=search]
+top-bar-library-top-padding = navigate /?preview=default&preview_layout=c&state=top-bar-library-top-padding#/library -> expect [data-view=locations]
+
+# No location counts
+no-location-counts = navigate /?preview=default&preview_layout=a&state=no-location-counts#/library ;; click [data-view-option=covers] ;; type #location-search No location -> expect [data-location-card]
+no-location-counts-manage = navigate /?preview=default&preview_layout=a&state=no-location-counts-manage#/locations ;; type #manage-location-search No location -> expect [data-view=locations-manage]
 ```
 
 ## What each state shows
@@ -466,6 +495,39 @@ viewer-search = navigate /?preview=viewer&preview_layout=a&state=viewer-search#/
 | `state-error-search` | Error with Try again on Search. |
 | `state-error-locations` | Error with Try again on Locations management. |
 | `viewer-search` | Search as a Viewer: grouped results with no write controls. |
+
+### Locations beyond the first page (the `many` fixture: 604 locations)
+
+| State | What it shows |
+| --- | --- |
+| `many-library-last-location` | Library header counts 604 locations. Filtering for Riverbend Chapel, the 605th location in name order and past the old 500 limit, shows its card with its own counts (4 sermons, 5 preachings). |
+| `many-library-count-table` | Table view filtered to "Mission Site 6": the one match is Mission Site 600, the last of the 600 empty locations. |
+| `many-locations-manage-501` | Locations management lists Mission Site 550 (the 554th in name order) with Edit and Merge. |
+| `many-add-preaching-picker-501` | Add preaching with Mission Site 550 chosen in the Location list: the list offers locations past the 500th. |
+| `many-add-preaching-picker-last` | Add preaching with Riverbend Chapel, the last location in the list, chosen. |
+| `many-search-501-opens-detail` | Search for Mission Site 550, then its group link: the location history opens (name, city, counts, empty history), never Location not found. |
+
+### Settings > Layout, loading and the layouts (#35)
+
+| State | What it shows |
+| --- | --- |
+| `settings-layout-side-rail`, `settings-layout-top-bar`, `settings-layout-original` | Settings > Layout in each layout: only the chosen card has the tinted fill and green border. The other two cards are plain white with a grey border. |
+| `settings-layout-focus-other` | Side rail chosen, keyboard focus on the Top bar card: a green ring around the focused card, which keeps its plain white fill. The chosen card keeps its tint with no ring. |
+| `settings-layout-focus-selected` | Keyboard focus on the chosen card: the ring sits outside its tinted fill and border. On a phone the cards are stacked full width. |
+| `settings-layout-focus-top-bar` | The same ring in the Top bar layout, on a card that is not chosen. |
+| `loading-side-rail-library`, `loading-side-rail-locations` | Side rail loading: the Library and Locations heading stays at the top and six skeleton rows fill the full width of the same column. The bars are visible on the white rows. |
+| `loading-top-bar-library` | Top bar loading: heading kept, rows as wide as the page column. |
+| `loading-original-library` | Original loading keeps its own loading skeleton under the original header. |
+| `original-header-one-line` | Original header, Library: on a phone the mark and navigation icons sit on one line and the Sermon Bank wordmark never wraps. |
+| `original-scroll-reset-on-navigation` | Original layout, a long filtered table scrolled down, then Search chosen: Search opens. A full-page capture cannot show the scroll position, so the reset to the top is asserted by `tests/ui-shell.test.mjs` (moving to another page scrolls to the top once) and was measured at both widths (scrollY 1500 before, 0 after). |
+| `top-bar-library-top-padding` | Top bar Library: the heading clears the bar with the same top spacing as the toolbar below it. |
+
+### No location counts
+
+| State | What it shows |
+| --- | --- |
+| `no-location-counts` | The No location card reads "2 sermons · 1 preaching" with the subtitle "Unassigned preaching history · 1 sermon not preached yet". The sermon count includes a sermon that has no preaching at all (When the Room Goes Quiet) and the sermon with one unplaced preaching (For God So Loved), so the two counts differ by the sermon never preached. |
+| `no-location-counts-manage` | The same row in Locations management: 2 unique sermons, 1 preaching, the same subtitle. |
 
 # Locations beyond the first page, loading heading and polish (issue #35)
 

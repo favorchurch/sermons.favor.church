@@ -12,7 +12,7 @@ const root = resolve(fileURLToPath(new URL('../public/', import.meta.url)));
 const mime = { '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
 
 const LAYOUTS = ['a', 'c', 'original'];
-const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'slow', 'denied', 'blank', 'save-error', 'fresh'];
+const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'slow', 'denied', 'blank', 'save-error', 'fresh', 'many'];
 /** The slow fixture holds every write for this long, so the pending state of a form can be captured. */
 const SLOW_WRITE_MS = 3500;
 // A 1x1 sage PNG: the preview's one seeded location thumbnail (stretched by the covers).
@@ -26,6 +26,31 @@ const FIXTURE_COOKIE = 'sb_preview';
 const LAYOUT_COOKIE = 'sb_layout';
 /** The library list calls the Library view makes: GET /api/workspaces/<id>/sermons and /events. */
 const LIBRARY_LIST = /^\/api\/workspaces\/[^/]+\/(?:sermons|events)\/?$/;
+/** GET /api/workspaces/<id>/places, the list the many fixture pages. */
+const PLACES_LIST = /^\/api\/workspaces\/[^/]+\/places\/?$/;
+const PLACES_PAGE_SIZE = 200;
+const PLACES_LIMIT_SQL = 'COLLATE NOCASE LIMIT 500';
+
+// The many fixture (600+ locations) pages GET /places the way the places API contract does: a page of the list in the same
+// name order, a top-level next_cursor (a string, or null on the last page), and ?cursor= for the next page. Until the
+// server pages itself, this stands in for it: the list query's fixed limit is lifted and the response is cut into pages
+// here. A response that already carries next_cursor (a server that pages) is passed through untouched.
+const unlimitedPlaces = db => new Proxy(db, {
+  get(target, key) {
+    const value = Reflect.get(target, key, target);
+    if (key === 'prepare') return sql => target.prepare(sql.replace(PLACES_LIMIT_SQL, 'COLLATE NOCASE LIMIT 1000000'));
+    return typeof value === 'function' ? value.bind(target) : value;
+  }
+});
+async function pagePlaces(response, cursor) {
+  const body = await response.clone().json().catch(() => null);
+  if (!body || !Array.isArray(body.places) || 'next_cursor' in body) return response;
+  const start = cursor === null ? 0 : /^p\d+$/.test(cursor) ? Number(cursor.slice(1)) : -1;
+  if (start < 0 || start > body.places.length) return new Response(JSON.stringify({ error: 'invalid_cursor' }), { status: 400, headers: { 'content-type': 'application/json; charset=utf-8' } });
+  const end = start + PLACES_PAGE_SIZE;
+  const page = { ...body, places: body.places.slice(start, end), next_cursor: end < body.places.length ? `p${end}` : null };
+  return new Response(JSON.stringify(page), { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+}
 
 // The loading fixture holds the library list in the browser, never on the server: a script placed ahead of the app
 // swaps fetch for one whose library list calls never settle. No server request stays open, so the page reaches load
@@ -45,7 +70,10 @@ export const FOCUS_TARGETS = {
   'rail-toggle': '[data-action=toggle-rail]',
   'quick-layout': '[data-quick-layout]',
   'library-location': '[data-view=locations] a[href^="#/locations/"]',
-  'history-row': '[data-view=location-history] a[href^="#/sermons/"]'
+  'history-row': '[data-view=location-history] a[href^="#/sermons/"]',
+  // Settings > Layout: the first card that is not the chosen one, and the chosen one, so selected and focused can be told apart.
+  'layout-card': '[data-layout-option][aria-pressed="false"]',
+  'layout-card-selected': '[data-layout-option][aria-pressed="true"]'
 };
 const focusStubPath = target => `/__preview/focus-${target}.js`;
 // ?preview_file=<kind> chooses a file for the next thumbnail or PDF notes input that opens in a dialog, so a capture can show the
@@ -154,7 +182,7 @@ export async function createPreviewServer(options = {}) {
 
   async function openFixture(store, layout) {
     const db = new DatabaseMock();
-    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store === 'blank', role: store === 'viewer' ? 'viewer' : 'owner' });
+    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store === 'blank', many: store === 'many', role: store === 'viewer' ? 'viewer' : 'owner' });
     const token = randomToken();
     db.execute('INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES (?,?,?)', [await sha256(token), PREVIEW_OWNER.id, Math.floor(Date.now() / 1000) + 3600]);
     const bucket = memoryBucket();
@@ -162,7 +190,7 @@ export async function createPreviewServer(options = {}) {
     if (db.query('SELECT 1 FROM sermon_versions WHERE r2_object_key = ?', [PREVIEW_PDF_KEY]).length) {
       await bucket.put(PREVIEW_PDF_KEY, PREVIEW_PDF, { httpMetadata: { contentType: 'application/pdf' } });
     }
-    return { db, bucket, token, keepSaved: false };
+    return { db, bucket, token, keepSaved: false, paged: store === 'many' };
   }
 
   /** Lakeside Hall gets a stored thumbnail, so the cards, the edit dialog and its Remove thumbnail button can be seen. */
@@ -180,13 +208,13 @@ export async function createPreviewServer(options = {}) {
   const primary = await openFixture(defaultStore, settings.layout);
   const stores = new Map([[defaultStore, primary]]);
   const fixtureFor = (name, layout) => {
-    const store = ['empty', 'no-workspace', 'viewer', 'slow', 'blank', 'fresh', 'save-error'].includes(name) ? name : defaultStore;
+    const store = ['empty', 'no-workspace', 'viewer', 'slow', 'blank', 'fresh', 'save-error', 'many'].includes(name) ? name : defaultStore;
     if (!stores.has(store)) stores.set(store, openFixture(store, layout));
     return stores.get(store);
   };
 
   const env = fixture => ({
-    DB: fixture.db, PRIVATE_PDFS: fixture.bucket, PUBLIC_ORIGIN: origin, GOOGLE_CLIENT_ID: 'preview-client.apps.googleusercontent.com',
+    DB: fixture.paged ? unlimitedPlaces(fixture.db) : fixture.db, PRIVATE_PDFS: fixture.bucket, PUBLIC_ORIGIN: origin, GOOGLE_CLIENT_ID: 'preview-client.apps.googleusercontent.com',
     GOOGLE_CLIENT_SECRET: 'preview-only-secret',
     ASSETS: { async fetch(request) {
       const url = new URL(request.url);
@@ -284,7 +312,8 @@ export async function createPreviewServer(options = {}) {
       const body = chunks.length ? Buffer.concat(chunks) : undefined;
       const request = new Request(origin + incoming.url, { method: incoming.method, headers, body });
       if (fixtureName === 'slow' && incoming.method !== 'GET' && incoming.method !== 'HEAD' && url.pathname.startsWith('/api/workspaces/')) await new Promise(done => setTimeout(done, SLOW_WRITE_MS));
-      const response = await handleRequest(request, env(fixture));
+      let response = await handleRequest(request, env(fixture));
+      if (fixture.paged && incoming.method === 'GET' && PLACES_LIST.test(url.pathname) && response.status === 200) response = await pagePlaces(response, url.searchParams.get('cursor'));
       if (incoming.method === 'PATCH' && url.pathname === '/api/me' && response.status === 200) fixture.keepSaved = true;
       const responseHeaders = Object.fromEntries(response.headers);
       delete responseHeaders['content-length'];
