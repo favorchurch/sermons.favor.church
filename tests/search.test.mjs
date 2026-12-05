@@ -641,7 +641,7 @@ test('quick search reports which field matched: title, series, scripture, tags a
       return res.json.sermonMatches[0];
     };
     const body = (await quick(f, 'Notes')).json;
-    assert.deepEqual(Object.keys(body).sort(), ['limit', 'query', 'sermonMatches'], 'the accepted field is sermonMatches');
+    assert.deepEqual(Object.keys(body).sort(), ['limit', 'locations', 'query', 'sermonMatches'], 'the accepted field is sermonMatches');
     const hit = await only('Notes', SQ, ['title']);
     assert.deepEqual([hit.sermon_title, hit.series_name, hit.scripture_references, hit.tags, hit.archived],
       ['Café Grace Notes', 'Anchors Series', ['Romans 8:28'], ['healing', 'Faith'], false]);
