@@ -1650,9 +1650,10 @@ test('Library shows unique sermons, preaching totals, city, country and dates in
     assert.match(textOf(cards[0]), /Last preached Jun 1, 2025/);
     assert.match(textOf(cards[1]), /No location/);
     assert.match(textOf(cards[1]), /1 sermon · 1 preaching/);
-    // One count rule: the header and the "Showing" line both count named locations, and No location is a labelled system entry.
-    assert.equal(textOf(one(dom.root, e => e.hasClass('page-summary'))).split(' · ')[0], '1 location');
-    assert.equal(textOf(one(dom.root, e => e.hasClass('result-count'))), 'Showing 1 location plus the No location system entry');
+    // One count rule: the header and the "Showing" line both count named locations and name No location, a labelled system entry, beside the count.
+    const headerCount = textOf(one(dom.root, e => e.hasClass('page-summary'))).split(' · ')[0];
+    assert.equal(headerCount, '1 location plus the No location system entry');
+    assert.equal(textOf(one(dom.root, e => e.hasClass('result-count'))), `Showing ${headerCount}`, 'header and Showing line use one rule');
     assert.equal(all(cards[0], e => e.hasAttribute('data-system-entry')).length, 0, 'a real location is not a system entry');
     assert.match(textOf(one(cards[1], e => e.hasAttribute('data-system-entry'))), /^System entry$/);
     assert.equal(all(cards[0], e => e.getAttribute('data-action') === 'edit-location').length, 1, 'a real location can be edited');
@@ -2193,4 +2194,23 @@ test('Include archived: search shows the same switch and sends include_archived,
     idle.go('#/library');
     assert.equal(archivedSwitchOf(idle).hasAttribute('checked'), true, 'Library shows the same choice');
   } finally { f.db.close(); }
+});
+
+test('U23, U25, U26: Edit never wraps in the history table, the rail only animates after a toggle, and dialog buttons stay pinned at every width', () => {
+  const strip = text => text.replace(/\/\*[\s\S]*?\*\//g, '');
+  const read = path => strip(readFileSync(join(root, 'public/assets', path), 'utf8'));
+  const app = read('app.css');
+  const layout = read('themes/layout.css');
+  const shell = readFileSync(join(root, 'public/assets/js/views/shell.js'), 'utf8');
+  // U23: the Edit label in the Actions column stays on one line.
+  assert.match(app, /\.history-table \.sermon-edit-btn\s*\{[^}]*white-space:\s*nowrap/);
+  // U25: a stored "expanded" choice is applied at start-up without a slide; only the person's own toggle opts in to the motion.
+  assert.match(layout, /html\[data-layout="a"\]\[data-rail-motion\] \.theme-rail[^{]*\{[^}]*transition:/);
+  assert.doesNotMatch(layout, /html\[data-layout="a"\] \.theme-rail,[^{]*\{[^}]*transition:/);
+  assert.match(shell, /setAttribute\('data-rail-motion', ''\);\s*applyRail\(next\)/);
+  assert.doesNotMatch(readFileSync(join(root, 'public/assets/js/main.js'), 'utf8'), /data-rail-motion/);
+  // U26: the form message and the Cancel and Save buttons are sticky on a phone (the 720px block) and on desktop (min-width 721px).
+  const pinned = /\.dialog-footer\s*\{[^}]*position:\s*sticky;[^}]*bottom:/;
+  assert.match(app, new RegExp('@media \\(min-width: 721px\\)\\s*\\{\\s*' + pinned.source));
+  assert.match(app.slice(app.indexOf('@media (max-width: 720px)')), pinned);
 });

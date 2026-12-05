@@ -6,7 +6,7 @@ Every state the visual review needs for the location-first UI, in Office state-s
 
 ## How these were verified
 
-181 states, run against the theme preview at 1280x800 and 390x844:
+182 states, run against the theme preview at 1280x800 and 390x844:
 
 ```sh
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
@@ -63,7 +63,7 @@ edit-sermon-from-history-closed = navigate /?preview=default&preview_layout=a&st
 edit-sermon-from-history-covers = navigate /?preview=default&preview_layout=a&state=edit-sermon-from-history-covers#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-view-option=covers] ;; click [data-action=edit-sermon][data-sermon-id=b1000000-0000-4000-8000-000000000001] -> expect [data-dialog=edit-sermon]
 
 # Add preaching
-add-preaching-from-library = navigate /?preview=default&preview_layout=a&state=add-preaching-from-library#/library ;; click [data-action=add-preaching] -> expect [data-dialog=add-preaching]
+add-preaching-from-library = navigate /?preview=default&preview_layout=a&state=add-preaching-from-library#/library ;; click [data-action=add-preaching] -> expect [data-dialog=add-preaching] .dialog-footer [data-action=submit]
 add-preaching-from-history = navigate /?preview=default&preview_layout=a&state=add-preaching-from-history#/locations/d1000000-0000-4000-8000-000000000001 ;; click [data-action=add-preaching] -> expect [data-dialog=add-preaching]
 add-preaching-from-detail = navigate /?preview=default&preview_layout=a&state=add-preaching-from-detail#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=log] -> expect [data-dialog=add-preaching]
 add-preaching-new-sermon-month = navigate /?preview=default&preview_layout=a&state=add-preaching-new-sermon-month#/library ;; click [data-action=add-preaching] ;; type [name=title] Capture sermon ;; select [name=date_precision] label:Month only -> expect [name=preached_on_month]
@@ -123,6 +123,7 @@ blank-workspace-add-location = navigate /?preview=blank&preview_layout=a&state=b
 # Navigation: expandable side rail and top bar
 rail-collapsed = navigate /?preview=default&preview_layout=a&preview_rail=collapsed&state=rail-collapsed#/library -> expect html[data-rail=collapsed] [data-nav=library]
 rail-expanded = navigate /?preview=default&preview_layout=a&preview_rail=expanded&state=rail-expanded#/library -> expect html[data-rail=expanded] [data-nav=library]
+rail-expanded-sermon-detail = navigate /?preview=default&preview_layout=a&preview_rail=expanded&state=rail-expanded-sermon-detail#/sermons/b1000000-0000-4000-8000-000000000001 -> expect html[data-rail=expanded] [data-history-place]
 top-bar-no-expand = navigate /?preview=default&preview_layout=c&state=top-bar-no-expand#/library -> expect [data-nav=library][aria-current=page]
 top-bar-search = navigate /?preview=default&preview_layout=c&state=top-bar-search#/search -> expect [data-nav=search][aria-current=page]
 
@@ -253,7 +254,7 @@ detail-location-hover-hilltop = navigate /?preview=default&preview_layout=a&stat
 
 | State | What it shows |
 | --- | --- |
-| `library-covers` | Covers (default), sorted Recently preached: Hilltop Community Center, Riverbend Chapel, Lakeside Hall, then No location (last preached Feb 15, 2026), and Harborview Hall (no preaching, no date) last. Lakeside Hall has a thumbnail. The header reads "4 locations · 10 unique sermons · 13 preachings" and the line above the cards reads "Showing 4 locations plus the No location system entry": both count the named locations, and No location is named beside the count, never added to it. The No location card carries a "System entry" badge beside "Unassigned preaching history". |
+| `library-covers` | Covers (default), sorted Recently preached: Hilltop Community Center, Riverbend Chapel, Lakeside Hall, then No location (last preached Feb 15, 2026), and Harborview Hall (no preaching, no date) last. Lakeside Hall has a thumbnail. The header reads "4 locations plus the No location system entry · 10 unique sermons · 13 preachings" and the line above the cards reads "Showing 4 locations plus the No location system entry": one count rule for both, so neither reads 4 above five cards. The named locations are counted and No location is named beside the count, never added to it. The No location card carries a "System entry" badge beside "Unassigned preaching history". |
 | `library-quick-rows` | Quick rows: compact thumbnail, name, city, counts, recent activity, in the same order and with the same count line as the covers. The No location row has the "System entry" badge beside its name. |
 | `library-table` | Table: unique sermons, total preachings, first and last dates; stacked labelled rows on a phone. Same order and count line as the covers; the No location row has the "System entry" badge beside its name, and Harborview Hall (no dates) is the last row. |
 | `library-sort-name` | Sort by name (the select also offers Most preachings). |
@@ -294,7 +295,7 @@ detail-location-hover-hilltop = navigate /?preview=default&preview_layout=a&stat
 
 | State | What it shows |
 | --- | --- |
-| `add-preaching-from-library` | No context: new sermon, location chosen in the form, exact date, optional PDF. |
+| `add-preaching-from-library` | No context: new sermon, location chosen in the form, exact date, optional PDF. At 1440x900 the dialog is taller than the window and scrolls inside itself: the message line and **Cancel** and **Save preaching** stay pinned to its bottom edge, on screen, while the fields scroll behind them (the same on a phone). |
 | `add-preaching-from-history` | Location preselected from the history. |
 | `add-preaching-from-detail` | Sermon and location both preselected from the detail. |
 | `add-preaching-new-sermon-month` | New sermon with a month-only date. |
@@ -372,6 +373,7 @@ detail-location-hover-hilltop = navigate /?preview=default&preview_layout=a&stat
 | --- | --- |
 | `rail-collapsed` | Side rail collapsed (the default): icons only. On desktop the panel-left Expand navigation toggle is pinned to the foot of the rail, below the nav items, and the top-bar layout switch is available beside it. On a phone the same bar is the compact icon top bar, which never expands. |
 | `rail-expanded` | Side rail expanded: each item shows icon and label and the canvas shifts with the rail (desktop). The Collapse navigation toggle stays at the foot, below the items, and the top-bar layout switch is hidden from view and from assistive tech. On a phone the stored choice changes nothing: the compact icon bar, no sideways scroll. |
+| `rail-expanded-sermon-detail` | The side rail expanded on a sermon detail (Grace Enough for Today), desktop. The rail is applied at start-up with no slide, so it is already 220px wide, labelled (Library, Search, Locations, Settings, Collapse) and on its own paper panel, and the detail begins to its right with the locations list (Hilltop, Riverbend, Lakeside) fully visible. The rail only animates when a person presses Expand or Collapse. On a phone the stored choice changes nothing. |
 | `top-bar-no-expand` | Top-bar layout: no expand control at any width. On a phone its icons scroll horizontally inside the bar, and the page itself never scrolls sideways. |
 | `top-bar-search` | Top bar on another page: Search selected. |
 
@@ -383,7 +385,7 @@ detail-location-hover-hilltop = navigate /?preview=default&preview_layout=a&stat
 | `layout-search-column-top-bar` | The same column and count in the top-bar layout (40–1240 at 1280). |
 | `layout-settings-column` | Settings in the same centred column. |
 | `layout-rail-long-page` | A page taller than the screen with the rail expanded: the rail is full viewport height and its white panel and edge run down the whole page in a full-page capture. On a phone the rail is the compact top bar. |
-| `layout-dialog-footer-duplicate` | Phone: the duplicate-preaching message and the Cancel and Save preaching buttons stick to the bottom of the dialog together, above the fold, while the fields scroll behind them. Desktop is unchanged. |
+| `layout-dialog-footer-duplicate` | The duplicate-preaching message and the Cancel and Save preaching buttons stick to the bottom of the dialog together, above the fold, while the fields scroll behind them, on a phone and on desktop. |
 | `layout-dialog-footer-validation` | Phone: a field error on Create location, with the action row still on screen. |
 | `layout-quick-row-thumbnail` | Quick rows: Lakeside Hall's thumbnail is its photo under the same dark scrim as its card cover, not a flat square. |
 
@@ -506,7 +508,7 @@ detail-location-hover-hilltop = navigate /?preview=default&preview_layout=a&stat
 | `merge-sermon-confirmed` | Fresh fixture: the same merge confirmed. The toast "Merged into “Grace Enough for Today”." shows, the address is Grace Enough for Today's, and its history now also lists the moved Sep 27 preaching (Hilltop Community Center has two dates) and the renamed version. |
 | `merge-sermon-error` | Save-error fixture: the preview works (a dry run only reads), then the confirm is refused by the server. The plain-language message "Something went wrong on our side. Try again in a moment." shows beside the buttons, the preview and the chosen sermon stay, and **Merge sermons stays enabled** so the user can try again; the dialog stays open and nothing is merged. The same box shows "changed while you were working" when the confirm is refused with `sermon_changed`. |
 | `viewer-detail-no-merge` | A Viewer on the same sermon (Grace Enough for Today (draft)): "View-only access", no Merge into… (or any other write action). |
-| `merged-address-opens-survivor` | The old address of the merged duplicate Walking on Water (`#/sermons/b1000000-0000-4000-8000-000000000002`), opened as an Owner (the default fixture; an Editor or Admin gets the same, a Viewer too). It is the only seeded merged address: `…0900` is the live "(draft)" duplicate, which opens as its own page and is not a merged address until it is merged: Grace Enough for Today opens with the toast "That address belonged to a sermon that was merged. Showing “Grace Enough for Today”." No error or not-found page, and the address bar now shows the survivor's address (Back does not return to the old one). The survivor already holds what moved: 5 preachings, Riverbend Chapel 3, 4 versions and the Matthew 14:22-33 chip, the same as the confirmed-merge states show for their own merge. |
+| `merged-address-opens-survivor` | The one state for an old, merged address (the Merge into… states open the live "(draft)" duplicate instead and are not redirects). The old address of the merged duplicate Walking on Water (`#/sermons/b1000000-0000-4000-8000-000000000002`), opened as an Owner (the default fixture; an Editor or Admin gets the same, a Viewer too). It is the only seeded merged address: `…0900` is the live "(draft)" duplicate, which opens as its own page and is not a merged address until it is merged: Grace Enough for Today opens with the toast "That address belonged to a sermon that was merged. Showing “Grace Enough for Today”." No error or not-found page, and the address bar now shows the survivor's address (Back does not return to the old one). The survivor already holds what moved: 5 preachings, Riverbend Chapel 3, 4 versions and the Matthew 14:22-33 chip, the same as the confirmed-merge states show for their own merge. |
 | `merged-address-opens-survivor-notes` | The same merged address opened on its Find in notes tab as an Owner: Grace Enough for Today opens on that tab with the same toast and the survivor's address (keeping `tab=notes` and the query). |
 | `merge-then-old-address` | Fresh fixture, one sequence: Grace Enough for Today (draft) merged into Grace Enough for Today (toast "Merged into…"), then its old address opened on the same page. Grace Enough for Today opens again with the toast "That address belonged to a sermon that was merged. Showing “Grace Enough for Today”." No error, the survivor lists the merged preaching and version (6 preachings, Hilltop Community Center twice), and the address bar shows the survivor's address. |
 | `editor-detail-merge-action` | An Editor (the `editor` fixture) on Grace Enough for Today (draft): Edit, Archive and **Merge into…** are offered. No owner-only controls appear. |

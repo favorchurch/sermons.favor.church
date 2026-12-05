@@ -546,6 +546,21 @@ test('a merged sermon\'s old address opens the surviving sermon with no error an
   assert.equal(again.toast.textContent, '');
 }));
 
+test('an unmerged duplicate is a live sermon: it opens as its own page for an Owner, with no redirect notice, and the merged-away address does redirect', () => withFixture(async f => {
+  const live = await mountApp(f, 'owner', { hash: sermonHash(x.dup) });
+  await until(() => /copy/.test(detailTitle(live)), 'the live duplicate opens as itself');
+  assert.deepEqual(live.replaced, [], 'a live address is not redirected');
+  assert.equal(live.toast.textContent, '', 'and shows no notice');
+  assert.equal(byAction(live.root, 'merge-sermon').length, 1, 'the Owner can merge it');
+  const merged = await f.call('POST', f.w(`/sermons/${x.dup}/merge`), 'owner', { target_sermon_id: ids.sermon1 });
+  assert.equal(merged.status, 200);
+  const after = await mountApp(f, 'owner', { hash: sermonHash(x.dup) });
+  await until(() => detailTitle(after) === 'Alpha Hope Sermon', 'the same address now opens the survivor');
+  assert.deepEqual(after.replaced, [sermonHash(ids.sermon1)]);
+  assert.match(textOf(after.toast), /merged\. Showing/);
+  assert.ok(noDialog(after), 'no dialog is left open over the survivor');
+}));
+
 test('a merged address in another workspace, or one that never existed, is still the plain not-found page', () => withFixture(async f => {
   for (const id of [ids.sermon2, uuid('c', 77)]) {
     const dom = await mountApp(f, 'owner', { hash: sermonHash(id) });
