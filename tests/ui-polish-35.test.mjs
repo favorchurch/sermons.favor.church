@@ -62,6 +62,18 @@ test('#35 item 1: a Layout card shows hover only where a pointer can hover, and 
   assert.ok(decl(pressed.body, 'box-shadow'), 'and an inset ring');
 });
 
+test('#35 item 1: the chosen Layout card has a visible mark that is not colour or focus alone', () => {
+  const [mark] = withSelector(css.layout, both('\\.layout-option-mark'));
+  assert.ok(mark, 'a style for the selected mark');
+  assert.notEqual(decl(mark.body, 'display'), 'none', 'the mark is shown');
+  assert.ok(decl(mark.body, 'background'), 'the mark is a filled chip');
+  const [focus] = withSelector(css.layout, both('\\.layout-option:focus-visible'));
+  assert.equal(decl(focus.body, 'box-shadow'), undefined, 'focus stays a ring and never reuses the selected inset ring');
+  const [pressed] = withSelector(css.layout, both('\\.layout-option\\[aria-pressed="true"\\]'));
+  assert.equal(decl(pressed.body, 'outline'), undefined, 'selection is a border and mark, not an outline that focus also draws');
+  assert.ok(contrast(hex(variable(css.layout, '--theme-accent-strong')), hex(variable(css.layout, '--theme-active'))) >= 4.5, 'mark text is readable on its chip');
+});
+
 test('#35 item 2: the focus ring in layouts A and C is the theme green, with enough contrast on every surface', () => {
   assert.equal(variable(css.layout, '--focus'), 'var(--theme-accent-strong)');
   assert.equal(variable(css.other, '--o-focus'), 'var(--focus)');

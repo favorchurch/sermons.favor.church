@@ -528,6 +528,29 @@ html[data-layout="a"] .layout-option[aria-pressed="true"] .layout-option-descrip
 html[data-layout="c"] .layout-option[aria-pressed="true"] .layout-option-description {
   color: var(--theme-text);
 }
+/* The chosen card carries a "Selected" mark (aria-pressed already says it to assistive tech), so it reads without colour or focus. */
+html[data-layout="a"] .layout-option-mark, html[data-layout="c"] .layout-option-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  padding: 2px 10px 2px 8px;
+  border-radius: 999px;
+  background: var(--theme-active);
+  border: 1px solid var(--theme-accent-strong);
+  color: var(--theme-accent-strong);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+html[data-layout="a"] .layout-option-mark::before, html[data-layout="c"] .layout-option-mark::before {
+  content: "";
+  width: 4px;
+  height: 8px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) translate(-1px, -1px);
+}
 html[data-layout="a"] .layout-saving, html[data-layout="c"] .layout-saving,
 html[data-layout="a"] .theme-layout-settings .form-error, html[data-layout="c"] .theme-layout-settings .form-error {
   margin-top: 8px;

@@ -506,9 +506,9 @@ no-location-counts-manage = navigate /?preview=default&preview_layout=a&state=no
 
 | State | What it shows |
 | --- | --- |
-| `settings-layout-side-rail`, `settings-layout-top-bar`, `settings-layout-original` | Settings > Layout in each layout: all three cards are plain white with no tint. Only the chosen card has a heavier green border and ring (in Original it is the solid green button). The other two have a grey border. |
-| `settings-layout-focus-other` | Side rail chosen, keyboard focus on the Top bar card: a green ring around the focused card, which keeps its plain white fill. The chosen card keeps its heavier green border with no ring. |
-| `settings-layout-focus-selected` | Keyboard focus on the chosen card: the ring sits outside its border, still on a white fill. On a phone the cards are stacked full width. |
+| `settings-layout-side-rail`, `settings-layout-top-bar`, `settings-layout-original` | Settings > Layout in each layout: all three cards are plain white with no tint. Only the chosen card has a heavier green border and ring plus a light-green "Selected" chip with a check and a green outline at the bottom of the card (in Original it is the solid green button, with the plain "Selected" label). The other two have a grey border and no chip. |
+| `settings-layout-focus-other` | Side rail chosen, keyboard focus on the Top bar card: a green ring around the focused card, which keeps its plain white fill, grey border and no chip. The chosen card keeps its heavier green border and "Selected" chip with no ring, so the two are told apart while focus is elsewhere. |
+| `settings-layout-focus-selected` | Keyboard focus on the chosen card: the ring sits outside its heavier border, still on a white fill, and the "Selected" chip stays visible inside the ring. On a phone the cards are stacked full width. |
 | `settings-layout-focus-top-bar` | The same ring in the Top bar layout, on a card that is not chosen. |
 | `loading-side-rail-library`, `loading-side-rail-locations` | Side rail loading: the Library and Locations heading stays at the top and six skeleton rows fill the full width of the same column. The bars are visible on the white rows. |
 | `loading-top-bar-library` | Top bar loading: heading kept, rows as wide as the page column. |
