@@ -328,6 +328,19 @@ test('a pending local choice survives an older account value and reaches the acc
   assert.deepEqual(saved(storage).pending, []);
 }));
 
+test('only the selected Layout card carries the selected mark, and it moves with the choice', () => withFixture(async f => {
+  const dom = await mount(f, 'owner', { hash: '#/settings/layout', storage: memoryStorage() });
+  const marked = () => [...dom.root.querySelectorAll('[data-layout-option]')]
+    .filter(card => card.querySelector('[data-layout-selected-mark]')).map(card => card.getAttribute('data-layout-option'));
+  const pressed = () => [...dom.root.querySelectorAll('[data-layout-option][aria-pressed="true"]')].map(card => card.getAttribute('data-layout-option'));
+  assert.deepEqual(marked(), pressed());
+  assert.equal(marked().length, 1);
+  dom.root.querySelector('[data-layout-option="c"]').dispatch('click');
+  await settle();
+  assert.deepEqual(marked(), ['c']);
+  assert.deepEqual(pressed(), ['c']);
+}));
+
 test('a layout change that cannot be sent stays on this device and is sent when the browser is online again', () => withFixture(async f => {
   let offline = false;
   const storage = memoryStorage();
