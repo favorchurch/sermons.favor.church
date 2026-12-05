@@ -616,10 +616,22 @@ test('#35 item 6: the themed loading page keeps its heading, the rows stay in th
       assert.equal(findAll(bare, n => n.tag === 'h1').length, 0);
     } finally { delete globalThis.document; }
   }
+});
+
+test('#35 U32: the Original loading screen keeps the page heading above its skeleton cards', async () => {
+  const { loadingState } = await import('../public/assets/js/views/states.js');
   installFakeDom('original');
   try {
-    const original = loadingState('Loading library…', 'Library');
-    assert.ok(original.hasClass('state-loading'));
-    assert.equal(findAll(original, n => n.tag === 'h1').length, 0, 'Original keeps its own loading screen');
+    const page = loadingState('Loading library…', 'Library');
+    const heading = findOne(page, n => n.tag === 'h1', 'the Original loading screen keeps the page heading');
+    assert.ok(heading.hasClass('page-title'));
+    assert.equal(heading.textContent, 'Library');
+    assert.equal(heading.getAttribute('id'), null, 'no id, so focus is not pulled to it');
+    const screen = findOne(page, n => n.hasClass('state-loading'), 'the skeleton screen under the heading');
+    assert.equal(screen.getAttribute('aria-busy'), 'true');
+    assert.equal(findAll(screen, n => n.hasClass('skeleton-card')).length, 8);
+    const bare = loadingState('Loading sermon…');
+    assert.ok(bare.hasClass('state-loading'), 'a page with no heading of its own gets the screen alone');
+    assert.equal(findAll(bare, n => n.tag === 'h1').length, 0);
   } finally { delete globalThis.document; }
 });
