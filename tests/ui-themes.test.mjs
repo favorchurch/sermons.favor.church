@@ -283,11 +283,12 @@ test('theme text palettes meet WCAG AA contrast on their surfaces', () => {
   for (const layout of ['a', 'c']) {
     const p = `html[data-layout="${layout}"]`;
     for (const sel of ['.layout-option', '.layout-option:hover', '.layout-option[aria-pressed="true"]', '.layout-option[aria-pressed="true"]:hover']) {
-      // A state that sets no fill keeps the card's own (untinted) background.
-      const d = { ...declOf(`${p} .layout-option`), ...declOf(`${p} ${sel}`) };
+      // A state that sets no fill keeps the card's own background; the chosen card (and its hover) brings its tint.
+      const chosen = sel.includes('aria-pressed') ? declOf(`${p} .layout-option[aria-pressed="true"]`) : {};
+      const d = { ...declOf(`${p} .layout-option`), ...chosen, ...declOf(`${p} ${sel}`) };
       assert.ok(contrast(hex(resolveToken(d.color)), hex(resolveToken(d.background))) >= 4.5, `${p} ${sel} meets AA contrast`);
     }
-    const activeBg = resolveToken(declOf(`${p} .layout-option`).background);
+    const activeBg = resolveToken(declOf(`${p} .layout-option[aria-pressed="true"]`).background);
     const titleFg = resolveToken(declOf(`${p} .layout-option-title`).color);
     const activeDescFg = resolveToken(declOf(`${p} .layout-option[aria-pressed="true"] .layout-option-description`).color);
     assert.ok(contrast(hex(titleFg), hex(activeBg)) >= 4.5, `${p} selected title meets AA contrast`);

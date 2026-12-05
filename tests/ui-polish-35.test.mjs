@@ -53,16 +53,18 @@ test('#35 item 1: a Layout card shows hover only where a pointer can hover, and 
 
   const [base] = withSelector(css.layout, both('\\.layout-option'));
   assert.equal(decl(base.body, 'background'), 'var(--theme-paper)', 'an unselected card has no tint');
-  // No card state sets a fill: the chosen Default card is plain white too, so only its border and ring tell it apart.
-  const states = withSelector(css.layout, /\.layout-option(?::hover|\[aria-pressed="true"\])/);
-  assert.ok(states.length >= 3);
-  for (const r of states) assert.equal(decl(r.body, 'background'), undefined, r.selector + ' sets no fill');
+  // Only the chosen card is filled. Hover (chosen or not) and focus never set a fill, so they cannot pass for selection.
+  const hoverStates = withSelector(css.layout, /\.layout-option(?:\[aria-pressed="true"\])?:hover/);
+  assert.ok(hoverStates.length >= 2);
+  for (const r of hoverStates) assert.equal(decl(r.body, 'background'), undefined, r.selector + ' sets no fill');
   const [pressed] = withSelector(css.layout, both('\\.layout-option\\[aria-pressed="true"\\]'));
+  const pressedFill = decl(pressed.body, 'background');
+  assert.ok(pressedFill && pressedFill !== decl(base.body, 'background'), 'the chosen card has its own tint');
   assert.notEqual(decl(pressed.body, 'border-color'), decl(base.body, 'border').split(' ').pop(), 'the chosen card has its own border colour');
   assert.ok(decl(pressed.body, 'box-shadow'), 'and an inset ring');
 });
 
-test('#35 item 1: the chosen Layout card has a visible mark that is not colour or focus alone', () => {
+test('#35 item 1: the chosen Layout card has a tint and a visible mark that are not focus', () => {
   const [mark] = withSelector(css.layout, both('\\.layout-option-mark'));
   assert.ok(mark, 'a style for the selected mark');
   assert.notEqual(decl(mark.body, 'display'), 'none', 'the mark is shown');
@@ -71,7 +73,7 @@ test('#35 item 1: the chosen Layout card has a visible mark that is not colour o
   assert.equal(decl(focus.body, 'box-shadow'), undefined, 'focus stays a ring and never reuses the selected inset ring');
   const [pressed] = withSelector(css.layout, both('\\.layout-option\\[aria-pressed="true"\\]'));
   assert.equal(decl(pressed.body, 'outline'), undefined, 'selection is a border and mark, not an outline that focus also draws');
-  assert.ok(contrast(hex(variable(css.layout, '--theme-accent-strong')), hex(variable(css.layout, '--theme-active'))) >= 4.5, 'mark text is readable on its chip');
+  assert.ok(contrast(hex(variable(css.layout, '--theme-accent-strong')), hex(variable(css.layout, '--theme-paper'))) >= 4.5, 'mark text is readable on its chip');
 });
 
 test('#35 item 2: the focus ring in layouts A and C is the theme green, with enough contrast on every surface', () => {

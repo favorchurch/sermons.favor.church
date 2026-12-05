@@ -506,10 +506,10 @@ no-location-counts-manage = navigate /?preview=default&preview_layout=a&state=no
 
 | State | What it shows |
 | --- | --- |
-| `settings-layout-side-rail`, `settings-layout-top-bar`, `settings-layout-original` | Settings > Layout in each layout: all three cards are plain white with no tint. Only the chosen card has a heavier green border and ring plus a light-green "Selected" chip with a check and a green outline at the bottom of the card (in Original it is the solid green button, with the plain "Selected" label). The other two have a grey border and no chip. |
-| `settings-layout-focus-other` | Side rail chosen, keyboard focus on the Top bar card: a green ring around the focused card, which keeps its plain white fill, grey border and no chip. The chosen card keeps its heavier green border and "Selected" chip with no ring, so the two are told apart while focus is elsewhere. |
-| `settings-layout-focus-selected` | Keyboard focus on the chosen card: the ring sits outside its heavier border, still on a white fill, and the "Selected" chip stays visible inside the ring. On a phone the cards are stacked full width. |
-| `settings-layout-focus-top-bar` | The same ring in the Top bar layout, on a card that is not chosen. |
+| `settings-layout-side-rail`, `settings-layout-top-bar`, `settings-layout-original` | Settings > Layout in each layout: only the chosen card is tinted light green, with a heavier green border and ring and a white "Selected" chip with a check and green outline. The other two cards are plain white with a grey border and no chip. In Original the chosen card is the solid green button with the plain "Selected" label. |
+| `settings-layout-focus-other` | Side rail chosen, keyboard focus on the Top bar card: a green ring around the focused card, which stays plain white with a grey border and no chip. The chosen card keeps its tint, heavier border and "Selected" chip with no ring, so the two are told apart while focus is elsewhere. |
+| `settings-layout-focus-selected` | Keyboard focus on the chosen card: the ring sits outside its heavier border, around the tinted fill, and the "Selected" chip stays visible inside the ring. On a phone the cards are stacked full width. |
+| `settings-layout-focus-top-bar` | The same ring in the Top bar layout, on a card that is not chosen: plain white, no chip, while the chosen card keeps its tint and chip. |
 | `loading-side-rail-library`, `loading-side-rail-locations` | Side rail loading: the Library and Locations heading stays at the top and six skeleton rows fill the full width of the same column. The bars are visible on the white rows. |
 | `loading-top-bar-library` | Top bar loading: heading kept, rows as wide as the page column. |
 | `loading-original-library` | Original loading keeps its own loading skeleton under the original header. |
@@ -548,7 +548,7 @@ Every state below runs at 1280x800 and 390x844. Re-checked on 2026-12-04 with th
 
 | Area | States |
 | --- | --- |
-| Settings > Layout cards: chosen vs focused, green focus ring, Default card without tint | `settings-layout-side-rail`, `settings-layout-top-bar` (Default unchosen or chosen, plain white), `settings-layout-original`, `settings-layout-focus-other`, `settings-layout-focus-selected`, `settings-layout-focus-top-bar` |
+| Settings > Layout cards: chosen vs focused, green focus ring, chosen card tinted, others plain | `settings-layout-side-rail`, `settings-layout-top-bar` (only the chosen card is tinted), `settings-layout-original`, `settings-layout-focus-other`, `settings-layout-focus-selected`, `settings-layout-focus-top-bar` |
 | Loading skeleton, header kept, full-width rows | `loading-side-rail-library`, `loading-side-rail-locations`, `loading-top-bar-library`, `loading-original-library` |
 | C top padding, Original mobile header, Original scroll reset | `top-bar-library-top-padding`, `original-header-one-line`, `original-scroll-reset-on-navigation` (the page was at scrollY 1500 before Search was chosen and at 0 after, at both widths) |
 | More than 500 locations: picker and search to detail | `many-add-preaching-picker-501`, `many-add-preaching-picker-last`, `many-search-501-opens-detail`, `many-library-last-location`, `many-library-count-table`, `many-locations-manage-501` |
