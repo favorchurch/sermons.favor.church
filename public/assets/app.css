@@ -592,3 +592,21 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 /* "Saving…" beside a dialog's disabled submit button while the save is pending. */
 .form-status { margin-right: auto; align-self: center; color: var(--muted); font-size: 14px; font-weight: 600; }
 .form-status:empty { display: none; }
+
+/* Locations to complete: the Library link, and the list of locations with no country. */
+.complete-row { display: flex; padding: 0 0 10px; }
+.complete-link { gap: 8px; min-height: 44px; font-size: 14px; }
+.complete-list { list-style: none; display: grid; gap: 12px; margin: 0; padding: 0; }
+.complete-item { display: grid; gap: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.complete-item-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; }
+.complete-name { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; font-size: 16px; overflow-wrap: anywhere; }
+.complete-sermons { font-size: 13.5px; white-space: nowrap; }
+.complete-form { display: grid; gap: 10px; justify-items: start; }
+.complete-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: 100%; }
+.complete-form .field select, .complete-form .field input { min-height: 44px; font-size: 16px; }
+.complete-form .form-error { width: 100%; }
+.complete-continent { color: var(--muted); font-size: 13.5px; }
+@media (max-width: 640px) {
+  .complete-fields { grid-template-columns: minmax(0, 1fr); }
+  .complete-form .btn { width: 100%; }
+}

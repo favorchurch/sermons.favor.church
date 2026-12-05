@@ -43,6 +43,10 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
     ['d1000000-0000-4000-8000-000000000002', workspaces[0].id, 'Lakeside Hall', 'Brisbane', 'Australia', 1],
     ['d1000000-0000-4000-8000-000000000003', workspaces[0].id, 'Hilltop Community Center', 'Seoul', 'South Korea', 2],
     ['d1000000-0000-4000-8000-000000000006', workspaces[0].id, 'Harborview Hall', 'Cebu', 'Philippines', 3],
+    // Locations with no country: the "Locations to complete" list. They keep an ordinary place row, so the Library still lists them (as Unknown in the place filters).
+    ['d1000000-0000-4000-8000-000000000007', workspaces[0].id, 'Mountain View Fellowship', 'Baguio', null, 0],
+    ['d1000000-0000-4000-8000-000000000008', workspaces[0].id, 'Greenfield Gym', null, null, 2],
+    ['d1000000-0000-4000-8000-000000000009', workspaces[0].id, 'Seaside Retreat House', 'La Union', '', 4],
     ['d1000000-0000-4000-8000-000000000004', workspaces[1].id, 'BGC Loft', 'Taguig', 'Philippines', 4],
     ['d1000000-0000-4000-8000-000000000005', workspaces[1].id, 'Tagaytay Camp Hall', 'Tagaytay', 'Philippines', 5]
   ];
@@ -88,6 +92,12 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
     [uuid(++eventSeq), workspaces[0].id, firstSermon, firstVersion, placeId('Riverbend Chapel'), '2026-01-11', 'New Year Sunday']);
   db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision,occasion) VALUES (?,?,?,?,?,?,'exact',?)",
     [uuid(++eventSeq), workspaces[0].id, firstSermon, firstVersion, placeId('Lakeside Hall'), '2026-08-23', 'Guest Sunday']);
+  // Two of the country-less locations have preaching: Mountain View Fellowship hosts two sermons, Greenfield Gym one. Seaside Retreat House has none.
+  const versionOf = n => `e1000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  for (const [sermonNo2, place, date] of [[2, 'Mountain View Fellowship', '2026-10-04'], [5, 'Mountain View Fellowship', '2026-11-01'], [8, 'Greenfield Gym', '2026-03-22']]) {
+    db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?,'exact')",
+      [uuid(++eventSeq), workspaces[0].id, uuid(sermonNo2), versionOf(sermonNo2), placeId(place), date]);
+  }
   // Seeds and Soil (preached only at Riverbend Chapel) carries a Riverbend tag, so searching "riverbend" in the Library
   // finds a location and a sermon at once. A place filter outside Asia still leaves no match for it.
   db.execute('UPDATE sermons SET tags_json = ? WHERE workspace_id = ? AND title = ?', [JSON.stringify(['Riverbend']), workspaces[0].id, 'Seeds and Soil']);

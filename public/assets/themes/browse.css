@@ -1509,3 +1509,12 @@ html[data-layout="a"] .filter-sheet .select, html[data-layout="c"] .filter-sheet
   html[data-layout="a"] .library .filter-search, html[data-layout="c"] .library .filter-search { flex: 1 1 0; min-width: 0; max-width: none; }
   html[data-layout="a"] .library .results-meta, html[data-layout="c"] .library .results-meta { margin-bottom: 8px; gap: 6px; }
 }
+
+/* Locations to complete in layouts A and C. Fields, labels and errors take the shared form look in other.css. */
+html[data-layout="a"] .complete-item, html[data-layout="c"] .complete-item { border-color: var(--theme-line); border-radius: 8px; background: var(--theme-paper); }
+html[data-layout="a"] .complete-name, html[data-layout="c"] .complete-name { color: var(--theme-text); font-size: 16px; }
+html[data-layout="a"] .complete-sermons, html[data-layout="c"] .complete-sermons { color: var(--theme-muted); font-size: 14px; }
+html[data-layout="a"] .complete-continent, html[data-layout="c"] .complete-continent { color: var(--theme-muted); font-size: 14px; }
+html[data-layout="a"] .locations-complete .complete-form .field select, html[data-layout="c"] .locations-complete .complete-form .field select,
+html[data-layout="a"] .locations-complete .complete-form .field input, html[data-layout="c"] .locations-complete .complete-form .field input { font-size: 16px; }
+html[data-layout="a"] .complete-link, html[data-layout="c"] .complete-link { border-color: var(--browse-edge); background: var(--theme-paper); color: var(--theme-text); font-size: 14px; }
