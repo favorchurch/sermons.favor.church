@@ -3,7 +3,10 @@
  *
  * Only PNG, JPEG and WebP are accepted, judged by magic bytes and never by the declared type alone.
  * The object key holds the workspace id and place id and is never sent to clients. Reads are
- * member-only (the route layer has already checked membership) and are never cached.
+ * member-only (the route layer has already checked membership). Because every upload bumps
+ * `thumbnail_version` and gets its own object key, a response is cached privately for a long time
+ * and carries an ETag that changes with the image; a client that asks for `?v=<thumbnail_version>`
+ * fetches a changed image at once and never revalidates an unchanged one.
  */
 import { reply } from '../auth/security.ts';
 import { Conflict, auditStatement, changes, notFound, type Ctx } from './http.ts';
@@ -86,23 +89,42 @@ export async function uploadThumbnail(c: Ctx): Promise<Response> {
   return reply(200, { place_id: place.id, has_thumbnail: true, thumbnail_version: place.thumbnail_version + 1, content_type: actual, bytes: bytes.byteLength });
 }
 
-/** GET /places/:placeId/thumbnail  (any member). Streams the stored image with the verified type. */
+/** One year, in seconds. The URL a client builds changes with `thumbnail_version`, so a long lifetime never serves a replaced image. */
+export const THUMBNAIL_MAX_AGE = 31536000;
+
+/** Changes whenever the image does: the version counts every upload and the key is unique to one. The key itself is only ever hashed. */
+async function thumbnailEtag(place: ThumbnailRow): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(place.thumbnail_key ?? ''));
+  const hash = [...new Uint8Array(digest).slice(0, 8)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  return `"v${place.thumbnail_version}-${hash}"`;
+}
+
+/** True when an If-None-Match header lists `etag` (a weak form counts, `*` does not: there is always an image to compare). */
+const etagMatches = (header: string | null, etag: string): boolean =>
+  (header ?? '').split(',').some(part => part.trim().replace(/^W\//, '') === etag);
+
+/**
+ * GET /places/:placeId/thumbnail  (any member). Streams the stored image with the verified type.
+ * The response is private, cached for a year and tagged with an ETag, and `If-None-Match` gets a 304 without reading the object.
+ */
 export async function getThumbnail(c: Ctx): Promise<Response> {
   const place = await loadThumbnailRow(c);
   if (!place?.thumbnail_key || !place.thumbnail_content_type) return notFound();
+  const etag = await thumbnailEtag(place);
+  const headers: Record<string, string> = {
+    'cache-control': `private, max-age=${THUMBNAIL_MAX_AGE}`,
+    'etag': etag,
+    'content-security-policy': "default-src 'none'; sandbox",
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+    'vary': 'Cookie'
+  };
+  if (etagMatches(c.request.headers.get('if-none-match'), etag)) return new Response(null, { status: 304, headers });
   const object = await c.env.PRIVATE_PDFS.get(place.thumbnail_key);
   if (!object) return notFound();
   return new Response(object.body, {
     status: 200,
-    headers: {
-      'content-type': place.thumbnail_content_type,
-      'content-length': String(object.size),
-      'cache-control': 'private, no-store',
-      'content-security-policy': "default-src 'none'; sandbox",
-      'x-content-type-options': 'nosniff',
-      'referrer-policy': 'no-referrer',
-      'vary': 'Cookie'
-    }
+    headers: { ...headers, 'content-type': place.thumbnail_content_type, 'content-length': String(object.size) }
   });
 }
 

@@ -94,7 +94,7 @@ export function createLibraryClient(api, workspaceId) {
     renamePlace: (id, displayName) => api.patch(`${base}/places/${id}`, { display_name: displayName }),
     uploadPlaceThumbnail: (id, file, contentType) => api.postBinary(`${base}/places/${id}/thumbnail`, file, contentType || file?.type || 'application/octet-stream'),
     deletePlaceThumbnail: id => api.delete(`${base}/places/${id}/thumbnail`),
-    placeThumbnailHref: (id, stamp) => `${base}/places/${id}/thumbnail${stamp ? `?v=${encodeURIComponent(stamp)}` : ''}`,
+    placeThumbnailHref: (id, stamp) => `${base}/places/${id}/thumbnail${stamp === undefined || stamp === null || stamp === '' ? '' : `?v=${encodeURIComponent(stamp)}`}`,
     previewMerge: (id, targetId) => api.get(`${base}/places/${id}/merge-preview?target=${encodeURIComponent(targetId)}`),
     mergePlaces: (id, targetId) => api.post(`${base}/places/${id}/merge`, { target_place_id: targetId }),
 
