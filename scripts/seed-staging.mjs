@@ -89,7 +89,8 @@ const PLACES = [
   { key: 'riverbend', name: 'Riverbend Chapel' },
   { key: 'riverbend-short', name: 'Riverbend' }, // a near-duplicate, so the merge preview has something to show
   { key: 'lakeside', name: 'Lakeside Hall', aliases: ['Lakeside'] },
-  { key: 'hilltop', name: 'Hilltop Community Center' }
+  { key: 'hilltop', name: 'Hilltop Community Center' },
+  { key: 'quiet-hollow', name: 'Quiet Hollow Chapel seed.test' } // an empty location: no event points at it
 ];
 
 const NOTES = {
@@ -166,7 +167,12 @@ const SERMONS = [
     versions: [{ key: 'original', label: 'Original', type: 'pdf' }] },
   { key: 'loved', title: 'For God So Loved', refs: ['John 3:16-21'], created: '2026-02-10 09:00:00',
     description: 'Passage metadata only: its notes are not indexed, so it shows up under "Sermon passage" in search.',
-    versions: [{ key: 'original', label: 'Original', type: 'google_doc', doc: 'demo-doc-loved-original' }] }
+    versions: [{ key: 'original', label: 'Original', type: 'google_doc', doc: 'demo-doc-loved-original' }] },
+  // Location-first demo cases: one sermon preached several times at one location, and one with no event at all.
+  { key: 'repeat', title: 'Repeat Visit Sermon seed.test', refs: ['Psalm 121'], created: '2026-01-05 09:00:00',
+    versions: [{ key: 'original', label: 'Original', type: 'google_doc', doc: 'demo-doc-repeat-original' }] },
+  { key: 'draft', title: 'Event-less Draft seed.test', refs: ['Romans 8:28'], created: '2026-01-06 09:00:00',
+    versions: [{ key: 'original', label: 'Original', type: 'google_doc', doc: 'demo-doc-draft-original' }] }
 ];
 
 // [sermon, version, place, date, precision, raw date, occasion]
@@ -184,7 +190,10 @@ const EVENTS = [
   ['table', 'original', 'riverbend-short', '2026-04-12', 'exact', null, 'Community meal'],
   ['quiet', 'original', 'hilltop', '2025-11-09', 'exact', null, 'Sunday morning'],
   ['seeds', 'original', 'riverbend', '2026-03-08', 'exact', null, 'Sunday morning'],
-  ['loved', null, null, null, 'unknown', 'sometime in spring', null]
+  ['loved', null, null, null, 'unknown', 'sometime in spring', null],
+  ['repeat', 'original', 'hilltop', '2026-01-11', 'exact', null, 'Sunday morning'],
+  ['repeat', 'original', 'hilltop', '2026-02-08', 'exact', null, 'Sunday morning'],
+  ['repeat', 'original', 'hilltop', '2026-03-15', 'exact', null, 'Sunday morning']
 ];
 
 // ---------- SQL ----------

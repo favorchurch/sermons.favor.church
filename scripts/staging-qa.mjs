@@ -556,18 +556,21 @@ async function qaLogout() {
 // ---------- library, search, import, PDF and app-shell routes ----------
 // [method, workspace-relative template, body, flag]. :s sermon, :v version, :vp PDF version, :e event, :p/:p2 places,
 // :b/:r import batch and row (exist nowhere), :m a member. Flags: ownerOnly, adminOnly, noFile (a member sees 404 because
-// the QA PDF version holds no file, so no 200 control exists for that GET).
+// the QA PDF version or place thumbnail holds no file, so no 200 control exists for that GET), raw and rawImage (a raw PDF or
+// PNG body instead of JSON).
 const ROUTES = [
   ['GET', '/sermons'], ['GET', '/sermons/:s'], ['GET', '/sermons/:s/versions'], ['GET', '/sermons/:s/events'],
-  ['GET', '/events?year=2026'], ['GET', '/events/:e'], ['GET', '/places'], ['GET', '/places/:p/merge-preview?target=:p2'],
-  ['GET', '/search?q=grace'], ['GET', '/sermons/:s/find-in-notes?q=grace'], ['GET', '/sermons/:s/versions/:vp/pdf', null, 'noFile'],
+  ['GET', '/events?year=2026'], ['GET', '/events/:e'], ['GET', '/places'], ['GET', '/places/:p'], ['GET', '/places/:p/thumbnail', null, 'noFile'], ['GET', '/events?place_id=none'],
+  ['GET', '/places/:p/merge-preview?target=:p2'],
+  ['GET', '/search?q=grace'], ['GET', '/search/quick?q=grace'], ['GET', '/sermons/:s/find-in-notes?q=grace'], ['GET', '/sermons/:s/versions/:vp/pdf', null, 'noFile'],
   ['GET', '/imports/:b/summary', null, 'ownerOnly'], ['GET', '/imports/:b/rows', null, 'ownerOnly'], ['GET', '/members', null, 'adminOnly'],
   ['POST', '/sermons', { title: 'QA rejected write' }], ['PATCH', '/sermons/:s', { title: 'QA rejected rename' }],
   ['POST', '/sermons/:s/archive', {}], ['POST', '/sermons/:s/restore', {}],
   ['POST', '/sermons/:s/versions', { label: 'QA rejected version', source_type: 'google_doc', google_document_id: 'qa-doc-rejected-0123456789' }],
   ['PATCH', '/sermons/:s/versions/:v', { label: 'QA rejected relabel' }],
   ['POST', '/sermons/:s/events', { preached_on: '2026-05-05' }], ['PATCH', '/events/:e', { occasion: 'QA rejected edit' }], ['DELETE', '/events/:e'],
-  ['POST', '/places', { display_name: 'QA rejected place' }], ['PATCH', '/places/:p', { display_name: 'QA rejected rename' }],
+  ['POST', '/places', { display_name: 'QA rejected place' }], ['PATCH', '/places/:p', { display_name: 'QA rejected rename' }], ['PATCH', '/places/:p', { city: 'QA rejected city', country: 'QA', cover: 2 }],
+  ['POST', '/places/:p/thumbnail', 'PNG', 'rawImage'], ['DELETE', '/places/:p/thumbnail'],
   ['POST', '/places/:p/merge', { target_place_id: '::p2' }],
   ['POST', '/imports', { csv: 'Title,Date\nQA,2026-01-01' }, 'ownerOnly'], ['POST', '/imports/:b/attest', { row_ids: ['::r'] }, 'ownerOnly'],
   ['POST', '/imports/:b/rows/:r/ignore', {}, 'ownerOnly'], ['POST', '/imports/:b/rows/:r/approve', {}, 'ownerOnly'], ['POST', '/imports/:b/rows/:r/rollback', {}, 'ownerOnly'],
@@ -584,9 +587,8 @@ const fill = (text, ids) => text.replace(/:(\w+)\b/g, (m, k) => (k in ids && k !
 const asWho = who => (who ? asSession(A[who].session) : undefined);
 const callRoute = (route, who, ids = IDS.alpha, workspace = ids.w) => {
   const body = route.body === null || route.body === undefined ? undefined : typeof route.body === 'string' ? route.body : JSON.parse(fillBody(JSON.stringify(route.body), ids));
-  const raw = route.flag === 'raw';
-  return http(route.method, `/api/workspaces/${workspace}${fill(route.template, ids)}`, {
-    cookie: asWho(who), body, json: !raw, headers: raw ? { 'content-type': 'application/pdf' } : {}
+  const raw = route.flag === 'raw' || route.flag === 'rawImage';
+  return http(route.method, `/api/workspaces/${workspace}${fill(route.template, ids)}`, {  cookie: asWho(who), body, json: !raw, headers: raw ? { 'content-type': route.flag === 'rawImage' ? 'image/png' : 'application/pdf' } : {}
   });
 };
 // Run requests a few at a time; results keep route order.
@@ -798,6 +800,8 @@ async function main({ readConfig = () => readFile(join(ROOT, 'wrangler.jsonc'), 
   await loadOwnerTriggers();
   const [migrated] = await d1Rows(`SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('sermon_scripture_refs', 'place_merges', 'import_review_rows', 'note_texts', 'note_reference_tokens')`);
   if (migrated.n !== 5) throw new Error('the staging D1 is missing migrations 0004-0006 (library, notes index, import review). Apply them and deploy the matching Worker first: pnpm exec wrangler d1 migrations apply DB --env staging --remote');
+  const [located] = await d1Rows(`SELECT COUNT(*) AS n FROM pragma_table_info('places') WHERE name IN ('city', 'country', 'cover', 'thumbnail_key', 'thumbnail_content_type', 'thumbnail_updated_at', 'thumbnail_version')`);
+  if (located.n !== 7) throw new Error('the staging D1 is missing migration 0010 (location metadata and thumbnails). Apply it and deploy the matching Worker first: pnpm exec wrangler d1 migrations apply DB --env staging --remote');
   results.length = 0; // a second in-process run (the tests) must not inherit the first run's rows
   console.log(`Staging auth QA against ${ORIGIN} (staging D1 only)`);
   console.log('Removing leftover synthetic rows, then seeding...');

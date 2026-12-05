@@ -25,17 +25,24 @@ export class DatabaseMock {
       }
     };
   }
-  async batch(statements) {
-    this.connection.exec('BEGIN');
-    try {
-      const responses = [];
-      for (const statement of statements) responses.push(await statement.run());
-      this.connection.exec('COMMIT');
-      return responses;
-    } catch (error) {
-      this.connection.exec('ROLLBACK');
-      throw error;
-    }
+  // Real D1 runs a batch atomically. Batches are queued here so two concurrent requests cannot nest BEGIN.
+  queue = Promise.resolve();
+  batch(statements) {
+    const run = async () => {
+      this.connection.exec('BEGIN');
+      try {
+        const responses = [];
+        for (const statement of statements) responses.push(await statement.run());
+        this.connection.exec('COMMIT');
+        return responses;
+      } catch (error) {
+        this.connection.exec('ROLLBACK');
+        throw error;
+      }
+    };
+    const result = this.queue.then(run);
+    this.queue = result.catch(() => {});
+    return result;
   }
   execute(sql, args = []) { return this.connection.prepare(sql).run(...args); }
   query(sql, args = []) { return this.connection.prepare(sql).all(...args); }

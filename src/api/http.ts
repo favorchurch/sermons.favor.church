@@ -102,6 +102,14 @@ export function intParam(url: URL, name: string, fallback: number, min: number, 
   return value;
 }
 
+/** Optional boolean query flag: absent is false, only the literal "true" or "false" is accepted. */
+export function boolParam(url: URL, name: string): boolean {
+  const raw = url.searchParams.get(name);
+  if (raw === null || raw === 'false') return false;
+  if (raw === 'true') return true;
+  throw new Invalid(name);
+}
+
 export function uuidParam(url: URL, name: string): string | null {
   const raw = url.searchParams.get(name);
   if (raw === null) return null;
