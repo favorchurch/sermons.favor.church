@@ -8,7 +8,7 @@ import { SESSION_COOKIE } from '../src/auth/security.ts';
 import { fixture, ids, origin } from './helpers/library-fixture.mjs';
 import { FakeDocument, FakeElement, all, one, textOf } from './helpers/fake-dom.mjs';
 import { DatabaseMock } from './helpers/d1.mjs';
-import { PREVIEW_MERGED_SERMON_ID, seedPreviewData } from '../scripts/theme-preview-data.mjs';
+import { PREVIEW_DUPLICATE_SERMON_ID, PREVIEW_MERGED_SERMON_ID, PREVIEW_SURVIVOR_SERMON_ID, seedPreviewData } from '../scripts/theme-preview-data.mjs';
 
 const root = new URL('../', import.meta.url).pathname;
 const J = path => `${root}public/assets/js/${path}`;
@@ -127,22 +127,34 @@ async function previewMerge(dom, targetId = ids.sermon1) {
 
 // ================================================================= preview fixture data
 
-test('the preview data has a sermon preached at three locations with different versions, and a merged duplicate', () => {
+test('the preview data has a sermon preached at three locations with different versions, a merged duplicate and an unmerged one', () => {
   const db = new DatabaseMock();
   try {
     seedPreviewData(db);
-    const grace = 'b1000000-0000-4000-8000-000000000001';
+    const grace = PREVIEW_SURVIVOR_SERMON_ID;
     const events = db.query('SELECT place_id, version_id FROM preaching_events WHERE sermon_id = ?', [grace]);
     assert.equal(new Set(events.map(e => e.place_id)).size, 3, 'three locations');
-    assert.equal(new Set(events.map(e => e.version_id)).size, 3, 'three different versions');
+    assert.ok(new Set(events.map(e => e.version_id)).size >= 3, 'different versions');
     assert.ok(events.every(e => e.version_id), 'every occasion names its version');
     const versions = db.query('SELECT v.label FROM preaching_events e JOIN sermon_versions v ON v.id = e.version_id WHERE e.sermon_id = ?', [grace]).map(r => r.label);
-    assert.deepEqual([...new Set(versions)].sort(), ['Guest edition', 'Original manuscript', 'PDF notes']);
-    const copy = db.query('SELECT title, deleted_at FROM sermons WHERE id = ?', [PREVIEW_MERGED_SERMON_ID])[0];
-    assert.match(copy.title, /\(copy\)/);
-    assert.ok(copy.deleted_at, 'the merged duplicate is hidden');
-    const merge = db.query('SELECT target_sermon_id, unmerged_at FROM sermon_merges WHERE source_sermon_id = ?', [PREVIEW_MERGED_SERMON_ID]);
-    assert.deepEqual(merge.map(m => [m.target_sermon_id, m.unmerged_at]), [[grace, null]], 'an active alias of Grace Enough for Today');
+    assert.deepEqual([...new Set(versions)].sort(), ['Guest edition', 'Original manuscript', 'Original manuscript (Riverbend Chapel)', 'PDF notes']);
+    const merged = db.query('SELECT title, deleted_at FROM sermons WHERE id = ?', [PREVIEW_MERGED_SERMON_ID])[0];
+    assert.equal(merged.title, 'Walking on Water');
+    assert.ok(merged.deleted_at, 'the merged duplicate is hidden');
+    const merge = db.query('SELECT target_sermon_id, unmerged_at, moved_version_count, moved_event_count, moved_reference_count, plan_json FROM sermon_merges WHERE source_sermon_id = ?', [PREVIEW_MERGED_SERMON_ID]);
+    assert.deepEqual(merge.map(m => [m.target_sermon_id, m.unmerged_at, m.moved_version_count, m.moved_event_count, m.moved_reference_count]), [[grace, null, 1, 1, 1]], 'an active alias of Grace Enough for Today that moved its data');
+    const plan = JSON.parse(merge[0].plan_json);
+    assert.deepEqual(plan.events, [db.query("SELECT id FROM preaching_events WHERE preached_on = '2026-09-20'")[0].id], 'the plan names the moved preaching');
+    assert.equal(db.query('SELECT sermon_id FROM sermon_versions WHERE id = ?', [plan.versions[0].id])[0].sermon_id, grace, 'and the moved version');
+    assert.equal(db.query('SELECT label FROM sermon_versions WHERE id = ?', [plan.versions[0].id])[0].label, plan.versions[0].new_label);
+    for (const table of ['preaching_events', 'sermon_versions', 'sermon_scripture_refs', 'note_texts']) {
+      assert.equal(db.query(`SELECT COUNT(*) AS n FROM ${table} WHERE sermon_id = ?`, [PREVIEW_MERGED_SERMON_ID])[0].n, 0, `${table} left on the hidden sermon`);
+    }
+    assert.match(db.query('SELECT scripture_passage FROM sermons WHERE id = ?', [grace])[0].scripture_passage, /Matthew 14:22-33/);
+    const draft = db.query('SELECT title, deleted_at, archived_at FROM sermons WHERE id = ?', [PREVIEW_DUPLICATE_SERMON_ID])[0];
+    assert.match(draft.title, /\(draft\)/);
+    assert.equal(draft.deleted_at ?? draft.archived_at, null, 'the unmerged duplicate is live');
+    assert.equal(db.query('SELECT COUNT(*) AS n FROM sermon_merges WHERE source_sermon_id = ?', [PREVIEW_DUPLICATE_SERMON_ID])[0].n, 0);
   } finally { db.close(); }
 });
 
@@ -332,6 +344,37 @@ test('merge: the preview lists what moves, nothing is written until confirm, and
   assert.equal(f.db.query('SELECT sermon_id FROM preaching_events WHERE id = ?', [x.eDup])[0].sermon_id, ids.sermon1);
 }));
 
+test('merge: a confirm that fails with a server error leaves Merge sermons enabled with the choice and preview kept, and a second click completes it', () => withFixture(async f => {
+  let failures = 1;
+  const calls = [];
+  const intercept = (path, init) => {
+    if (failures > 0 && init.method === 'POST' && /\/merge$/.test(path) && !/"dry_run":true/.test(init.body || '')) {
+      failures--;
+      return new Response(JSON.stringify({ error: 'preview_error' }), { status: 500, headers: { 'content-type': 'application/json' } });
+    }
+    return null;
+  };
+  const dom = await mountApp(f, 'editor', { hash: sermonHash(x.dup), api: realApi(f, 'editor', calls, { intercept }) });
+  await until(() => /copy/.test(detailTitle(dom)), 'the duplicate detail');
+  const dialog = await previewMerge(dom);
+  const submit = buttons(dialog, 'Merge sermons')[0];
+  assert.ok(!submit.hasAttribute('disabled'), 'enabled after the preview');
+  one(dialog, e => e.tag === 'form').dispatch('submit');
+  await until(() => /Something went wrong/.test(textOf(dialog)), 'the plain server-error message');
+  assert.ok(!submit.hasAttribute('disabled'), 'Merge sermons is usable again, so the user can retry');
+  assert.equal(one(dialog, e => e.tag === 'form').getAttribute('aria-busy'), null, 'the form is no longer busy');
+  assert.equal(one(dialog, e => e.tag === 'select').value, ids.sermon1, 'the chosen sermon is kept');
+  assert.equal(all(dialog, e => e.hasClass('impact')).length, 1, 'and so is its preview');
+  assert.ok(!noDialog(dom));
+  assert.equal(f.db.query('SELECT COUNT(*) AS n FROM sermon_merges')[0].n, 0, 'nothing was merged');
+  const dryRuns = calls.filter(c => /"dry_run":true/.test(c)).length;
+  // Retrying needs no new preview.
+  one(dialog, e => e.tag === 'form').dispatch('submit');
+  await until(() => noDialog(dom), 'the retry merged');
+  assert.equal(calls.filter(c => /"dry_run":true/.test(c)).length, dryRuns, 'no second preview was needed');
+  assert.equal(f.db.query('SELECT COUNT(*) AS n FROM sermon_merges')[0].n, 1);
+}));
+
 test('merge: a refused merge shows the plain message, keeps the dialog open and moves nothing', () => withFixture(async f => {
   // The server answers the first real merge with sermon_changed (a sermon changed between its read and its write).
   let refuse = true;
@@ -477,12 +520,28 @@ test('visual states cover the merge flow, the Viewer, the merged address and a c
   const doc = await readFile(`${root}docs/qa/visual-states.md`, 'utf8');
   const lines = doc.split('```text')[1].split('```')[0].split('\n').filter(line => line.includes(' = navigate '));
   const byName = new Map(lines.map(line => [line.split(' = ')[0], line]));
-  for (const name of ['merge-sermon-dialog', 'merge-sermon-preview', 'merge-sermon-confirmed', 'merge-sermon-error', 'viewer-detail-no-merge', 'merged-address-opens-survivor', 'detail-locations']) {
+  for (const name of ['merge-sermon-dialog', 'merge-sermon-preview', 'merge-sermon-confirmed', 'merge-sermon-error', 'viewer-detail-no-merge', 'merged-address-opens-survivor', 'detail-locations',
+    'merge-then-old-address', 'editor-detail-merge-action', 'editor-merge-sermon-preview', 'editor-merge-sermon-confirmed']) {
     assert.ok(byName.has(name), `${name} is a visual state`);
   }
   assert.match(byName.get('viewer-detail-no-merge'), /preview=viewer&/);
-  assert.match(byName.get('merge-sermon-error'), /preview=save-error&/);
-  assert.match(byName.get('merged-address-opens-survivor'), /#\/sermons\/b1000000-0000-4000-8000-000000000900 ;; wait #toast:not\(:empty\)/);
+  for (const name of ['editor-detail-merge-action', 'editor-merge-sermon-preview', 'editor-merge-sermon-confirmed']) assert.match(byName.get(name), /preview=editor&/, name);
+  // The merge states start from the live duplicate, never from the sermon that is already merged.
+  for (const name of ['merge-sermon-dialog', 'merge-sermon-preview', 'merge-sermon-confirmed', 'merge-sermon-error', 'viewer-detail-no-merge', 'merge-then-old-address', 'editor-detail-merge-action']) {
+    assert.match(byName.get(name), new RegExp(`#/sermons/${PREVIEW_DUPLICATE_SERMON_ID} `), `${name} starts on the unmerged duplicate`);
+  }
+  // A failed confirm must be reachable (the preview works) and must show the confirm button usable again.
+  const error = byName.get('merge-sermon-error');
+  assert.match(error, /preview=save-error&/);
+  assert.match(error, /click \[data-action=preview\] ;; wait \[data-impact\] ;; click \[data-dialog=merge-sermon\] \[data-action=submit\] ;; wait \[data-dialog=merge-sermon\] \.form-error:not\(\[hidden\]\) ;; wait \[data-dialog=merge-sermon\] \[data-action=submit\]:not\(\[disabled\]\)/);
+  // The default data's merged address is the hidden duplicate; the same-page sequence merges, then opens the old address.
+  assert.ok(byName.get('merged-address-opens-survivor').includes(`#/sermons/${PREVIEW_MERGED_SERMON_ID} ;; wait #toast:not(:empty)`));
+  const sequence = byName.get('merge-then-old-address');
+  assert.match(sequence, /preview=fresh&/);
+  assert.equal(sequence.split(' ;; navigate ').length, 2, 'one more navigation after the merge');
+  assert.ok(sequence.indexOf('data-action=submit') < sequence.indexOf(';; navigate'), 'the merge is confirmed before the old address is opened');
+  assert.match(sequence, /wait #sermon-title:text-is\("Grace Enough for Today"\) ;; navigate [^;]*state=merge-then-old-address#\/sermons\/[0-9a-f-]+ ;; wait #toast:has-text\("That address belonged"\)/, 'waits for the survivor, then reuses the same page address with only the hash changed');
+  for (const name of ['merge-sermon-confirmed', 'editor-merge-sermon-confirmed']) assert.match(byName.get(name), /wait #sermon-title:text-is\("Grace Enough for Today"\)/, `${name} waits for the survivor's address`);
   const placeIds = new Set();
   for (const place of ['riverbend', 'lakeside', 'hilltop']) {
     const link = byName.get(`detail-location-link-${place}`);
