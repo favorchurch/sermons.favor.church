@@ -92,6 +92,7 @@ test('the Filters button counts the controls that are off their default, and hid
   try {
     const { page, button, badge, state } = mountPage({ compact: false });
     assert.equal(button.getAttribute('aria-label'), 'Filters');
+    assert.equal(button.getAttribute('data-action'), 'open-filters', 'the hook the visual states use');
     assert.equal(badge.hasAttribute('hidden'), true, 'no count at 0');
     choose(byId(page, 'location-filter-continent'), 'asia');
     assert.equal(textOf(badge), '1');
@@ -108,6 +109,7 @@ test('the Filters button counts the controls that are off their default, and hid
     choose(byId(page, 'location-filter-country'), '');
     assert.equal(textOf(badge), '0');
     assert.equal(badge.hasAttribute('hidden'), true);
+    assert.equal(button.getAttribute('aria-label'), 'Filters', 'the name drops its count too');
     assert.deepEqual(state.locationFilters, NO_FILTERS);
   } finally { cleanup(); }
   try {
@@ -189,12 +191,22 @@ test('Tab and Shift+Tab stay inside the open sheet', () => {
     items[2].focus();
     sheet.dispatch('keydown', { key: 'Tab', shiftKey: false, preventDefault() { prevented++; } });
     assert.equal(prevented, 2, 'a Tab in the middle is left to the browser');
+    // Focus starts on the title, which is not a tab stop: Shift+Tab from it must still wrap, Tab from it goes to the first control.
+    const title = byId(sheet, sheet.getAttribute('aria-labelledby'));
+    assert.equal(items.includes(title), false, 'the title is not in the tab order');
+    title.focus();
+    sheet.dispatch('keydown', { key: 'Tab', shiftKey: true, preventDefault() { prevented++; } });
+    assert.equal(globalThis.document.activeElement, last, 'Shift+Tab from the title wraps to the last control');
+    assert.equal(prevented, 3);
+    title.focus();
+    sheet.dispatch('keydown', { key: 'Tab', shiftKey: false, preventDefault() { prevented++; } });
+    assert.equal(prevented, 3, 'Tab from the title is left to the browser');
   } finally { cleanup(); }
 });
 
 test('Escape, the backdrop, Close and Show all close the sheet, and focus returns to the Filters button each time', () => {
   try {
-    const { open, button, page } = mountPage();
+    const { open, button, page, state } = mountPage();
     let sheet = null;
     const closers = {
       Escape: () => sheet.dispatch('keydown', { key: 'Escape' }),
@@ -205,15 +217,19 @@ test('Escape, the backdrop, Close and Show all close the sheet, and focus return
     for (const [name, close] of Object.entries(closers)) {
       sheet = open();
       assert.equal(sheet.open, true, name + ': open');
+      assert.equal(state.filterSheetOpen, true, name + ': the page remembers the sheet is open');
       close();
       assert.equal(sheet.open, false, name + ': closed');
+      assert.equal(state.filterSheetOpen, false, name + ': the page forgets it, so a redraw does not reopen it');
       assert.equal(globalThis.document.activeElement, button, name + ': focus is back on the button');
       assert.equal(button.hasAttribute('data-focus-return'), true, name + ': the return ring is drawn');
       assert.equal(sheet.isConnected, false, name + ': a closed sheet leaves the page');
     }
     sheet = open();
-    one(sheet, e => e.hasClass('filter-sheet-panel')).dispatch('click');
-    assert.equal(sheet.open, true, 'a click inside the sheet does not close it');
+    const panel = one(sheet, e => e.hasClass('filter-sheet-panel'));
+    sheet.dispatch('click', { target: panel });
+    sheet.dispatch('click', { target: byId(sheet, 'location-sort') });
+    assert.equal(sheet.open, true, 'a click that lands inside the sheet does not close it');
     assert.ok(page.isConnected);
   } finally { cleanup(); }
 });
@@ -251,6 +267,7 @@ test('a filter chosen in the sheet applies at once, shows on the button, and Cle
     assert.equal(textOf(badge), '1');
     byId(sheet, 'library-filters-clear').dispatch('click');
     assert.equal(badge.hasAttribute('hidden'), true, 'hidden at 0');
+    assert.equal(byId(globalThis.document.body, 'library-filters-button').getAttribute('aria-label'), 'Filters');
     assert.deepEqual(state.locationFilters, NO_FILTERS);
   } finally { cleanup(); }
 });
@@ -333,5 +350,57 @@ test('a redrawn Library stops the old page listening for width changes, so liste
     });
     for (let i = 0; i < 5; i++) globalThis.document.body.append(draw());
     assert.equal(mq.listeners.size, 1, 'only the newest page listens');
+  } finally { cleanup(); }
+});
+
+test('a click on a view icon asks for that view', () => {
+  try {
+    const views = [];
+    const { page } = mountPage({ compact: false, ctx: { setLocationView: view => views.push(view) } });
+    for (const view of ['rows', 'table', 'covers']) one(page, e => e.getAttribute('data-view-option') === view).dispatch('click');
+    assert.deepEqual(views, ['rows', 'table', 'covers']);
+  } finally { cleanup(); }
+});
+
+test('the sheet remembers the control in use, and the Include archived switch records itself for browsers that do not focus a tapped checkbox', async () => {
+  try {
+    const first = mountPage();
+    const sheet = first.open();
+    sheet.dispatch('focusin', { target: byId(sheet, 'location-filter-country') });
+    assert.equal(first.state.filterSheetFocus, 'location-filter-country');
+    byId(sheet, 'include-archived').dispatch('change', { target: { checked: true } });
+    assert.deepEqual(first.calls.archived, [true]);
+    assert.equal(first.state.filterSheetFocus, 'include-archived', 'no focusin fired, but the redraw still returns to the switch');
+    // The redraw: a new page from the same state opens the sheet on that switch.
+    const again = mountPage({ state: first.state });
+    await Promise.resolve();
+    const reopened = byId(again.page, SHEET);
+    assert.equal(reopened.open, true);
+    assert.equal(globalThis.document.activeElement, byId(reopened, 'include-archived'));
+  } finally { cleanup(); }
+});
+
+test('Clear filters in the no-match message puts focus on the search box on a phone, where the selects are not on the page', () => {
+  try {
+    const { page, state } = mountPage({ state: { locationFilters: { continent: 'oceania', country: '', city: '' } } });
+    const search = byId(page, 'location-search');
+    search.value = 'riverbend';
+    search.dispatch('input', { target: search });
+    assert.equal(names(page).length, 0);
+    all(one(page, e => e.hasClass('state-empty')), e => e.tag === 'button').find(e => textOf(e).trim() === 'Clear filters').dispatch('click');
+    assert.deepEqual(names(page), ['Riverbend Chapel']);
+    // ok(a === b), not equal(a, b): a failed equal on two fake elements prints their whole circular trees and never finishes.
+    assert.ok(globalThis.document.activeElement === search, 'focus lands on something that is on the page');
+    assert.deepEqual(state.locationFilters, NO_FILTERS);
+  } finally { cleanup(); }
+});
+
+test('a Library page that has left the document stops listening for width changes', () => {
+  try {
+    const { page, mq } = mountPage();
+    assert.equal(mq.listeners.size, 1);
+    page.remove();
+    mq.set(false);
+    assert.equal(mq.listeners.size, 0, 'the first change after the page is gone drops the listener');
   } finally { cleanup(); }
 });

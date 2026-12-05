@@ -256,6 +256,7 @@ test('Library location directory renders Covers, Quick rows, and Table under lay
       });
       // The Filters button is a view control, not an edit action.
       assert.equal(findAll(viewerPage, n => n.hasAttribute('data-action') && n.getAttribute('data-action') !== 'open-filters').length, 0);
+      assert.equal(findAll(viewerPage, n => n.getAttribute('data-action') === 'open-filters').length, 1, 'a viewer still has the Filters button');
       assert.match(viewerPage.textContent, /View-only access/);
     } finally {
       delete globalThis.document;

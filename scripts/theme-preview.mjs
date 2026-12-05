@@ -69,6 +69,7 @@ const until = async test => {
   }
 };
 (async () => {
+  try {
   const button = await until(() => document.querySelector('main [data-view=locations] [data-action=open-filters]'));
   if (!button) return;
   const phone = shown(button);
@@ -84,6 +85,10 @@ const until = async test => {
     }
   }
   document.documentElement.setAttribute('data-preview-filters', 'done');
+  } catch (error) {
+    console.error('preview_filters failed', error);
+    document.documentElement.setAttribute('data-preview-filters', 'error');
+  }
 })();
 `;
 const focusStubPath = target => `/__preview/focus-${target}.js`;

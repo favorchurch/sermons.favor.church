@@ -220,7 +220,8 @@ export function libraryPage(ctx) {
     filters = { ...NO_FILTERS };
     refresh();
     ctx.setLocationFilters?.(filters);
-    filterSelects.continent.focus();
+    // On a phone the selects sit in the closed sheet, which is not on the page: focus the search box instead.
+    (isCompact() ? search : filterSelects.continent).focus();
   }
 
   /** Rebuild each select from the current options and drop a selection that no longer fits. Returns the option labels in use. */
@@ -251,7 +252,11 @@ export function libraryPage(ctx) {
   // as the viewport crosses COMPACT_QUERY, so there is one set of controls and one set of ids at any width.
   const media = globalThis.matchMedia?.(COMPACT_QUERY);
   const isCompact = () => Boolean(media?.matches);
-  const archived = archivedSwitch({ checked: state.includeArchived, onChange: ctx.setIncludeArchived });
+  // Safari does not focus a checkbox when it is tapped, so the switch records itself as the control to return to after the redraw.
+  const archived = archivedSwitch({
+    checked: state.includeArchived,
+    onChange: on => { state.filterSheetFocus = 'include-archived'; ctx.setIncludeArchived?.(on); }
+  });
   const viewSwitch = viewSwitcher(activeView, next => ctx.setLocationView(next), 'Library display mode');
   const addAction = editor
     ? h('button', {
@@ -506,7 +511,7 @@ export function libraryPage(ctx) {
 
   arrange();
   const onWidthChange = () => {
-    if (page.isConnected === false) return;
+    if (page.isConnected === false) { stopWatchingWidth?.(); stopWatchingWidth = null; return; }
     if (!isCompact() && sheet.open) sheet.close();
     arrange();
   };
