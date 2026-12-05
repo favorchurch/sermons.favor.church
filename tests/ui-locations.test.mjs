@@ -234,7 +234,7 @@ test('location history: a Version used column shows the version of each occasion
   await until(() => dom.root.querySelector('.history-table'), 'the table is shown');
   const table = dom.root.querySelector('.history-table');
   const heads = all(table, e => e.tag === 'th' && e.getAttribute('scope') === 'col').map(textOf);
-  assert.deepEqual(heads, ['Sermon', 'Scripture', 'Dates preached here', 'Version used', 'Times here', 'Notes', 'Actions']);
+  assert.deepEqual(heads, ['Sermon', 'Scripture', 'Dates preached here', 'Version used', 'Times here', 'Sermon notes', 'Actions']);
   const rows = all(table, e => e.tag === 'tr' && e.hasClass('clickable-row'));
   assert.equal(rows.length, 2, 'sermon 1 and the duplicate are preached at Lakeside Hall');
   const row = rows.find(r => /Alpha Hope Sermon$/.test(textOf(r.children[0])) || /^Alpha Hope Sermon(?! \()/.test(textOf(r.children[0])));
@@ -265,6 +265,31 @@ test('location history: an occasion with no version says so, and rows and covers
     switcher.dispatch('click');
     await until(() => dom.root.querySelector(selector), view + ' shown');
     assert.match(textOf(dom.root.querySelector(selector)), /Version: Guest notes/);
+  }
+}));
+
+
+test('location history: the PDF chip says it is the sermon\'s notes, so it is not read as the version used on that date', () => withFixture(async f => {
+  const dom = await mountApp(f, 'owner', { hash: '#/locations/' + x.lake });
+  await until(() => dom.root.querySelector('.history-table'), 'the table is shown');
+  dom.app.state.items = dom.app.state.items.map(item => ({ ...item, has_pdf: true }));
+  dom.go('#/locations/' + x.lake);
+  const table = dom.root.querySelector('.history-table');
+  assert.ok(all(table, e => e.tag === 'th' && e.getAttribute('scope') === 'col').map(textOf).includes('Sermon notes'));
+  const sermonRow = all(table, e => e.tag === 'tr' && e.hasClass('clickable-row')).find(r => /^Alpha Hope Sermon(?! \()/.test(textOf(r.children[0])));
+  const chip = one(sermonRow, e => e.hasClass('notes-badge'));
+  assert.match(textOf(chip), /^Sermon PDF notes$/);
+  assert.match(chip.getAttribute('title'), /not necessarily the version used on each date/);
+  const versionCell = one(sermonRow, e => e.getAttribute('data-label') === 'Version used');
+  assert.equal(all(versionCell, e => e.hasClass('notes-badge')).length, 0, 'the chip is not in the Version used cell');
+  assert.deepEqual(all(versionCell, e => e.hasAttribute('data-version-used')).map(textOf), ['Short edition'], 'the version used is its own column');
+  assert.equal(one(sermonRow, e => e.getAttribute('data-label') === 'Sermon notes') === chip.parent, true, 'the chip sits in the Sermon notes cell');
+  for (const [view, selector] of [['rows', '.history-quick-rows'], ['covers', '.history-cards-grid']]) {
+    dom.go('#/locations/' + x.lake);
+    one(dom.root, e => e.getAttribute('data-view-option') === view).dispatch('click');
+    await until(() => dom.root.querySelector(selector), view + ' shown');
+    assert.match(textOf(dom.root.querySelector(selector)), /Sermon PDF notes/);
+    assert.doesNotMatch(textOf(dom.root.querySelector(selector)).replace(/Sermon PDF notes/g, ''), /PDF notes/, view + ' never shows a bare PDF notes label');
   }
 }));
 
@@ -311,7 +336,7 @@ test('merge: the preview lists what moves, nothing is written until confirm, and
   byAction(dialog, 'preview')[0].dispatch('click');
   await until(() => all(dialog, e => e.hasClass('impact')).length === 1, 'the preview is shown');
   const impact = textOf(one(dialog, e => e.hasClass('impact')));
-  assert.match(impact, /Merging “Alpha Hope Sermon \(copy\)” into “Alpha Hope Sermon” will:/);
+  assert.match(impact, /Merging “Alpha Hope Sermon \(copy\)” into “Alpha Hope Sermon” will hide “Alpha Hope Sermon \(copy\)”\./);
   assert.match(impact, /move 1 preaching \(Lakeside Hall\) to “Alpha Hope Sermon”/);
   assert.match(impact, /move 1 version: Original Alpha/);
   assert.match(impact, /rename the version “Original Alpha” to “Original Alpha \(Lakeside Hall\)”/);
@@ -468,6 +493,38 @@ test('merge: a target that vanished is a plain not-found message in the dialog',
   assert.ok(buttons(dialog, 'Merge sermons')[0].hasAttribute('disabled'));
 }));
 
+
+test('merge: the preview opens with what is hidden and that nothing is deleted, ahead of the list of what moves', () => withFixture(async f => {
+  const dom = await mountApp(f, 'owner', { hash: sermonHash(x.dup) });
+  await until(() => /copy/.test(detailTitle(dom)), 'the duplicate detail');
+  const dialog = await previewMerge(dom);
+  const kids = one(dialog, e => e.hasClass('impact')).children;
+  const list = kids.findIndex(e => e.tag === 'ul');
+  assert.ok(list >= 3, 'the list of changes is after the summary');
+  assert.match(textOf(kids[0]), /will hide “Alpha Hope Sermon \(copy\)”\. Its old address keeps working and opens “Alpha Hope Sermon”/);
+  assert.match(textOf(kids[1]), /Nothing is deleted/);
+  assert.equal(all(kids[list], e => /hide|Nothing is deleted|old address/.test(textOf(e))).length, 0, 'the list holds only what moves');
+  assert.match(textOf(kids[list]), /move 1 preaching/);
+}));
+
+test('a merged-away sermon is neither listed in the Library nor found by search, and its old address opens the survivor for an Owner on any tab', () => withFixture(async f => {
+  const search = async () => JSON.stringify((await f.call('GET', f.w('/search?q=' + encodeURIComponent('John 3:16')), 'owner')).json);
+  assert.ok((await search()).includes(x.dup), 'before the merge the duplicate is found (so this check can fail)');
+  const merged = await f.call('POST', f.w('/sermons/' + x.dup + '/merge'), 'owner', { target_sermon_id: ids.sermon1 });
+  assert.equal(merged.status, 200);
+  const after = await search();
+  assert.ok(!after.includes(x.dup), 'search no longer returns the merged-away sermon');
+  assert.ok(after.includes(ids.sermon1), 'the survivor is still found');
+  const library = await mountApp(f, 'owner', { hash: '#/library' });
+  await until(() => all(library.root, e => e.hasAttribute('data-location-card')).length > 0, 'the Library is shown');
+  assert.ok(!library.app.state.items.some(item => item.id === x.dup), 'the Library list leaves the merged-away sermon out');
+  const dom = await mountApp(f, 'owner', { hash: sermonHash(x.dup) + '?tab=notes&q=hope' });
+  await until(() => detailTitle(dom) === 'Alpha Hope Sermon', 'the survivor is shown');
+  assert.deepEqual(dom.replaced, [sermonHash(ids.sermon1) + '?tab=notes&q=hope']);
+  assert.match(textOf(dom.toast), /That address belonged to a sermon that was merged\. Showing “Alpha Hope Sermon”/);
+  assert.doesNotMatch(textOf(dom.root), /\(copy\)/);
+}));
+
 // ================================================================= merged (old) sermon address
 
 test('a merged sermon\'s old address opens the surviving sermon with no error and replaces the address', () => withFixture(async f => {
@@ -536,6 +593,8 @@ test('visual states cover the merge flow, the Viewer, the merged address and a c
   assert.match(error, /click \[data-action=preview\] ;; wait \[data-impact\] ;; click \[data-dialog=merge-sermon\] \[data-action=submit\] ;; wait \[data-dialog=merge-sermon\] \.form-error:not\(\[hidden\]\) ;; wait \[data-dialog=merge-sermon\] \[data-action=submit\]:not\(\[disabled\]\)/);
   // The default data's merged address is the hidden duplicate; the same-page sequence merges, then opens the old address.
   assert.ok(byName.get('merged-address-opens-survivor').includes(`#/sermons/${PREVIEW_MERGED_SERMON_ID} ;; wait #toast:not(:empty)`));
+  for (const name of ['library-sort-recent', 'search-merged-sermon-absent', 'search-merged-reference-survivor', 'merged-address-opens-survivor-notes']) assert.ok(byName.has(name), `${name} is a visual state`);
+  assert.ok(byName.get('merged-address-opens-survivor-notes').includes(`#/sermons/${PREVIEW_MERGED_SERMON_ID}?tab=notes&q=grace ;; wait #toast:not(:empty)`), 'the notes-tab redirect state opens the merged address, never the live draft');
   const sequence = byName.get('merge-then-old-address');
   assert.match(sequence, /preview=fresh&/);
   assert.equal(sequence.split(' ;; navigate ').length, 2, 'one more navigation after the merge');

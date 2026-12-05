@@ -1,7 +1,7 @@
 // Pure helpers for location-first views: directory listing, sorting, filtering,
 // per-location sermon history grouping, cross-location grouping, and thumbnail validation.
 import { hash } from './covers.js';
-import { parseDay } from './format.js';
+import { parseDay, plural } from './format.js';
 
 export const NO_LOCATION_ID = 'none';
 export const LOCATION_VIEWS = ['covers', 'rows', 'table'];
@@ -109,8 +109,9 @@ function compareDatedDesc(aDate, aPrec, bDate, bPrec) {
 }
 
 /**
- * Filter and sort locations. Most preachings is strictly by count, the No location fallback included;
- * the recent and name sorts keep the fallback at the end.
+ * Filter and sort locations. Most preachings is strictly by count, the No location fallback included.
+ * Recently preached lists dated locations newest first and every undated one after them (the fallback after the
+ * named undated ones); Location A–Z keeps the fallback at the end.
  */
 export function filterAndSortLocations(list, { query = '', sort = 'recent' } = {}) {
   const shown = (list || []).filter(place => matchesLocationQuery(place, query));
@@ -122,11 +123,21 @@ export function filterAndSortLocations(list, { query = '', sort = 'recent' } = {
         compareDatedDesc(a.last_preached_on, a.last_date_precision, b.last_preached_on, b.last_date_precision) ||
         fallbackLast(a, b) || byName(a, b);
     }
-    const last = fallbackLast(a, b);
-    if (last) return last;
-    if (sort === 'name') return byName(a, b);
-    return compareDatedDesc(a.last_preached_on, a.last_date_precision, b.last_preached_on, b.last_date_precision) || byName(a, b);
+    if (sort === 'name') return fallbackLast(a, b) || byName(a, b);
+    return compareDatedDesc(a.last_preached_on, a.last_date_precision, b.last_preached_on, b.last_date_precision) ||
+      fallbackLast(a, b) || byName(a, b);
   });
+}
+
+/**
+ * The one count rule for the Library: named locations are counted, and the No location system entry is named
+ * beside the count instead of being added to it. The header uses the unfiltered count, the "Showing" line the shown list.
+ */
+export function locationCountText(list) {
+  const named = (list || []).filter(place => !place.isFallback).length;
+  const system = (list || []).some(place => place.isFallback);
+  if (!system) return plural(named, 'location');
+  return named ? `${plural(named, 'location')} plus the No location system entry` : 'the No location system entry';
 }
 
 /** Sermons and events with archived sermons left out unless includeArchived (the "Include archived" switch). */

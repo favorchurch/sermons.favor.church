@@ -300,6 +300,7 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .btn-sm { min-height: 36px; padding: 6px 10px; font-size: 13px; }
 /* Row and empty-state actions are touch targets: at least 44 by 44 px. */
 .btn-touch, .sermon-edit-btn { min-height: 44px; min-width: 44px; }
+.history-table .sermon-edit-btn { white-space: nowrap; }
 /* On a card the whole card is a stretched link; the Edit button sits above that link. */
 .sermon-card .sermon-edit-btn { position: relative; z-index: 3; margin-top: 10px; }
 
@@ -322,6 +323,8 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .view-switcher button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .results-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .results-meta .result-count { margin: 0; }
+.results-meta .btn { flex: none; white-space: nowrap; }
+.system-entry { margin-right: 2px; }
 .locations-grid { grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 14px; }
 .location-cover { height: 155px; justify-content: flex-end; padding: 14px; }
 .location-cover.has-photo { background: #1e3326; color: #fff; }
@@ -492,6 +495,8 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
   .location-cover { height: 118px; padding: 11px; }
   .location-cover-title { font-size: 14px; }
   .location-quick-row, .history-quick-row { grid-template-columns: 43px minmax(0, 1fr) auto auto; gap: 10px; }
+  /* "Sermon PDF notes" is longer than the old chip: let it wrap in two short lines so the title keeps its room. */
+  .history-quick-row .notes-badge { white-space: normal; max-width: 7em; line-height: 1.2; }
   .location-quick-row .row-metric:first-of-type { display: none; }
   .dialog { width: calc(100vw - 16px); max-width: none; border-radius: 14px; --dialog-pad: 18px; }
   .num { text-align: left; }

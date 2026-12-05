@@ -727,8 +727,12 @@ function sermonImpactBox(impact, source, target, places) {
   const kept = impact.references_kept_on_source || [];
   const placeNames = [...new Set(events.map(e => places.find(p => p.id === e.place_id)?.display_name || 'No location'))];
   const renamed = versions.filter(v => v.renamed);
+  // The summary comes first so it is on screen without scrolling inside a short phone dialog; the detailed list follows.
   return h('div', { class: 'impact', role: 'status', 'data-impact': '' },
-    h('p', null, h('strong', null, `Merging “${source.title}” into “${target.title}” will:`)),
+    h('p', null, h('strong', null, `Merging “${source.title}” into “${target.title}” will hide “${source.title}”.`),
+      ` Its old address keeps working and opens “${target.title}”.`),
+    h('p', { class: 'hint' }, 'Nothing is deleted, and the merge is recorded so it can be put back.'),
+    h('p', null, h('strong', null, 'What changes:')),
     h('ul', { class: 'bullets' },
       h('li', null, events.length
         ? `move ${plural(events.length, 'preaching')} (${placeNames.join(', ')}) to “${target.title}”`
@@ -738,9 +742,7 @@ function sermonImpactBox(impact, source, target, places) {
       h('li', null, references.length
         ? `add ${plural(references.length, 'Scripture reference')}: ${references.map(r => r.text).join('; ')}`
         : 'add no Scripture references'),
-      kept.length ? h('li', null, `not add ${kept.join('; ')}, which “${target.title}” already has`) : null,
-      h('li', null, `hide “${source.title}”. Its old address keeps working and opens “${target.title}”.`)),
-    h('p', { class: 'hint' }, 'Nothing is deleted, and the merge is recorded so it can be put back.'));
+      kept.length ? h('li', null, `not add ${kept.join('; ')}, which “${target.title}” already has`) : null));
 }
 
 /** The list entry for a possible target. Duplicates usually share a title, so a title that appears twice also gets its Scripture and preaching count. */

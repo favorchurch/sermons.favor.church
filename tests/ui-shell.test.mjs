@@ -1626,7 +1626,7 @@ test('Add preaching: a duplicate occasion is a message on the form, the button c
 
 // ---------------------------------------------------------------- directory totals, sort and filter, pending save, thumbnails
 
-const { filterAndSortLocations, validateThumbnailFile } = await import(J('locations-model.js'));
+const { filterAndSortLocations, locationCountText, validateThumbnailFile } = await import(J('locations-model.js'));
 const SERMON_B = 'c0000000-0000-4000-8000-0000000000b3';
 function seedTotals(f) {
   f.db.execute('UPDATE places SET city = ?, country = ? WHERE id = ?', ['Manila', 'Philippines', ids.place1]);
@@ -1650,6 +1650,11 @@ test('Library shows unique sermons, preaching totals, city, country and dates in
     assert.match(textOf(cards[0]), /Last preached Jun 1, 2025/);
     assert.match(textOf(cards[1]), /No location/);
     assert.match(textOf(cards[1]), /1 sermon · 1 preaching/);
+    // One count rule: the header and the "Showing" line both count named locations, and No location is a labelled system entry.
+    assert.equal(textOf(one(dom.root, e => e.hasClass('page-summary'))).split(' · ')[0], '1 location');
+    assert.equal(textOf(one(dom.root, e => e.hasClass('result-count'))), 'Showing 1 location plus the No location system entry');
+    assert.equal(all(cards[0], e => e.hasAttribute('data-system-entry')).length, 0, 'a real location is not a system entry');
+    assert.match(textOf(one(cards[1], e => e.hasAttribute('data-system-entry'))), /^System entry$/);
     assert.equal(all(cards[0], e => e.getAttribute('data-action') === 'edit-location').length, 1, 'a real location can be edited');
     assert.equal(all(cards[1], e => e.getAttribute('data-action') === 'edit-location').length, 0, 'the fallback cannot');
 
@@ -1659,15 +1664,29 @@ test('Library shows unique sermons, preaching totals, city, country and dates in
     assert.match(textOf(rows[0]), /Manila, Philippines/);
     assert.match(textOf(rows[0]), /2 sermons/);
     assert.match(textOf(rows[0]), /3 preachings/);
+    assert.equal(all(rows[1], e => e.hasAttribute('data-system-entry')).length, 1, 'Quick rows label No location as a system entry');
+    assert.equal(all(rows[0], e => e.hasAttribute('data-system-entry')).length, 0);
 
     dom.go('#/library/table');
     const tr = all(dom.root, e => e.tag === 'tr' && e.hasClass('clickable-row'))[0];
     const cell = label => textOf(one(tr, e => e.getAttribute('data-label') === label)).trim();
     assert.deepEqual([cell('Unique sermons'), cell('Preachings'), cell('First preached'), cell('Last preached')], ['2', '3', 'Mar 9, 2025', 'Jun 1, 2025']);
+    const tableRows = all(dom.root, e => e.tag === 'tr' && e.hasClass('clickable-row'));
+    assert.equal(all(tableRows[1], e => e.hasAttribute('data-system-entry')).length, 1, 'the table labels No location as a system entry');
   } finally { f.db.close(); }
 });
 
-test('filterAndSortLocations sorts by recent, name and preaching count, filters by name, city and alias, and keeps No location last except in the count sort', () => {
+test('locationCountText counts named locations and names the No location system entry beside them', () => {
+  const named = id => ({ id, isFallback: false });
+  const system = { id: 'none', isFallback: true };
+  assert.equal(locationCountText([named('a'), named('b'), system]), '2 locations plus the No location system entry');
+  assert.equal(locationCountText([named('a'), system]), '1 location plus the No location system entry');
+  assert.equal(locationCountText([named('a'), named('b')]), '2 locations');
+  assert.equal(locationCountText([system]), 'the No location system entry');
+  assert.equal(locationCountText([]), '0 locations');
+});
+
+test('filterAndSortLocations sorts by recent, name and preaching count, filters by name, city and alias, and keeps No location last in the name sort', () => {
   const place = (id, display_name, event_count, sermon_count, last, extra = {}) => ({
     id, display_name, event_count, sermon_count, last_preached_on: last, last_date_precision: last ? 'exact' : 'unknown', isFallback: false, ...extra
   });
@@ -1679,7 +1698,7 @@ test('filterAndSortLocations sorts by recent, name and preaching count, filters 
     place('none', 'No location', 9, 9, '2027-01-01', { isFallback: true })
   ];
   const order = options => filterAndSortLocations(list(), options).map(p => p.id).join(',');
-  assert.equal(order({ sort: 'recent' }), 'a,c,b,d,none');
+  assert.equal(order({ sort: 'recent' }), 'none,a,c,b,d', 'Recently preached: every dated location (No location included) before the undated ones');
   assert.equal(order({ sort: 'name' }), 'a,b,c,d,none');
   assert.equal(order({ sort: 'count' }), 'none,b,c,a,d', 'Most preachings is strictly by count, the fallback included');
   const small = [place('h', 'Harborview', 0, 0, null), place('none', 'No location', 1, 1, '2025-01-01', { isFallback: true })];
@@ -1687,7 +1706,12 @@ test('filterAndSortLocations sorts by recent, name and preaching count, filters 
   assert.deepEqual(filterAndSortLocations(small, { sort: 'name' }).map(p => p.id), ['h', 'none']);
   const zion = [place('none', 'No location', 1, 1, '2025-01-01', { isFallback: true }), place('z', 'Zion Hall', 0, 0, null)];
   assert.deepEqual(filterAndSortLocations(zion, { sort: 'name' }).map(p => p.id), ['z', 'none'], 'name sort keeps the fallback last even after Z');
-  assert.deepEqual(filterAndSortLocations(zion, { sort: 'recent' }).map(p => p.id), ['z', 'none'], 'recent sort keeps the fallback last');
+  assert.deepEqual(filterAndSortLocations(zion, { sort: 'recent' }).map(p => p.id), ['none', 'z'], 'a dated No location precedes an undated location');
+  assert.deepEqual(filterAndSortLocations(small, { sort: 'recent' }).map(p => p.id), ['none', 'h'], 'Harborview has no preaching date, so it follows No location (last preached 2025)');
+  const undatedAll = [place('none', 'No location', 0, 0, null, { isFallback: true }), place('z', 'Zion Hall', 0, 0, null), place('h', 'Harborview', 0, 0, null)];
+  assert.deepEqual(filterAndSortLocations(undatedAll, { sort: 'recent' }).map(p => p.id), ['h', 'z', 'none'], 'among the undated, named locations come first by name and No location is last');
+  const unknownDate = [place('u', 'Unknown Day', 1, 1, '2026-05-01', { last_date_precision: 'unknown' }), place('d', 'Dated', 1, 1, '2020-01-01')];
+  assert.deepEqual(filterAndSortLocations(unknownDate, { sort: 'recent' }).map(p => p.id), ['d', 'u'], 'a date with unknown precision counts as undated');
   const tie = [place('none', 'No location', 2, 1, '2025-01-01', { isFallback: true }), place('t', 'Tied', 2, 1, '2025-01-01')];
   assert.deepEqual(filterAndSortLocations(tie, { sort: 'count' }).map(p => p.id), ['t', 'none'], 'a full tie keeps the fallback after');
   assert.equal(order({ query: 'charlie' }), 'c', 'by display name');
