@@ -6,7 +6,7 @@ import { describeError } from '../api.js';
 import { VIEWS, VIEW_LABELS, cleanQuery, locationHref, sermonHref } from '../router.js';
 import {
   DEFAULT_LOCATION_SORT, FILTER_LEVELS, LOCATION_SORTS, NO_FILTERS, NO_LOCATION_ID, directoryLocations, directoryTotals,
-  filterAndSortLocations, hasLocationFilters, locationFilterOptions, matchesLocationFilters, placeSubtitle, visibleLibrary
+  filterAndSortLocations, hasLocationFilters, locationFilterOptions, locationsToComplete, matchesLocationFilters, placeSubtitle, visibleLibrary
 } from '../locations-model.js';
 import { MAX_WORDS } from '../library-search.js';
 import { groupOccasionsByPlace, matchedOn } from '../search-model.js';
@@ -14,6 +14,7 @@ import { formatWhenShort, plural } from '../format.js';
 import { canEdit } from '../permissions.js';
 import { lineIcon, locationCoverArt, locationMiniArt } from './covers.js';
 import { emptyState } from './states.js';
+import { completeLink } from './locations-complete.js';
 
 function lastPreachedLine(loc) {
   return loc.last_preached_on
@@ -503,6 +504,8 @@ export function libraryPage(ctx) {
         filtersButton),
       rightHost),
     placesHost,
+    // Editors can always reach the list of locations with no country; the badge counts them and is hidden at 0.
+    editor ? h('div', { class: 'complete-row' }, completeLink(locationsToComplete(state.places).length)) : null,
     h('div', { class: 'results-meta' },
       count,
       resultsActions),

@@ -17,6 +17,7 @@ import { hideTip } from './tooltip.js';
 import { libraryPage } from './views/library.js';
 import { locationHistoryPage } from './views/location-history.js';
 import { locationsManagePage } from './views/locations.js';
+import { locationsCompletePage } from './views/locations-complete.js';
 import { sermonPage } from './views/sermon.js';
 import { searchPage, notesPanel } from './views/search.js';
 import { shapeSearch, stagesFor } from './search-model.js';
@@ -29,7 +30,7 @@ import {
 } from './views/dialogs.js';
 
 // Pages whose heading stays on screen while their data loads.
-const LOADING_TITLES = { library: 'Library', locations: 'Locations' };
+const LOADING_TITLES = { library: 'Library', locations: 'Locations', 'locations-complete': 'Locations to complete' };
 
 export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, replaceHash = setHash, today, navigate, initialLayout, scrollToTop, prefs = createPrefs({ api }), searchDelay }) {
   const savedLayout = prefs.get('layout');
@@ -483,6 +484,20 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     });
   }
 
+  /**
+   * Save from the Locations to complete list. The location keeps its new country and city in memory at once, so the
+   * list, the Library badge and the Library filters agree without a reload, and the lists are fetched again behind it.
+   */
+  async function completeLocation(place, fields) {
+    const workspaceId = state.workspaceId;
+    const saved = await client.updatePlace(place.id, fields);
+    if (state.workspaceId !== workspaceId) return;
+    state.places = state.places.map(p => (p.id === place.id
+      ? { ...p, country: saved?.country ?? fields.country, city: saved?.city ?? fields.city, updated_at: saved?.updated_at ?? p.updated_at }
+      : p));
+    track(refreshLibrary(undefined, { keepSearch: true }));
+  }
+
   function openMergeLocationDialog(place, others) {
     return mergeLocationDialog({
       client,
@@ -597,6 +612,10 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     if (route.name === 'sermon') return sermonView(route);
     detail = null;
     if (route.name === 'location') return locationView(route);
+    if (route.name === 'locations-complete') {
+      document.title = 'Locations to complete · Sermon Bank';
+      return locationsCompletePage({ state, announce, save: completeLocation });
+    }
     if (route.name === 'locations') {
       document.title = 'Locations · Sermon Bank';
       return locationsManagePage({

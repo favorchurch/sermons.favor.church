@@ -17,6 +17,7 @@ const NAV = [
 
 function navActiveKey(route) {
   if (!route) return 'library';
+  if (route.name === 'locations-complete') return 'locations';
   return ['library', 'location', 'sermon'].includes(route.name) ? 'library' : route.name;
 }
 
