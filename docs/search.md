@@ -145,6 +145,14 @@ the same time and shows each answer as it arrives:
   shown. While the deep pass is pending it reads "N results so far for …" and updates when the deep pass lands. The
   page's live region speaks once per stage that lands (and once on a scope change), not on every render.
 
+## Library search box
+
+The Library's search box (`#location-search`) uses `GET /search/quick` for its **Sermons** group (`sermonMatches` and their `occasions`). It
+sends `limit=50` and `include_archived` from the Include archived switch, only after typing pauses, never for an empty query or one over
+12 words, and drops an answer that is no longer the newest. Its **Locations** group is the directory filtered on the page, not the `locations`
+array of this response. Isolation, operator handling and archived rules are the ones above, and
+`tests/library-search.test.mjs` checks them with two workspaces. See [ui.md](ui.md) (Library search).
+
 ## `GET /sermons/:sermonId/find-in-notes`
 
 Returns every version of the sermon with one status:
