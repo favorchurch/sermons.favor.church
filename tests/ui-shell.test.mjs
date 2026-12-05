@@ -789,6 +789,7 @@ test('editing saves metadata and surfaces server validation on the right field',
   try {
     const dom = await mountApp(f, 'editor', { hash: '#/sermons/' + ids.sermon1 });
     await settle();
+    await until(() => buttons(dom.root, 'Edit').length > 0, 'the sermon detail has rendered its Edit button');
     buttons(dom.root, 'Edit')[0].dispatch('click');
     const dialog = one(dom.document.body, e => e.tag === 'dialog');
     const field = name => one(dialog, e => e.getAttribute('name') === name);

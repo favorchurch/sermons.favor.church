@@ -608,7 +608,7 @@ test('visual states cover the merge flow, the Viewer, the merged address and a c
   assert.match(error, /click \[data-action=preview\] ;; wait \[data-impact\] ;; click \[data-dialog=merge-sermon\] \[data-action=submit\] ;; wait \[data-dialog=merge-sermon\] \.form-error:not\(\[hidden\]\) ;; wait \[data-dialog=merge-sermon\] \[data-action=submit\]:not\(\[disabled\]\)/);
   // The default data's merged address is the hidden duplicate; the same-page sequence merges, then opens the old address.
   assert.ok(byName.get('merged-address-opens-survivor').includes(`#/sermons/${PREVIEW_MERGED_SERMON_ID} ;; wait #toast:not(:empty)`));
-  for (const name of ['library-sort-recent', 'search-merged-sermon-absent', 'search-merged-reference-survivor', 'merged-address-opens-survivor-notes']) assert.ok(byName.has(name), `${name} is a visual state`);
+  for (const name of ['library-sort-recent', 'search-merged-sermon-absent', 'search-live-duplicate-listed', 'search-merged-reference-survivor', 'merged-address-opens-survivor-notes']) assert.ok(byName.has(name), `${name} is a visual state`);
   assert.ok(byName.get('merged-address-opens-survivor-notes').includes(`#/sermons/${PREVIEW_MERGED_SERMON_ID}?tab=notes&q=grace ;; wait #toast:not(:empty)`), 'the notes-tab redirect state opens the merged address, never the live draft');
   const sequence = byName.get('merge-then-old-address');
   assert.match(sequence, /preview=fresh&/);

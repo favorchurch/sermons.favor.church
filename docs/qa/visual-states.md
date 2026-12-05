@@ -6,7 +6,7 @@ Every state the visual review needs for the location-first UI, in Office state-s
 
 ## How these were verified
 
-182 states, run against the theme preview at 1280x800 and 390x844:
+183 states, run against the theme preview at 1280x800 and 390x844:
 
 ```sh
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
@@ -94,6 +94,7 @@ viewer-locations = navigate /?preview=viewer&preview_layout=a&state=viewer-locat
 search-grouped = navigate /?preview=default&preview_layout=a&state=search-grouped#/search?q=grace&scope=everything -> expect [data-search-location]
 search-no-match = navigate /?preview=default&preview_layout=a&state=search-no-match#/search?q=zzzzqqq&scope=everything -> expect [data-state=no-match]
 search-merged-sermon-absent = navigate /?preview=default&preview_layout=a&state=search-merged-sermon-absent#/search?q=Walking%20on%20Water&scope=everything -> expect [data-state=no-match]
+search-live-duplicate-listed = navigate /?preview=default&preview_layout=a&state=search-live-duplicate-listed#/search?q=draft&scope=everything -> expect [data-result-kind=metadata]
 search-merged-reference-survivor = navigate /?preview=default&preview_layout=a&state=search-merged-reference-survivor#/search?q=Matthew%2014%3A22-33&scope=everything -> expect [data-result-kind=metadata]
 search-typed = navigate /?preview=default&preview_layout=a&state=search-typed#/search ;; type #search-q grace ;; click button[type=submit] ;; wait [data-search-location] -> expect [data-search-location]
 search-include-archived = navigate /?preview=default&preview_layout=a&state=search-include-archived#/search?q=Old%20Well&scope=everything ;; click #search-archived ;; wait [data-search-location] -> expect [data-search-location]
@@ -335,6 +336,7 @@ detail-location-hover-hilltop = navigate /?preview=default&preview_layout=a&stat
 | `search-grouped` | Results grouped by location; a sermon shows every location and date. |
 | `search-no-match` | No-match search state. |
 | `search-merged-sermon-absent` | Search for "Walking on Water", the title of the sermon merged into Grace Enough for Today: the no-match message. A merged-away sermon is hidden from search, so it is never listed as a live sermon. |
+| `search-live-duplicate-listed` | Search for "draft": Grace Enough for Today (draft), the unmerged duplicate, is listed as a live sermon under Hilltop Community Center. It is correct that it is listed: it has not been merged, so its address (`…0900`) opens as its own page for every role. Compare `search-merged-sermon-absent`: Walking on Water, the sermon that was merged, is not listed, and its address redirects (`merged-address-opens-survivor`). |
 | `search-merged-reference-survivor` | Search for Matthew 14:22-33, the Scripture that moved with the merge: Grace Enough for Today is listed (Sermon passage, under Riverbend Chapel), and Walking on Water is not. |
 | `search-typed` | Typing into the search box. |
 | `search-include-archived` | Search for "Old Well" with the Include archived switch turned on: the archived sermon is found and flagged. Without the switch the same query finds nothing. |
