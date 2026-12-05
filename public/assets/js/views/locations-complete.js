@@ -83,6 +83,7 @@ function completeItem(place, { save, saved }) {
         form.removeAttribute('aria-busy');
         submit.removeAttribute('disabled');
         fail(describeError(failure));
+        submit.focus(); // a disabled button drops focus; put it back beside the message
         return;
       }
       saved(place, chosen);

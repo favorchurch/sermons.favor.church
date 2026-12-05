@@ -301,6 +301,7 @@ test('a failed save shows the error inline and announces it, keeps the item and 
     assert.equal(row.querySelector('[data-complete-country]').value, 'Philippines', 'what was chosen is kept');
     assert.equal(row.querySelector('form').hasAttribute('aria-busy'), false);
     assert.equal(row.querySelector('[data-action="save-location-details"]').hasAttribute('disabled'), false, 'Save can be pressed again');
+    assert.ok(dom.document.activeElement === row.querySelector('[data-action="save-location-details"]'), 'focus is back on Save, beside the message');
     assert.equal(country(f, NEEDS_A).country, null);
     fail = { status: 400, body: { error: 'invalid', field: 'country' } };
     submit(row);
@@ -310,6 +311,30 @@ test('a failed save shows the error inline and announces it, keeps the item and 
     submit(row);
     await until(() => !itemFor(dom.root, NEEDS_A));
     assert.equal(country(f, NEEDS_A).country, 'Philippines');
+  } finally { f.db.close(); done(); }
+});
+
+test('the saved country is in memory before the lists are fetched again: a failed refresh still leaves the list, badge and filters right', async () => {
+  const f = await fixture();
+  try {
+    seed(f);
+    let patched = false;
+    const dom = await mount(f, '#/locations/complete', {
+      wrap: (method, path) => {
+        if (method === 'PATCH') patched = true;
+        return patched && method === 'GET' && path.includes('/places') ? { status: 500, body: { error: 'boom' } } : null;
+      }
+    });
+    const row = itemFor(dom.root, NEEDS_A);
+    choose(row, 'Kenya');
+    submit(row);
+    await until(() => !itemFor(dom.root, NEEDS_A));
+    await dom.app.idle();
+    assert.equal(country(f, NEEDS_A).country, 'Kenya');
+    assert.equal(dom.app.state.places.find(p => p.id === NEEDS_A).country, 'Kenya', 'the app already holds the saved country');
+    dom.go('#/library');
+    assert.equal(textOf(badgeOf(link(dom.root))), '2');
+    assert.ok(all(one(dom.root, e => e.getAttribute('data-location-filter') === 'country'), e => e.tag === 'option').some(o => textOf(o) === 'Kenya'));
   } finally { f.db.close(); done(); }
 });
 
