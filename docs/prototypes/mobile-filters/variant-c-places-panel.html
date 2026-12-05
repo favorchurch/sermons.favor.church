@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Variant C: one places bar, inline chip panel (Library, mobile prototype)</title>
+<link rel="stylesheet" href="shared/library.css">
+<style>
+  /* Variant C: the smallest default footprint. The open panel overlays the list. One 44px places bar shows the current place pick.
+     Tapping it opens an inline panel with scrolling chip rows for continent, country, city and sort,
+     plus Include archived and Clear. */
+  .places { position: relative; margin-top: 8px; }
+  .places-toggle { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px 0 14px; background: var(--paper); border: 1px solid var(--control-edge); border-radius: 12px; text-align: left; }
+  .places-toggle[aria-expanded="true"] { border-color: var(--accent); }
+  .places-label { flex: none; font-size: 15px; font-weight: 650; }
+  .places-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); text-align: right; }
+  .caret { flex: none; color: var(--accent-strong); transition: transform .15s; }
+  .places-toggle[aria-expanded="true"] .caret { transform: rotate(180deg); }
+  @media (prefers-reduced-motion: reduce) { .caret { transition: none; } }
+
+  .panel { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 30; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 14px 40px #1d2f2224; }
+  .panel > div { min-width: 0; }
+  .group-title { margin-bottom: 6px; font-size: 13px; font-weight: 650; color: var(--muted); }
+  .chips { display: flex; gap: 6px; overflow-x: auto; padding: 0 0 2px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chips .chip[aria-pressed="true"] { font-weight: 700; }
+  .panel-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .panel-foot .switch-row { min-height: 40px; }
+</style>
+</head>
+<body>
+<div class="phone">
+  <header class="appbar">
+    <span class="brand">Sermon Bank</span>
+    <a class="proto-link" href="index.html">Variant C</a>
+  </header>
+
+  <main class="page">
+    <div class="title-row">
+      <h1>Library</h1>
+      <div class="segmented" role="group" aria-label="Library view">
+        <button type="button" data-view="covers" aria-pressed="true">Covers</button>
+        <button type="button" data-view="rows" aria-pressed="false">Quick rows</button>
+        <button type="button" data-view="table" aria-pressed="false">Table</button>
+      </div>
+    </div>
+
+    <label class="search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span class="sr-only">Find a location</span>
+      <input id="search" type="search" placeholder="Find a location…" autocomplete="off">
+    </label>
+
+    <section class="places" aria-label="Places and sort">
+      <button type="button" class="places-toggle" id="toggle" aria-expanded="false" aria-controls="panel">
+        <span class="places-label">Places and sort</span>
+        <span class="places-summary" id="summary">All places</span>
+        <svg class="caret" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+
+      <div class="panel" id="panel" hidden>
+        <div>
+          <p class="group-title">Continent</p>
+          <div class="chips" data-group="continent" role="group" aria-label="Continent"></div>
+        </div>
+        <div>
+          <p class="group-title">Country</p>
+          <div class="chips" data-group="country" role="group" aria-label="Country"></div>
+        </div>
+        <div>
+          <p class="group-title">City</p>
+          <div class="chips" data-group="city" role="group" aria-label="City"></div>
+        </div>
+        <div>
+          <p class="group-title">Sort</p>
+          <div class="chips" data-group="sort" role="group" aria-label="Sort"></div>
+        </div>
+        <div class="panel-foot">
+          <label class="switch-row">
+            <span>Include archived</span>
+            <input class="switch" id="archived" type="checkbox" role="switch">
+          </label>
+          <button type="button" class="clear" id="clear" hidden>Clear places</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="result-row">
+      <p id="result" aria-live="polite"></p>
+    </div>
+
+    <div id="list" class="list view-covers" aria-label="Locations"></div>
+  </main>
+</div>
+
+<script src="shared/mock-data.js"></script>
+<script src="shared/library.js"></script>
+<script>
+(function () {
+  'use strict';
+  var L = window.Library;
+  var open = new URLSearchParams(location.search).get('state') === 'open';
+  var s = L.create(open ? { continent: 'Asia' } : {});
+  var $ = function (id) { return document.getElementById(id); };
+  var el = {
+    search: $('search'), toggle: $('toggle'), summary: $('summary'), panel: $('panel'),
+    archived: $('archived'), clear: $('clear'), list: $('list'), result: $('result'),
+    views: document.querySelectorAll('[data-view]'),
+    groups: document.querySelectorAll('.chips[data-group]')
+  };
+  var groupBox = {};
+  el.groups.forEach(function (box) { groupBox[box.dataset.group] = box; });
+
+  // Rebuilds a chip row only when its options change, so focus stays on the chip that was pressed.
+  function syncChips(box, options, picked) {
+    var key = options.map(function (o) { return o.value; }).join('|');
+    if (box.dataset.key !== key) {
+      box.dataset.key = key;
+      box.innerHTML = options.map(function (o) {
+        return '<button type="button" class="chip" data-value="' + L.esc(o.value) + '" aria-pressed="false">' + L.esc(o.label) + '</button>';
+      }).join('');
+    }
+    Array.prototype.forEach.call(box.children, function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.value === picked));
+    });
+  }
+
+  function placeOptions(level) {
+    return [{ value: '', label: 'All' }].concat(L.places(s, level).map(function (v) { return { value: v, label: v }; }));
+  }
+
+  function paint() {
+    L.normalise(s);
+    el.summary.textContent = L.placeSummary(s);
+    syncChips(groupBox.continent, placeOptions('continent'), s.continent);
+    syncChips(groupBox.country, placeOptions('country'), s.country);
+    syncChips(groupBox.city, placeOptions('city'), s.city);
+    syncChips(groupBox.sort, L.SORTS.map(function (o) { return { value: o.id, label: o.label }; }), s.sort);
+    el.views.forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.view === s.view)); });
+    el.archived.checked = s.archived;
+    el.clear.hidden = L.activeCount(s) === 0;
+    el.result.textContent = L.resultText(s, L.render(el.list, s));
+  }
+
+  el.search.addEventListener('input', function () { s.query = el.search.value; paint(); });
+  el.toggle.addEventListener('click', function () {
+    var expanded = el.toggle.getAttribute('aria-expanded') !== 'true';
+    el.toggle.setAttribute('aria-expanded', String(expanded));
+    el.panel.hidden = !expanded;
+  });
+  el.views.forEach(function (b) { b.addEventListener('click', function () { s.view = b.dataset.view; paint(); }); });
+  el.archived.addEventListener('change', function () { s.archived = el.archived.checked; paint(); });
+  el.clear.addEventListener('click', function () {
+    s.continent = ''; s.country = ''; s.city = ''; s.archived = false; paint();
+  });
+
+  // One handler for every chip row. The row's data-group names the state key.
+  el.panel.addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-value]');
+    if (!b) return;
+    var group = b.parentElement.dataset.group;
+    s[group] = b.dataset.value;
+    paint();
+  });
+
+  if (open) {
+    el.toggle.setAttribute('aria-expanded', 'true');
+    el.panel.hidden = false;
+  }
+  paint();
+})();
+</script>
+</body>
+</html>
