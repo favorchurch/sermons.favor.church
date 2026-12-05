@@ -254,7 +254,8 @@ test('Library location directory renders Covers, Quick rows, and Table under lay
         state: { layout, workspaceId: 'w1', role: 'viewer', items: [], events: [], places: samplePlaces, fallback: sampleFallback, locationQuery: '', locationSort: 'recent' },
         view: 'covers', announce() {}, setHash() {}, setLocationView() {}, addPreaching() {}, newLocation() {}, editLocation() {}
       });
-      assert.equal(findAll(viewerPage, n => n.hasAttribute('data-action')).length, 0);
+      // The Filters button is a view control, not an edit action.
+      assert.equal(findAll(viewerPage, n => n.hasAttribute('data-action') && n.getAttribute('data-action') !== 'open-filters').length, 0);
       assert.match(viewerPage.textContent, /View-only access/);
     } finally {
       delete globalThis.document;

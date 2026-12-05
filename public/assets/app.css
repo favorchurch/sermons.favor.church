@@ -34,7 +34,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* Focus: always visible, never colour-only. */
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
-main:focus, #sermon-title:focus, #page-title:focus { outline: none; }
+main:focus, #sermon-title:focus, #page-title:focus, .sheet-title:focus { outline: none; }
 .skip-link { position: absolute; left: 12px; top: -60px; background: var(--ink); color: #fff; padding: 10px 14px; border-radius: 8px; z-index: 200; }
 .skip-link:focus { top: 12px; }
 
@@ -329,7 +329,47 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .search-input-wrap .ic { position: absolute; left: 11px; color: var(--muted); pointer-events: none; }
 .input, .select { min-height: 42px; padding: 0 12px; border: 1px solid var(--control-edge); border-radius: 8px; background: #fff; color: var(--ink); min-width: 0; }
 .search-input-wrap .input { width: 100%; padding-left: 36px; }
-.view-switcher button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+/* Icon-only view switch: 44px touch targets, the name is the button's aria-label and title. */
+.view-switcher { flex: none; }
+.view-switcher button { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; }
+.view-switcher button:focus-visible { outline: 3px solid var(--accent-strong); outline-offset: -3px; }
+/* Filters button (phones only) and its bottom sheet. */
+.filters-btn { display: none; flex: none; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid var(--control-edge); border-radius: 8px; background: var(--paper); color: var(--ink); }
+.filters-count { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--accent); color: #fff; font-size: 13px; font-weight: 700; line-height: 1; }
+.filter-sheet { position: fixed; inset: auto 0 0 0; width: 100%; max-width: 480px; max-height: 88vh; max-height: 88dvh; margin: 0 auto; padding: 0; border: 0; border-radius: 18px 18px 0 0; background: var(--paper); color: var(--ink); box-shadow: 0 -12px 40px #1d2f2230; overflow: hidden; }
+.filter-sheet::backdrop { background: #16251b99; }
+body:has(.filter-sheet[open]) { overflow: hidden; }
+.filter-sheet-panel { display: flex; flex-direction: column; max-height: 88vh; max-height: 88dvh; }
+.filter-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 10px 8px 18px; border-bottom: 1px solid var(--line); }
+.sheet-title { font-family: var(--serif); font-size: 19px; font-weight: 500; }
+.sheet-close { display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; color: var(--muted); font-size: 0; }
+.filter-sheet-body { display: grid; gap: 14px; padding: 14px 18px 6px; overflow-y: auto; overscroll-behavior: contain; }
+.sheet-label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 650; color: var(--muted); }
+.filter-sheet .select { display: block; width: 100%; min-height: 44px; font-size: 16px; }
+.filter-sheet .archived-switch { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; }
+.filter-sheet-foot { display: flex; gap: 10px; padding: 12px 16px 16px; border-top: 1px solid var(--line); }
+.filter-sheet-foot .btn { min-height: 44px; }
+.filter-sheet-foot .sheet-done { flex: 1; }
+.filter-bar .filter-right:empty, .filter-places:empty { display: none; }
+.icon-phone { display: none; }
+/* Phones (640px and narrower), every layout: the sort, archived and place controls are in the sheet, so the bar is one row
+   (search and Filters) and the title row carries the view switch, Add preaching and New location as icons. Layouts A and C
+   add their own spacing in themes/browse.css. */
+@media (max-width: 640px) {
+  .filters-btn { display: inline-flex; align-items: center; justify-content: center; }
+  .library .icon-wide { display: none; }
+  .library .icon-phone { display: inline-flex; }
+  .library .page-head { flex-wrap: nowrap; }
+  .library .page-head-actions { flex: none; flex-wrap: nowrap; }
+  .library .page-head-actions .btn { width: 44px; min-width: 44px; padding: 0; justify-content: center; }
+  .library .page-head-actions .btn-label { display: none; }
+  .library .filter-bar { flex-wrap: nowrap; }
+  .library .filter-left { flex-wrap: nowrap; width: 100%; }
+  .library .filter-search { flex: 1 1 0; min-width: 0; max-width: none; }
+  /* With nothing typed or filtered the summary and the count only repeat each other: screen readers keep them. */
+  .library .page-summary, .library .result-count[data-idle] { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .library .results-meta:has(.result-count[data-idle]):not(:has(button)) { margin: 0; min-height: 0; }
+}
 .results-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .results-meta .result-count { margin: 0; }
 .results-actions, .results-search-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }

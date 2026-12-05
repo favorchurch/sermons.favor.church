@@ -650,7 +650,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     const route = currentRoute();
     const signature = `${route.name}|${route.id || ''}|${route.section || ''}|${route.tab || ''}`;
     // Leaving the page a modal was opened on (Back, a typed address) closes it, so it never floats over another view.
-    if (lastSignature !== null && signature !== lastSignature) closeOpenDialogs();
+    if (lastSignature !== null && signature !== lastSignature) { closeOpenDialogs(); state.filterSheetOpen = false; }
     if (signature !== headerSignature) { renderHeader(); headerSignature = signature; }
     const focusKey = document.activeElement?.getAttribute?.('data-focus-key');
     const focused = rememberFocus();
