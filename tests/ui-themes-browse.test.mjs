@@ -561,12 +561,17 @@ test('F25, F27, F29: one centred column for every page, a sticky phone dialog fo
     }
   }
 
-  // F27: on a phone the form message and the actions stick to the bottom of the dialog; on desktop they do not.
+  // F27 / U15: the form message and the actions stick to the bottom of the dialog's scroll area at every width, so
+  // Save is never below the fold of a tall form, and a phone's action row sits side by side to leave room for fields.
   const phone = extractMediaBlock(app, '@media (max-width: 720px)');
-  assert.match(phone, /\.dialog-footer\s*\{[^}]*position:\s*sticky;[^}]*bottom:/);
-  const desktopFooter = app.match(/(?:^|\n)\.dialog-footer\s*\{([^}]*)\}/);
-  assert.ok(desktopFooter, 'base footer rule');
-  assert.doesNotMatch(desktopFooter[1], /sticky/);
+  const footerRule = app.match(/(?:^|\n)\.dialog-footer\s*\{([^}]*)\}/);
+  assert.ok(footerRule, 'base footer rule');
+  assert.match(footerRule[1], /position:\s*sticky;[^}]*bottom:/);
+  assert.doesNotMatch(phone, /\.dialog-footer\s*\{[^}]*position:\s*static/);
+  const dialogRule = app.match(/(?:^|\n)\.dialog\s*\{([^}]*)\}/)[1];
+  assert.match(dialogRule, /max-height:\s*calc\(100dvh/);
+  assert.match(dialogRule, /overflow-y:\s*auto/);
+  assert.doesNotMatch(extractMediaBlock(await readFile(join(root, 'public/assets/themes/other.css'), 'utf8'), '@media (max-width: 720px)'), /\.dialog-actions\s*\{[^}]*flex-direction:\s*column/);
 
   // F29: the rail is full viewport height, its panel is painted down the whole page on desktop,
   // and the phone top bar does not inherit the full height.
