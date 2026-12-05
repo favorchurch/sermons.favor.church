@@ -1,8 +1,8 @@
-// Cover art: spines for the hero shelf, illustrated covers for the grid, and SVG book art
-// and line icons for layouts A and C. All art is decorative (aria-hidden) and built via DOM
-// nodes (never innerHTML) so it stays strict-CSP safe.
+// Cover art: illustrated covers for locations and sermons, thumbnail frames, and SVG line icons.
+// All art is decorative (aria-hidden) and built via DOM nodes (never innerHTML) so it stays strict-CSP safe.
 import { h } from '../dom.js';
 import { coverFor } from '../covers.js';
+import { locationCover } from '../locations-model.js';
 
 // W3C SVG XML namespace URI (not a network URL).
 const SVG_NS = ['http:', '', 'www.w3.org', '2000', 'svg'].join('/');
@@ -28,6 +28,46 @@ function svgEl(tag, attrs = {}, ...children) {
 }
 
 const LINE_ICONS = {
+  library: [
+    ['rect', { x: '3', y: '3', width: '7', height: '7', rx: '1' }],
+    ['rect', { x: '14', y: '3', width: '7', height: '7', rx: '1' }],
+    ['rect', { x: '3', y: '14', width: '7', height: '7', rx: '1' }],
+    ['rect', { x: '14', y: '14', width: '7', height: '7', rx: '1' }]
+  ],
+  pin: [
+    ['path', { d: 'M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z' }],
+    ['circle', { cx: '12', cy: '10', r: '2.5' }]
+  ],
+  church: [
+    ['path', { d: 'M12 2v5' }],
+    ['path', { d: 'M9 4h6' }],
+    ['path', { d: 'M12 7l7 6v8H5v-8l7-6Z' }],
+    ['path', { d: 'M9 21v-5h6v5' }],
+    ['path', { d: 'M2 21h20' }]
+  ],
+  settings: [
+    ['circle', { cx: '12', cy: '12', r: '3' }],
+    ['path', { d: 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z' }]
+  ],
+  book: [
+    ['rect', { x: '5', y: '3', width: '14', height: '18', rx: '2' }],
+    ['path', { d: 'M5 17h14' }],
+    ['path', { d: 'M9 7h6' }]
+  ],
+  file: [
+    ['path', { d: 'M6 3h8l5 5v13H6Z' }],
+    ['path', { d: 'M14 3v6h5' }],
+    ['path', { d: 'M9 14h7' }],
+    ['path', { d: 'M9 17h5' }]
+  ],
+  rail: [
+    ['rect', { x: '3', y: '4', width: '18', height: '16', rx: '2' }],
+    ['path', { d: 'M9 4v16' }]
+  ],
+  top: [
+    ['rect', { x: '3', y: '4', width: '18', height: '16', rx: '2' }],
+    ['path', { d: 'M3 9h18' }]
+  ],
   plus: [
     ['path', { d: 'M12 5v14' }],
     ['path', { d: 'M5 12h14' }]
@@ -35,6 +75,16 @@ const LINE_ICONS = {
   search: [
     ['circle', { cx: '11', cy: '11', r: '7' }],
     ['path', { d: 'm20 20-3.5-3.5' }]
+  ],
+  panelLeftOpen: [
+    ['rect', { x: '3', y: '3', width: '18', height: '18', rx: '2' }],
+    ['path', { d: 'M9 3v18' }],
+    ['path', { d: 'm14 9 3 3-3 3' }]
+  ],
+  panelLeftClose: [
+    ['rect', { x: '3', y: '3', width: '18', height: '18', rx: '2' }],
+    ['path', { d: 'M9 3v18' }],
+    ['path', { d: 'm16 15-3-3 3-3' }]
   ],
   chevronLeft: [
     ['path', { d: 'm15 18-6-6 6-6' }]
@@ -75,12 +125,6 @@ const LINE_ICONS = {
     ['rect', { x: '14', y: '4', width: '7', height: '7', rx: '1' }],
     ['rect', { x: '3', y: '14', width: '7', height: '7', rx: '1' }],
     ['rect', { x: '14', y: '14', width: '7', height: '7', rx: '1' }]
-  ],
-  calendar: [
-    ['rect', { x: '3', y: '4', width: '18', height: '18', rx: '2' }],
-    ['path', { d: 'M16 2v4' }],
-    ['path', { d: 'M8 2v4' }],
-    ['path', { d: 'M3 10h18' }]
   ]
 };
 
@@ -115,29 +159,6 @@ export function brandMarkArt(size = 40) {
   svgEl('rect', { x: '18.6', y: '9.4', width: '4.6', height: '15', rx: '1', transform: 'rotate(14 20.9 24)', fill: '#eef4ea' }),
   svgEl('path', { d: 'M13.6 6.5h2.2v6.4l-1.1-1-1.1 1z', fill: 'var(--book-ribbon)' }),
   svgEl('rect', { x: '5', y: '24', width: '22', height: '2.4', rx: '1.2', fill: 'var(--book-shelf)' }));
-}
-
-/** Compact architectural bookshelf illustration for the Library header in layouts A and C. */
-export function shelfBooksArt({ width = 108, height = 44 } = {}) {
-  return svgEl('svg', {
-    class: 'shelf-art',
-    width,
-    height,
-    viewBox: '0 0 108 44',
-    'aria-hidden': 'true'
-  },
-  svgEl('rect', { x: '10', y: '10', width: '11', height: '28', rx: '2', fill: 'var(--book-moss-bg)' }),
-  svgEl('rect', { x: '12', y: '14', width: '7', height: '1.2', rx: '.6', fill: 'var(--book-moss-fg)', opacity: '.55' }),
-  svgEl('rect', { x: '23', y: '6', width: '12', height: '32', rx: '2', fill: 'var(--book-linen-bg)', stroke: 'var(--theme-line)', 'stroke-width': '.75' }),
-  svgEl('path', { d: 'M27.5 6h3v9.5l-1.5-1.4-1.5 1.4z', fill: 'var(--book-ribbon)' }),
-  svgEl('rect', { x: '37', y: '12', width: '10', height: '26', rx: '2', fill: 'var(--book-night-bg)' }),
-  svgEl('rect', { x: '39', y: '16', width: '6', height: '1.2', rx: '.6', fill: 'var(--book-night-fg)', opacity: '.5' }),
-  svgEl('rect', { x: '49', y: '8', width: '12', height: '30', rx: '2', fill: 'var(--book-sage-bg)' }),
-  svgEl('rect', { x: '51', y: '12', width: '8', height: '1.2', rx: '.6', fill: 'var(--book-sage-fg)', opacity: '.45' }),
-  svgEl('rect', { x: '63', y: '11', width: '11', height: '27', rx: '2', fill: 'var(--book-pine-bg)' }),
-  svgEl('rect', { x: '78', y: '11', width: '10', height: '27', rx: '2', transform: 'rotate(13 83 38)', fill: 'var(--book-clay-bg)' }),
-  svgEl('rect', { x: '4', y: '38', width: '100', height: '4', rx: '2', fill: 'var(--book-clay-bg)' }),
-  svgEl('rect', { x: '4', y: '38', width: '100', height: '1.2', rx: '.6', fill: 'var(--book-shelf)', opacity: '.28' }));
 }
 
 /** Calm open-book & shelf illustration for empty states in layouts A and C. */
@@ -209,17 +230,60 @@ export function coverArt(sermon) {
     h('span', { class: 'cover-series' }, sermon.series_name || sermon.title));
 }
 
-/** Decorative shelf for the hero. Pads with blank spines so an empty library still looks like a shelf. */
-export function shelf(sermons) {
-  const picks = sermons.slice(0, 7);
-  const blanks = Math.max(0, 7 - picks.length);
-  return h('div', { class: 'books-figure', 'aria-hidden': 'true' },
-    h('div', { class: 'books-shelf' },
-      ...picks.map(sermon => {
-        const cover = coverFor(sermon);
-        return h('div', { class: `book-spine cover-${cover.palette}`, style: { '--spine-height': cover.height + '%', '--tilt': cover.tilt + 'deg' } },
-          h('i'), h('span', null, sermon.title.slice(0, 28)));
-      }),
-      ...Array.from({ length: blanks }, (_, i) => h('div', { class: `book-spine cover-${['sage', 'linen', 'moss'][i % 3]}`, style: { '--spine-height': (78 + i * 5) + '%', '--tilt': '0deg' } }, h('i')))),
-    h('div', { class: 'shelf-base' }));
+/** Location thumbnail URL when the place has a stored thumbnail, or null. */
+export function thumbnailSrc(place, client) {
+  if (!place || place.isFallback || !place.has_thumbnail || !client?.placeThumbnailHref) return null;
+  return client.placeThumbnailHref(place.id, place.thumbnail_updated_at || place.updated_at || '');
+}
+
+/**
+ * Illustrated cover or uploaded photo for a location card.
+ * `titleNode` sits inside the cover area so the location name renders directly over the art (matching the prototype).
+ */
+export function locationCoverArt(place, client, titleNode = null) {
+  const { palette, motif } = locationCover(place);
+  const src = thumbnailSrc(place, client);
+  const icon = place?.isFallback ? 'pin' : 'church';
+  if (src) {
+    return h('div', { class: 'bookcover location-cover has-photo' },
+      h('img', { class: 'location-cover-img', src, alt: '' }),
+      h('span', { class: 'location-cover-scrim', 'aria-hidden': 'true' }),
+      h('span', { class: 'location-cover-icon', 'aria-hidden': 'true' }, lineIcon(icon, 22)),
+      titleNode);
+  }
+  return h('div', { class: `bookcover location-cover cover-${palette} motif-${motif}` },
+    h('span', { class: 'cover-line', 'aria-hidden': 'true' }),
+    h('span', { class: 'cover-art', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
+    h('span', { class: 'cover-edge', 'aria-hidden': 'true' }),
+    h('span', { class: 'location-cover-icon', 'aria-hidden': 'true' }, lineIcon(icon, 22)),
+    titleNode);
+}
+
+/** Compact square location thumbnail for quick rows, heroes and management tables. */
+export function locationMiniArt(place, client, { size = 'sm' } = {}) {
+  const { palette, motif } = locationCover(place);
+  const src = thumbnailSrc(place, client);
+  const icon = place?.isFallback ? 'pin' : 'church';
+  const cls = `location-mini location-mini-${size}${src ? ' has-photo' : ` cover-${palette}`}`;
+  if (src) {
+    // Same treatment as the card cover: the photo under the dark scrim, so a thumbnail reads as the card does.
+    return h('span', { class: cls, 'aria-hidden': 'true' },
+      h('img', { class: 'location-mini-img', src, alt: '' }),
+      h('span', { class: 'location-cover-scrim' }));
+  }
+  return miniPattern(cls, motif, lineIcon(icon, size === 'lg' ? 24 : 18));
+}
+
+/** The card cover's pattern (motif art and spine edge) scaled into a mini thumbnail, with the icon on top. */
+function miniPattern(cls, motif, icon) {
+  return h('span', { class: `${cls} motif-${motif}`, 'aria-hidden': 'true' },
+    h('span', { class: 'cover-art' }, h('i'), h('i'), h('i')),
+    h('span', { class: 'cover-edge' }),
+    icon);
+}
+
+/** Compact square sermon cover for location-history quick rows. */
+export function sermonMiniArt(sermon) {
+  const cover = coverFor(sermon);
+  return miniPattern(`location-mini location-mini-sm cover-${cover.palette}`, cover.motif, lineIcon('book', 18));
 }

@@ -6,22 +6,100 @@ import { fileURLToPath } from 'node:url';
 import { handleRequest } from '../src/auth/app.ts';
 import { randomToken, sha256, SESSION_COOKIE } from '../src/auth/security.ts';
 import { DatabaseMock } from '../tests/helpers/d1.mjs';
-import { PREVIEW_OWNER, seedPreviewData } from './theme-preview-data.mjs';
+import { PREVIEW_OWNER, PREVIEW_PDF_KEY, seedPreviewData } from './theme-preview-data.mjs';
 
 const root = resolve(fileURLToPath(new URL('../public/', import.meta.url)));
 const mime = { '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
 
 const LAYOUTS = ['a', 'c', 'original'];
-const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace'];
+// The preview session never expires (9999-12-31). A full visual capture can run for over an hour, and a session that
+// lapsed mid-run would send every later state to the sign-in screen.
+export const PREVIEW_SESSION_EXPIRES_AT = 253402300799;
+export const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'slow', 'denied', 'blank', 'save-error', 'fresh', 'many'];
+/** The slow fixture holds every write for this long, so the pending state of a form can be captured. */
+const SLOW_WRITE_MS = 3500;
+// A 1x1 sage PNG: the preview's one seeded location thumbnail (stretched by the covers).
+const PREVIEW_THUMBNAIL = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
+// A 16x16 moss-to-gold PNG that ?preview_file=thumb-valid offers as a freshly chosen upload.
+const PREVIEW_UPLOAD_PNG = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAm0lEQVR4nGNwzw70zgn0zwsMLgiKKAqKKQlKKAtOrQjOrArOrQkpqgspqw+tagytaw5tbg1rbw9jIEl1d2cYA0mqJ3SHM5CkekpvOANJqmf0hzOQpHruxAgGklQvnBTBQJLqpVMiGUhSvXJaJANJqtfNiGQgSfWmWVEMJKneNieKgSTVu+dFMZCkev+CaAaSVB9eFM1AkuoTS2IAP4hkKZMYldgAAAAASUVORK5CYII=';
+const PREVIEW_THUMBNAIL_PLACE = 'd1000000-0000-4000-8000-000000000002';
+// A one-page blank PDF stored for the seeded PDF notes version, so its notes link opens a real file.
+const PREVIEW_PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
 const FIXTURE_COOKIE = 'sb_preview';
 const LAYOUT_COOKIE = 'sb_layout';
 /** The library list calls the Library view makes: GET /api/workspaces/<id>/sermons and /events. */
 const LIBRARY_LIST = /^\/api\/workspaces\/[^/]+\/(?:sermons|events)\/?$/;
-
 // The loading fixture holds the library list in the browser, never on the server: a script placed ahead of the app
 // swaps fetch for one whose library list calls never settle. No server request stays open, so the page reaches load
 // and network idle while the loading screen stays up. It is a same-origin file because the app CSP is script-src 'self'.
 const LOADING_STUB_PATH = '/__preview/loading-stub.js';
+// ?preview_rail=collapsed|expanded sets the stored side rail state before the app starts, so a capture does not depend on the page before it.
+const RAIL_STATES = ['collapsed', 'expanded'];
+const railStubPath = state => `/__preview/rail-${state}.js`;
+// ?preview_focus=<target> puts keyboard-style focus on one navigation control once the app has rendered, so a capture
+// can show its focus ring and tooltip (Office states cannot press Tab). A script focus before any click matches
+// :focus-visible, the same as Tab. The control is focused again for a few seconds if a re-render replaces it.
+export const FOCUS_TARGETS = {
+  'nav-library': '[data-nav=library]',
+  'nav-search': '[data-nav=search]',
+  'nav-locations': '[data-nav=locations]',
+  'nav-settings': '[data-nav=settings]',
+  'rail-toggle': '[data-action=toggle-rail]',
+  'quick-layout': '[data-quick-layout]',
+  'library-location': '[data-view=locations] a[href^="#/locations/"]',
+  'history-row': '[data-view=location-history] a[href^="#/sermons/"]',
+  // Settings > Layout: the first card that is not the chosen one, and the chosen one, so selected and focused can be told apart.
+  'layout-card': '[data-layout-option][aria-pressed="false"]',
+  'layout-card-selected': '[data-layout-option][aria-pressed="true"]'
+};
+const focusStubPath = target => `/__preview/focus-${target}.js`;
+// ?preview_file=<kind> chooses a file for the next thumbnail or PDF notes input that opens in a dialog, so a capture can show the
+// client-side checks (Office states cannot use a file picker). The file goes through the input's own change event, so
+// the app's real checks run: a thumbnail is checked and previewed at once, PDF notes are checked on Save. It fills the
+// first matching field of the page load only. Each kind is one fixed synthetic file; nothing else is accepted.
+export const FILE_KINDS = {
+  'thumb-bad-type': { input: 'thumbnail', name: 'notes.gif', type: 'image/gif', bytes: 64 },
+  'thumb-too-large': { input: 'thumbnail', name: 'large-photo.png', type: 'image/png', bytes: 2 * 1024 * 1024 + 1 },
+  'thumb-valid': { input: 'thumbnail', name: 'hall.png', type: 'image/png', png: true },
+  'pdf-bad-type': { input: 'pdf', name: 'notes.docx', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', bytes: 64 },
+  'pdf-too-large': { input: 'pdf', name: 'long-notes.pdf', type: 'application/pdf', bytes: 10 * 1024 * 1024 + 1 },
+  'pdf-valid': { input: 'pdf', name: 'grace-notes.pdf', type: 'application/pdf', pdf: true }
+};
+const fileStubPath = kind => `/__preview/file-${kind}.js`;
+const fileStub = kind => `const kind = ${JSON.stringify(FILE_KINDS[kind])};
+const PNG = ${JSON.stringify(PREVIEW_UPLOAD_PNG)};
+const PDF = ${JSON.stringify(PREVIEW_PDF.toString('latin1'))};
+const body = () => (kind.png ? Uint8Array.from(atob(PNG), c => c.charCodeAt(0))
+  : kind.pdf ? Uint8Array.from(PDF, c => c.charCodeAt(0)) : new Uint8Array(kind.bytes));
+const make = () => new File([body()], kind.name, { type: kind.type });
+const timer = setInterval(() => {
+  const input = document.querySelector(${JSON.stringify(`dialog[open] input[type=file][name=${FILE_KINDS[kind].input}]`)});
+  if (!input || input.dataset.previewFile) return;
+  input.dataset.previewFile = 'set';
+  clearInterval(timer);
+  const transfer = new DataTransfer();
+  transfer.items.add(make());
+  input.files = transfer.files;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}, 100);
+setTimeout(() => clearInterval(timer), 60000);
+`;
+const focusStub = target => `const selector = ${JSON.stringify(FOCUS_TARGETS[target])};
+let started = 0;
+const stop = () => clearInterval(timer);
+const timer = setInterval(() => {
+  const el = document.querySelector(selector);
+  if (el && document.querySelector('main [data-view]')) {
+    started ||= Date.now();
+    if (document.activeElement !== el) el.focus({ focusVisible: true });
+  }
+  if (started && Date.now() - started > 3000) stop();
+}, 100);
+setTimeout(stop, 20000);
+addEventListener('pointerdown', stop, { once: true });
+addEventListener('keydown', stop, { once: true });
+`;
+const railStub = state => `try { localStorage.setItem('sb_rail', '${state}'); } catch { /* storage blocked */ }\n`;
 const LOADING_STUB = `const libraryList = ${LIBRARY_LIST};
 const realFetch = window.fetch.bind(window);
 window.fetch = (input, init) => {
@@ -62,12 +140,43 @@ export async function createPreviewServer(options = {}) {
   const settings = { port: 4181, signedOut: false, layout: 'a', empty: false, ...options };
   const origin = 'https://preview.example.test';
 
+  function memoryBucket() {
+    const objects = new Map();
+    return {
+      async head(key) { return objects.has(key) ? { size: objects.get(key).bytes.byteLength } : null; },
+      async get(key) {
+        const entry = objects.get(key);
+        if (!entry) return null;
+        return { body: entry.bytes, size: entry.bytes.byteLength, httpMetadata: entry.httpMetadata };
+      },
+      async put(key, value, opts = {}) {
+        const bytes = value instanceof Uint8Array ? value : new Uint8Array(typeof value === 'string' ? Buffer.from(value) : await new Response(value).arrayBuffer());
+        objects.set(key, { bytes, httpMetadata: opts.httpMetadata || {} });
+      },
+      async delete(key) { objects.delete(key); }
+    };
+  }
+
   async function openFixture(store, layout) {
     const db = new DatabaseMock();
-    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace' });
+    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store === 'blank', many: store === 'many', role: store === 'viewer' ? 'viewer' : 'owner' });
     const token = randomToken();
-    db.execute('INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES (?,?,?)', [await sha256(token), PREVIEW_OWNER.id, Math.floor(Date.now() / 1000) + 3600]);
-    return { db, token, keepSaved: false };
+    db.execute('INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES (?,?,?)', [await sha256(token), PREVIEW_OWNER.id, PREVIEW_SESSION_EXPIRES_AT]);
+    const bucket = memoryBucket();
+    if (store !== 'empty' && store !== 'no-workspace') await seedThumbnail(db, bucket);
+    if (db.query('SELECT 1 FROM sermon_versions WHERE r2_object_key = ?', [PREVIEW_PDF_KEY]).length) {
+      await bucket.put(PREVIEW_PDF_KEY, PREVIEW_PDF, { httpMetadata: { contentType: 'application/pdf' } });
+    }
+    return { db, bucket, token, keepSaved: false };
+  }
+
+  /** Lakeside Hall gets a stored thumbnail, so the cards, the edit dialog and its Remove thumbnail button can be seen. */
+  async function seedThumbnail(db, bucket) {
+    const place = db.query('SELECT workspace_id FROM places WHERE id = ?', [PREVIEW_THUMBNAIL_PLACE])[0];
+    if (!place) return;
+    const key = `workspaces/${place.workspace_id}/places/${PREVIEW_THUMBNAIL_PLACE}/thumbnail-preview.png`;
+    await bucket.put(key, PREVIEW_THUMBNAIL, { httpMetadata: { contentType: 'image/png' } });
+    db.execute("UPDATE places SET thumbnail_key = ?, thumbnail_content_type = 'image/png', thumbnail_updated_at = CURRENT_TIMESTAMP, thumbnail_version = 1 WHERE id = ?", [key, PREVIEW_THUMBNAIL_PLACE]);
   }
 
   // Each fixture that needs different data gets its own database, opened on first use.
@@ -76,13 +185,13 @@ export async function createPreviewServer(options = {}) {
   const primary = await openFixture(defaultStore, settings.layout);
   const stores = new Map([[defaultStore, primary]]);
   const fixtureFor = (name, layout) => {
-    const store = name === 'empty' || name === 'no-workspace' ? name : defaultStore;
+    const store = ['empty', 'no-workspace', 'viewer', 'slow', 'blank', 'fresh', 'save-error', 'many'].includes(name) ? name : defaultStore;
     if (!stores.has(store)) stores.set(store, openFixture(store, layout));
     return stores.get(store);
   };
 
-  const env = db => ({
-    DB: db, PUBLIC_ORIGIN: origin, GOOGLE_CLIENT_ID: 'preview-client.apps.googleusercontent.com',
+  const env = fixture => ({
+    DB: fixture.db, PRIVATE_PDFS: fixture.bucket, PUBLIC_ORIGIN: origin, GOOGLE_CLIENT_ID: 'preview-client.apps.googleusercontent.com',
     GOOGLE_CLIENT_SECRET: 'preview-only-secret',
     ASSETS: { async fetch(request) {
       const url = new URL(request.url);
@@ -108,6 +217,33 @@ export async function createPreviewServer(options = {}) {
       const queryLayout = url.searchParams.get('preview_layout');
       if (queryFixture !== null && !FIXTURES.includes(queryFixture)) return plain(outgoing, 400, 'Unknown preview fixture');
       if (queryLayout !== null && !LAYOUTS.includes(queryLayout)) return plain(outgoing, 400, 'Unknown preview layout');
+      const queryRail = url.searchParams.get('preview_rail');
+      if (queryRail !== null && !RAIL_STATES.includes(queryRail)) return plain(outgoing, 400, 'Unknown preview rail state');
+      const queryFocus = url.searchParams.get('preview_focus');
+      if (queryFocus !== null && !Object.hasOwn(FOCUS_TARGETS, queryFocus)) return plain(outgoing, 400, 'Unknown preview focus target');
+      const queryFile = url.searchParams.get('preview_file');
+      if (queryFile !== null && !Object.hasOwn(FILE_KINDS, queryFile)) return plain(outgoing, 400, 'Unknown preview file');
+      const fileStubMatch = Object.keys(FILE_KINDS).find(kind => url.pathname === fileStubPath(kind));
+      if (incoming.method === 'GET' && fileStubMatch) {
+        return outgoing.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(fileStub(fileStubMatch));
+      }
+      const focusStubMatch = Object.keys(FOCUS_TARGETS).find(target => url.pathname === focusStubPath(target));
+      if (incoming.method === 'GET' && focusStubMatch) {
+        return outgoing.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(focusStub(focusStubMatch));
+      }
+      const railStubMatch = RAIL_STATES.find(state => url.pathname === railStubPath(state));
+      if (incoming.method === 'GET' && railStubMatch) {
+        return outgoing.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(railStub(railStubMatch));
+      }
+      // The slow fixture starts from fresh data on each page load, so a save captured at one size can be captured again
+      // at the next (a second "Saved Hall" would otherwise be a duplicate name).
+      // The fresh fixture does the same without the delay, so a completed save that takes several writes is captured quickly.
+      if (incoming.method === 'GET' && url.pathname === '/' && (queryFixture === 'slow' || queryFixture === 'fresh') && stores.has(queryFixture)) {
+        const old = stores.get(queryFixture);
+        stores.delete(queryFixture);
+        // Close the replaced database once any slow write still running against it has finished.
+        setTimeout(() => Promise.resolve(old).then(fixture => fixture.db.close()).catch(() => {}), SLOW_WRITE_MS + 1000).unref?.();
+      }
       const cookieFixture = readCookie(incoming.headers.cookie, FIXTURE_COOKIE);
       const cookieLayout = readCookie(incoming.headers.cookie, LAYOUT_COOKIE);
       const fixtureName = queryFixture ?? (FIXTURES.includes(cookieFixture) ? cookieFixture : 'default');
@@ -134,6 +270,14 @@ export async function createPreviewServer(options = {}) {
 
       if (incoming.method === 'GET' && LIBRARY_LIST.test(url.pathname)) {
         if (fixtureName === 'error') return outgoing.writeHead(500, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ error: 'preview_error' }));
+        if (fixtureName === 'denied') return outgoing.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ error: 'forbidden' }));
+      }
+
+      // The save-error fixture fails every API write (except saving the layout choice) with a server error before it
+      // reaches the database, so a form's save-failure message can be captured. It also has its own copy of the data.
+      if (fixtureName === 'save-error' && !['GET', 'HEAD'].includes(incoming.method) && url.pathname.startsWith('/api/')
+        && !(incoming.method === 'PATCH' && url.pathname === '/api/me')) {
+        return outgoing.writeHead(500, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ error: 'preview_error' }));
       }
 
       if (incoming.method === 'GET' && url.pathname === LOADING_STUB_PATH) {
@@ -144,7 +288,8 @@ export async function createPreviewServer(options = {}) {
       for await (const chunk of incoming) chunks.push(chunk);
       const body = chunks.length ? Buffer.concat(chunks) : undefined;
       const request = new Request(origin + incoming.url, { method: incoming.method, headers, body });
-      const response = await handleRequest(request, env(fixture.db));
+      if (fixtureName === 'slow' && incoming.method !== 'GET' && incoming.method !== 'HEAD' && url.pathname.startsWith('/api/workspaces/')) await new Promise(done => setTimeout(done, SLOW_WRITE_MS));
+      const response = await handleRequest(request, env(fixture));
       if (incoming.method === 'PATCH' && url.pathname === '/api/me' && response.status === 200) fixture.keepSaved = true;
       const responseHeaders = Object.fromEntries(response.headers);
       delete responseHeaders['content-length'];
@@ -157,8 +302,9 @@ export async function createPreviewServer(options = {}) {
       if (queryLayout !== null) setCookies.push(`${LAYOUT_COOKIE}=${queryLayout}; Path=/; SameSite=Lax; Max-Age=3600`);
       if (setCookies.length) responseHeaders['set-cookie'] = setCookies;
       let payload = Buffer.from(await response.arrayBuffer());
-      if (fixtureName === 'loading' && (response.headers.get('content-type') || '').startsWith('text/html')) {
-        payload = Buffer.from(payload.toString('utf8').replace('<head>', () => `<head><script src="${LOADING_STUB_PATH}"></script>`));
+      if ((response.headers.get('content-type') || '').startsWith('text/html')) {
+        const stubs = [fixtureName === 'loading' ? LOADING_STUB_PATH : null, queryRail ? railStubPath(queryRail) : null, queryFocus ? focusStubPath(queryFocus) : null, queryFile ? fileStubPath(queryFile) : null].filter(Boolean);
+        if (stubs.length) payload = Buffer.from(payload.toString('utf8').replace('<head>', () => `<head>${stubs.map(path => `<script src="${path}"></script>`).join('')}`));
       }
       outgoing.writeHead(response.status, { ...responseHeaders, 'x-content-type-options': 'nosniff' });
       outgoing.end(incoming.method === 'HEAD' ? undefined : payload);
@@ -177,6 +323,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const options = parseArgs(process.argv.slice(2));
     const { server, db } = await createPreviewServer(options);
     server.on('close', () => db.close());
+    server.once('error', error => { console.error(error instanceof Error ? error.message : 'Unable to start theme preview'); db.close(); process.exitCode = 1; });
     server.listen(options.port, '127.0.0.1', () => console.log(`Theme preview at http://127.0.0.1:${options.port}/ (${options.signedOut ? 'signed out' : 'preview owner'}, layout ${options.layout}${options.empty ? ', empty' : ''})`));
     for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => server.close());
   } catch (error) {

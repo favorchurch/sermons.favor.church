@@ -4,7 +4,10 @@ import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request as httpRequest } from 'node:http';
-import { createPreviewServer, parseArgs } from '../scripts/theme-preview.mjs';
+import { createPreviewServer, FOCUS_TARGETS, parseArgs } from '../scripts/theme-preview.mjs';
+import * as previewModule from '../scripts/theme-preview.mjs';
+import { runInNewContext } from 'node:vm';
+import { validateThumbnailFile } from '../public/assets/js/locations-model.js';
 import { PREVIEW_OWNER } from '../scripts/theme-preview-data.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
@@ -32,7 +35,8 @@ test('preview routes through the real handler, has prototype seed data, and reje
     assert.match(await shell.text(), /assets\/js\/main\.js/);
     assert.equal((await fetch(base + '/assets/fonts/inter-latin.woff2')).status, 200);
     assert.equal(db.query('SELECT COUNT(*) AS n FROM workspaces')[0].n, 2);
-    assert.equal(db.query('SELECT COUNT(*) AS n FROM sermons')[0].n, 12);
+    assert.equal(db.query('SELECT COUNT(*) AS n FROM sermons')[0].n, 13);
+    assert.equal(db.query('SELECT COUNT(*) AS n FROM sermons WHERE archived_at IS NOT NULL')[0].n, 1, 'one archived sermon, for the Include archived switch');
     assert.ok(db.query("SELECT COUNT(DISTINCT substr(preached_on,1,7)) AS n FROM preaching_events WHERE preached_on LIKE '2026-%'")[0].n >= 4);
     assert.ok(db.query('SELECT COUNT(*) AS n FROM places')[0].n >= 4);
     assert.ok(db.query('SELECT COUNT(*) AS n FROM note_texts')[0].n >= 12);
@@ -40,6 +44,66 @@ test('preview routes through the real handler, has prototype seed data, and reje
     const rejected = await new Promise((resolve, reject) => httpRequest({ hostname: '127.0.0.1', port: address.port, path: '/', headers: { host: `attacker.test:${address.port}` } }, response => { response.resume(); resolve(response); }).on('error', reject).end());
     assert.equal(rejected.statusCode, 421);
     assert.match(rejected.headers['content-type'], /text\/plain/);
+  } finally { await new Promise(resolve => server.close(resolve)); db.close(); }
+});
+
+test('the preview session outlives a long capture: requests after the real session TTL still render the signed-in app', async t => {
+  const { server, db } = await createPreviewServer({ layout: 'a' });
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    assert.equal((await fetch(base + '/api/me')).status, 200, 'signed in at the start');
+    // Open a lazily created fixture before the clock moves, as a long capture does.
+    assert.equal((await fetch(base + '/api/me?preview=viewer')).status, 200);
+    // Jump past both the old one-hour preview session and the app's seven-day session.
+    const later = Date.now() + 8 * 24 * 60 * 60 * 1000;
+    t.mock.timers.enable({ apis: ['Date'], now: later });
+    for (const fixture of ['default', 'viewer']) {
+      const me = await fetch(`${base}/api/me?preview=${fixture}`);
+      assert.equal(me.status, 200, `${fixture}: still signed in after the session TTL`);
+      assert.equal((await me.json()).account.email_normalized, PREVIEW_OWNER.email);
+    }
+    assert.equal((await fetch(base + '/api/workspaces?preview=default')).status, 200, 'app data still loads after the session TTL');
+  } finally { t.mock.timers.reset(); await new Promise(resolve => server.close(resolve)); db.close(); }
+});
+
+test('preview_focus focuses a listed nav control, unknown targets fail, the slow fixture resets per page load, and Sermon 1 has PDF notes', async () => {
+  const { server, db } = await createPreviewServer({ layout: 'a' });
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const page = await (await fetch(base + '/?preview=default&preview_focus=nav-search')).text();
+    assert.match(page, /<script src="\/__preview\/focus-nav-search\.js"><\/script>/);
+    const stub = await fetch(base + '/__preview/focus-nav-search.js');
+    assert.equal(stub.status, 200);
+    assert.match(stub.headers.get('content-type'), /javascript/);
+    assert.match(await stub.text(), /"\[data-nav=search\]"/);
+    assert.equal((await fetch(base + '/?preview_focus=%5Bonclick%5D')).status, 400, 'only listed targets');
+    assert.doesNotMatch(await (await fetch(base + '/?preview=default')).text(), /__preview\/focus-/);
+
+    const pdf = db.query("SELECT r2_object_key FROM sermon_versions WHERE sermon_id = 'b1000000-0000-4000-8000-000000000001' AND source_type = 'pdf'");
+    assert.equal(pdf.length, 1, 'Grace Enough for Today has stored PDF notes');
+    const listed = await (await fetch(base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/sermons')).json();
+    const find = value => (Array.isArray(value) ? value.map(find).find(Boolean)
+      : value && typeof value === 'object' ? (value.id === 'b1000000-0000-4000-8000-000000000001' && 'has_pdf' in value ? value : Object.values(value).map(find).find(Boolean)) : null);
+    assert.equal(find(listed)?.has_pdf, true, 'the API reports its PDF notes, so history shows the indicator');
+
+    const stored = await fetch(base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/sermons/b1000000-0000-4000-8000-000000000001/versions/e1000000-0000-4000-8000-000000000101/pdf');
+    assert.equal(stored.status, 200, 'the seeded PDF notes open');
+    assert.match(stored.headers.get('content-type') || '', /application\/pdf/);
+    assert.match(Buffer.from(await stored.arrayBuffer()).toString('latin1', 0, 5), /^%PDF-/);
+    for (const target of Object.keys(FOCUS_TARGETS)) assert.equal((await fetch(base + '/__preview/focus-' + target + '.js')).status, 200, target);
+
+    // A location created in the slow fixture is gone after the next page load, so the save can be captured again.
+    await fetch(base + '/?preview=slow');
+    const created = await fetch(base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/places', {
+      method: 'POST', headers: { 'content-type': 'application/json', cookie: 'sb_preview=slow' }, body: JSON.stringify({ display_name: 'Reset Hall' })
+    });
+    assert.equal(created.status, 201);
+    const places = async () => (await (await fetch(base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/places', { headers: { cookie: 'sb_preview=slow' } })).json());
+    assert.match(JSON.stringify(await places()), /Reset Hall/);
+    await fetch(base + '/?preview=slow');
+    assert.doesNotMatch(JSON.stringify(await places()), /Reset Hall/);
   } finally { await new Promise(resolve => server.close(resolve)); db.close(); }
 });
 
@@ -66,5 +130,158 @@ test('signed-out and empty preview modes work, and src never imports the preview
   const files = await walk(resolve(repo, 'src'));
   for (const path of files.filter(path => /\.(?:[cm]?js|tsx?)$/.test(path))) {
     assert.doesNotMatch(await readFile(path, 'utf8'), /theme-preview(?:-data)?\.mjs/, `${path.slice(repo.length + 1)} imports preview code`);
+  }
+});
+
+/** Runs a served preview_file stub against a dialog file input stand-in; returns the input after two timer ticks. */
+function runFileStub(code, inputName) {
+  let tick = null;
+  const input = { dataset: {}, files: null, events: [], dispatchEvent(event) { this.events.push(event.type); } };
+  const document = { querySelector: selector => (selector === `dialog[open] input[type=file][name=${inputName}]` ? input : null) };
+  class DataTransfer { constructor() { const list = []; this.items = { add: file => list.push(file) }; this.files = list; } }
+  runInNewContext(code, { document, DataTransfer, File, Event, Uint8Array, atob, setInterval: fn => { tick = fn; return 1; }, clearInterval() {}, setTimeout() {} });
+  assert.equal(typeof tick, 'function', 'the stub polls for the input');
+  tick(); tick();
+  return input;
+}
+
+test('preview_file feeds each listed synthetic file through the dialog input once, the app checks reject or accept it as named, and unknown kinds are refused', async () => {
+  const FILE_KINDS = previewModule.FILE_KINDS;
+  assert.ok(FILE_KINDS, 'FILE_KINDS is exported');
+  const { validatePdfFile } = await import('../public/assets/js/views/dialogs.js');
+  assert.equal(typeof validatePdfFile, 'function', 'the add-preaching PDF check is exported');
+  const { server, db } = await createPreviewServer({ layout: 'a' });
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const page = await (await fetch(base + '/?preview=default&preview_file=thumb-too-large')).text();
+    assert.match(page, /<script src="\/__preview\/file-thumb-too-large\.js"><\/script>/);
+    assert.doesNotMatch(await (await fetch(base + '/?preview=default')).text(), /__preview\/file-/);
+    assert.equal((await fetch(base + '/?preview_file=%2Fetc%2Fpasswd')).status, 400, 'only listed kinds');
+    const expected = {
+      'thumb-bad-type': [validateThumbnailFile, /PNG, JPEG or WebP/],
+      'thumb-too-large': [validateThumbnailFile, /2 MB or smaller/],
+      'thumb-valid': [validateThumbnailFile, ''],
+      'pdf-bad-type': [validatePdfFile, /not a PDF/],
+      'pdf-too-large': [validatePdfFile, /10 MB or smaller/],
+      'pdf-valid': [validatePdfFile, '']
+    };
+    assert.deepEqual(Object.keys(FILE_KINDS).sort(), Object.keys(expected).sort());
+    for (const [kind, [check, outcome]] of Object.entries(expected)) {
+      const stub = await fetch(base + '/__preview/file-' + kind + '.js');
+      assert.equal(stub.status, 200, kind);
+      assert.match(stub.headers.get('content-type'), /javascript/);
+      const input = runFileStub(await stub.text(), FILE_KINDS[kind].input);
+      assert.deepEqual(input.events, ['change'], kind + ': one change event, not repeated on the next tick');
+      assert.equal(input.dataset.previewFile, 'set');
+      const [file] = input.files;
+      assert.equal(file.name, FILE_KINDS[kind].name, kind);
+      assert.equal(file.type, FILE_KINDS[kind].type, kind);
+      if (outcome === '') assert.equal(check(file), '', kind + ' is accepted');
+      else assert.match(check(file), outcome, kind + ' is refused');
+      const head = Buffer.from(await file.slice(0, 5).arrayBuffer());
+      if (kind === 'thumb-valid') assert.equal(head.toString('latin1', 1, 4), 'PNG', 'a real PNG');
+      if (kind === 'pdf-valid') assert.equal(head.toString('latin1'), '%PDF-', 'a real PDF');
+    }
+    assert.equal(runFileStub(await (await fetch(base + '/__preview/file-pdf-valid.js')).text(), 'thumbnail').events.length, 0, 'a PDF kind never fills the thumbnail field');
+  } finally { await new Promise(resolve => server.close(resolve)); db.close(); }
+});
+
+test('the save-error fixture fails workspace writes with a server error and leaves the data unchanged', async () => {
+  const { server, db } = await createPreviewServer({ layout: 'a' });
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const places = () => db.query('SELECT COUNT(*) AS n FROM places')[0].n;
+    const placesUrlFor = id => base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/places/' + id;
+    const before = places();
+    assert.equal((await fetch(base + '/?preview=save-error')).status, 200);
+    const failed = await fetch(base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/places', {
+      method: 'POST', headers: { 'content-type': 'application/json', cookie: 'sb_preview=save-error' }, body: JSON.stringify({ display_name: 'Never Hall' })
+    });
+    assert.equal(failed.status, 500);
+    assert.deepEqual(await failed.json(), { error: 'preview_error' });
+    assert.equal(places(), before, 'nothing was written');
+    const name = () => db.query("SELECT display_name FROM places WHERE id = 'd1000000-0000-4000-8000-000000000001'")[0].display_name;
+    const renamed = await fetch(placesUrlFor('d1000000-0000-4000-8000-000000000001'), { method: 'PATCH', headers: { 'content-type': 'application/json', cookie: 'sb_preview=save-error' }, body: JSON.stringify({ display_name: 'Never Renamed' }) });
+    assert.equal(renamed.status, 500);
+    assert.equal(name(), 'Riverbend Chapel', 'PATCH is refused too');
+    const removed = await fetch(placesUrlFor('d1000000-0000-4000-8000-000000000006'), { method: 'DELETE', headers: { cookie: 'sb_preview=save-error' } });
+    assert.equal(removed.status, 500);
+    assert.equal(places(), before, 'DELETE is refused too');
+    const workspaces = () => db.query('SELECT COUNT(*) AS n FROM workspaces')[0].n;
+    const workspacesBefore = workspaces();
+    const newWorkspace = await fetch(base + '/api/workspaces', { method: 'POST', headers: { 'content-type': 'application/json', cookie: 'sb_preview=save-error' }, body: JSON.stringify({ name: 'Never Church' }) });
+    assert.equal(newWorkspace.status, 500, 'creating a workspace is refused too');
+    const accepted = await fetch(base + '/api/invitations/accept', { method: 'POST', headers: { 'content-type': 'application/json', cookie: 'sb_preview=save-error' }, body: JSON.stringify({ token: 'x' }) });
+    assert.equal(accepted.status, 500, 'accepting an invitation is refused too');
+    assert.equal(workspaces(), workspacesBefore, 'no workspace was written to the default data');
+    const layout = await fetch(base + '/api/me', { method: 'PATCH', headers: { 'content-type': 'application/json', cookie: 'sb_preview=save-error' }, body: JSON.stringify({ layout: 'c' }) });
+    assert.notEqual(layout.status, 500, 'saving the layout choice still works');
+    const read = await fetch(base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/places', { headers: { cookie: 'sb_preview=save-error' } });
+    assert.equal(read.status, 200, 'reads still work');
+    // The refused writes are checked in the save-error data itself, which is not the default store above.
+    const seen = (await read.json()).places;
+    assert.ok(seen.length > 0, 'the save-error data has locations');
+    assert.ok(!seen.some(p => p.display_name === 'Never Hall'), 'POST wrote nothing to the save-error data');
+    assert.equal(seen.find(p => p.id === 'd1000000-0000-4000-8000-000000000001')?.display_name, 'Riverbend Chapel', 'PATCH wrote nothing to the save-error data');
+    assert.ok(seen.some(p => p.id === 'd1000000-0000-4000-8000-000000000006'), 'DELETE removed nothing from the save-error data');
+    const ownWorkspaces = (await (await fetch(base + '/api/workspaces', { headers: { cookie: 'sb_preview=save-error' } })).json()).workspaces;
+    assert.ok(!ownWorkspaces.some(w => w.name === 'Never Church'), 'no workspace was written to the save-error data');
+    const saved = await fetch(base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/places', {
+      method: 'POST', headers: { 'content-type': 'application/json', cookie: 'sb_preview=default' }, body: JSON.stringify({ display_name: 'Default Hall' })
+    });
+    assert.equal(saved.status, 201, 'the default fixture still writes');
+  } finally { await new Promise(resolve => server.close(resolve)); db.close(); }
+});
+
+test('the fresh fixture writes at once and starts from fresh data on each page load', async () => {
+  const { server, db } = await createPreviewServer({ layout: 'a' });
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const placesUrl = base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/places';
+    const names = async () => JSON.stringify(await (await fetch(placesUrl, { headers: { cookie: 'sb_preview=fresh' } })).json());
+    await fetch(base + '/?preview=fresh');
+    const started = Date.now();
+    const created = await fetch(placesUrl, { method: 'POST', headers: { 'content-type': 'application/json', cookie: 'sb_preview=fresh' }, body: JSON.stringify({ display_name: 'Fresh Hall' }) });
+    assert.equal(created.status, 201);
+    assert.ok(Date.now() - started < 2000, 'no slow-fixture delay');
+    assert.match(await names(), /Fresh Hall/);
+    assert.doesNotMatch(JSON.stringify(db.query('SELECT display_name FROM places')), /Fresh Hall/, 'the default data is untouched');
+    await fetch(base + '/?preview=fresh');
+    assert.doesNotMatch(await names(), /Fresh Hall/, 'a page load resets the fresh data');
+  } finally { await new Promise(resolve => server.close(resolve)); db.close(); }
+});
+
+test('docs/qa/visual-states.md: the stated count, unique names, known fixtures, focus targets, files and sort labels, and a wait before each first action', async () => {
+  const { FIXTURES, FILE_KINDS } = previewModule;
+  const { LOCATION_SORTS } = await import('../public/assets/js/locations-model.js');
+  const doc = await readFile(resolve(fileURLToPath(new URL('..', import.meta.url)), 'docs/qa/visual-states.md'), 'utf8');
+  const block = doc.slice(doc.indexOf('## States'));
+  const text = block.slice(block.indexOf('```text') + 7, block.indexOf('```', block.indexOf('```text') + 7));
+  const states = text.split('\n').filter(line => / = navigate /.test(line));
+  const stated = Number(/(\d+) states, run against/.exec(doc)?.[1]);
+  assert.equal(states.length, stated, 'the doc states how many states it lists');
+  const names = states.map(line => line.split(' = ')[0]);
+  assert.equal(new Set(names).size, names.length, 'state names are unique');
+  const sortLabels = LOCATION_SORTS.map(([, label]) => label);
+  for (const line of states) {
+    const [name, body] = line.split(' = ');
+    const steps = body.split(' -> expect ')[0].split(' ;; ');
+    const url = new URL(steps[0].replace(/^navigate /, ''), 'http://preview.test');
+    assert.ok(FIXTURES.includes(url.searchParams.get('preview')), `${name}: known fixture`);
+    assert.ok(['a', 'c', 'original'].includes(url.searchParams.get('preview_layout')), `${name}: known layout`);
+    assert.equal(url.searchParams.get('state'), name, `${name}: &state= matches its name`);
+    const focus = url.searchParams.get('preview_focus');
+    if (focus !== null) assert.ok(Object.hasOwn(FOCUS_TARGETS, focus), `${name}: known focus target ${focus}`);
+    const file = url.searchParams.get('preview_file');
+    if (file !== null) assert.ok(Object.hasOwn(FILE_KINDS, file), `${name}: known file kind ${file}`);
+    const firstAction = steps.findIndex(step => /^(click|type|select) /.test(step));
+    if (firstAction > 0) assert.match(steps[firstAction - 1], /^wait /, `${name}: waits before its first action`);
+    for (const step of steps) {
+      const sort = /^select #location-sort label:(.+)$/.exec(step);
+      if (sort) assert.ok(sortLabels.includes(sort[1]), `${name}: sort label ${sort[1]} exists`);
+    }
   }
 });

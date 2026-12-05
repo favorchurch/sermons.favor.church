@@ -1,4 +1,5 @@
-// Pure helpers for search results: highlight ranges, scope filtering and plain-language reasons.
+// Pure helpers for search results: highlight ranges, scope filtering, location grouping, and plain-language reasons.
+import { NO_LOCATION_ID, sortEventsNewest } from './locations-model.js';
 
 /**
  * Split `text` into plain and marked pieces. `highlights` are `{start, end}` offsets (UTF-16 code
@@ -48,6 +49,116 @@ export function matchedOn(fields) {
 }
 
 /**
+ * Group a sermon's occasions by location (newest date first inside each location).
+ * Returns [{ placeId, placeName, occasions }].
+ */
+export function groupOccasionsByPlace(occasions) {
+  const byPlace = new Map();
+  for (const occ of Array.isArray(occasions) ? occasions : []) {
+    const placeId = occ.place_id || NO_LOCATION_ID;
+    let group = byPlace.get(placeId);
+    if (!group) {
+      group = { placeId, placeName: occ.place_id ? (occ.place_name || 'Unknown location') : 'No location', occasions: [] };
+      byPlace.set(placeId, group);
+    }
+    group.occasions.push(occ);
+  }
+  return [...byPlace.values()].map(group => ({
+    ...group,
+    occasions: sortEventsNewest(group.occasions)
+  }));
+}
+
+/**
+ * Organize search matches into location groups while preserving the passage-metadata vs found-in-notes
+ * distinction. Every sermon appears under each location where it was preached (or under No location
+ * when it has no dated/placed occasion), and direct location matches appear even with no sermon hits.
+ */
+export function groupSearchByLocation({ locations = [], sermons = [], notes = [] }) {
+  const groups = new Map();
+  const ensure = (placeId, meta = {}) => {
+    const id = placeId || NO_LOCATION_ID;
+    let group = groups.get(id);
+    if (!group) {
+      group = {
+        placeId: id,
+        placeName: id === NO_LOCATION_ID ? 'No location' : (meta.display_name || meta.place_name || 'Unknown location'),
+        city: meta.city ?? null,
+        country: meta.country ?? null,
+        matchedLocation: Boolean(meta.matchedLocation),
+        matchedOn: meta.matched_on ?? null,
+        matchedAlias: meta.matched_alias ?? null,
+        eventCount: meta.event_count ?? null,
+        sermonCount: meta.sermon_count ?? null,
+        sermons: [],
+        notes: [],
+        _sermonIds: new Set(),
+        _noteKeys: new Set()
+      };
+      groups.set(id, group);
+    } else if (meta.matchedLocation) {
+      group.matchedLocation = true;
+      group.placeName = meta.display_name || group.placeName;
+      group.city = meta.city ?? group.city;
+      group.country = meta.country ?? group.country;
+      group.matchedOn = meta.matched_on ?? group.matchedOn;
+      group.matchedAlias = meta.matched_alias ?? group.matchedAlias;
+      group.eventCount = meta.event_count ?? group.eventCount;
+      group.sermonCount = meta.sermon_count ?? group.sermonCount;
+    }
+    return group;
+  };
+
+  for (const loc of locations) {
+    ensure(loc.place_id, { ...loc, matchedLocation: true });
+  }
+
+  const placeIdsFor = occasions => {
+    const list = Array.isArray(occasions) ? occasions : [];
+    if (!list.length) return [[NO_LOCATION_ID, 'No location']];
+    const seen = new Map();
+    for (const occ of list) {
+      const id = occ.place_id || NO_LOCATION_ID;
+      if (!seen.has(id)) seen.set(id, occ.place_id ? (occ.place_name || 'Unknown location') : 'No location');
+    }
+    return [...seen.entries()];
+  };
+
+  for (const hit of sermons) {
+    for (const [placeId, placeName] of placeIdsFor(hit.occasions)) {
+      const group = ensure(placeId, { place_name: placeName });
+      if (!group._sermonIds.has(hit.sermon_id)) {
+        group._sermonIds.add(hit.sermon_id);
+        group.sermons.push(hit);
+      }
+    }
+  }
+
+  for (const hit of notes) {
+    const noteKey = `${hit.sermon_id}:${hit.version_id}`;
+    for (const [placeId, placeName] of placeIdsFor(hit.occasions)) {
+      const group = ensure(placeId, { place_name: placeName });
+      if (!group._noteKeys.has(noteKey)) {
+        group._noteKeys.add(noteKey);
+        group.notes.push(hit);
+      }
+    }
+  }
+
+  return [...groups.values()]
+    .map(({ _sermonIds, _noteKeys, ...group }) => group)
+    .sort((a, b) => {
+      if (a.placeId === NO_LOCATION_ID && b.placeId !== NO_LOCATION_ID) return 1;
+      if (a.placeId !== NO_LOCATION_ID && b.placeId === NO_LOCATION_ID) return -1;
+      if (a.matchedLocation !== b.matchedLocation) return a.matchedLocation ? -1 : 1;
+      const aTotal = a.sermons.length + a.notes.length;
+      const bTotal = b.sermons.length + b.notes.length;
+      if (aTotal !== bTotal) return bTotal - aTotal;
+      return a.placeName.localeCompare(b.placeName, undefined, { sensitivity: 'base' });
+    });
+}
+
+/**
  * What the page shows for a scope, given each stage's state ({phase, data?, error?} or null when it was
  * not asked for). A stage that is loading or failed contributes nothing but never hides the other one.
  * "Bible verses" needs a reference, known from whichever stage answered first.
@@ -59,12 +170,31 @@ export function shapeSearch({ scope, quick, deep, q = '' }) {
   const showSermons = scope !== 'notes';
   const sermons = showSermons ? items(quick, 'sermonMatches') : [];
   const notes = items(deep, 'notesMatches');
+  const rawLocations = scope === 'everything'
+    ? (ready(quick) ? items(quick, 'locations') : ready(deep) ? items(deep, 'locations') : [])
+    : [];
+  const locationGroups = needsReference ? [] : groupSearchByLocation({ locations: rawLocations, sermons, notes });
   const pending = (showSermons && waiting(quick)) || waiting(deep);
   const label = reference ? `Bible reference ${query.label}` : `“${q}”`;
-  const total = sermons.length + notes.length;
-  const summary = `${total} ${total === 1 ? 'result' : 'results'}${pending ? ' so far' : ''} for ${label}`;
+  const total = sermons.length + notes.length + (sermons.length === 0 && notes.length === 0 ? rawLocations.length : 0);
+  const summary = `${countPhrase(sermons, notes, locationGroups)}${pending ? ' so far' : ''} for ${label}`;
   const notice = needsReference ? `“${q}” is not a Bible reference. Try a reference like John 3:16, or switch to Everything.` : '';
-  return { reference, needsReference, notice, showSermons, sermons, notes, pending, label, total, summary };
+  return { reference, needsReference, notice, showSermons, sermons, notes, locations: rawLocations, locationGroups, pending, label, total, summary };
+}
+
+/**
+ * The count line, worded to match the cards: one sermon listed under several locations is still one
+ * sermon ("1 sermon in 3 locations"). Groups that only matched by location name are counted after.
+ */
+function countPhrase(sermons, notes, groups) {
+  if (!groups.length) return '0 results'; // nothing is listed (e.g. "Bible verses" with a query that is not a reference)
+  const sermonCount = new Set([...sermons, ...notes].map(hit => hit.sermon_id)).size;
+  const withHits = groups.filter(g => g.sermons.length + g.notes.length > 0).length;
+  const locationOnly = groups.length - withHits;
+  const places = (n, what = 'location') => `${n} ${n === 1 ? what : what + 's'}`;
+  if (sermonCount === 0) return places(groups.length, 'matching location');
+  const head = `${sermonCount} ${sermonCount === 1 ? 'sermon' : 'sermons'} in ${places(withHits)}`;
+  return locationOnly ? `${head}, plus ${places(locationOnly, 'matching location')}` : head;
 }
 
 export const NOTE_REASONS = {

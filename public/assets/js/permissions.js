@@ -35,7 +35,6 @@ export const ROLE_ABILITIES = [
 
 /** Which Settings sections a role is shown. */
 export const SECTION_ACCESS = {
-  places: () => true,
   people: canManagePeople,
   import: isOwner,
   docs: () => true,

@@ -1,34 +1,51 @@
 // App controller: owns state, loads data through the API, picks the view for the current
 // hash route and wires the write actions. Everything environment-specific (location,
 // storage, clock) is injected so the whole flow can run under a fake DOM in tests.
-import { h, mount, rememberFocus, restoreFocus } from './dom.js';
+import { closeOpenDialogs, h, mount, rememberFocus, restoreFocus } from './dom.js';
 import { ApiError, describeError } from './api.js';
 import { applyLayout, isLayout, LAYOUT_LABELS, readLayoutCookie } from './layout.js';
 import { createLibraryClient } from './data.js';
-import { parseRoute, hrefFor, sermonHref, notesHref, cleanQuery, hasLibraryView, hasSearchScope, LIBRARY_HREF } from './router.js';
+import {
+  LIBRARY_HREF, libraryHref, parseRoute, hrefFor, locationHref, sermonHref, notesHref, cleanQuery, hasLibraryView, hasSearchScope
+} from './router.js';
 import { createPrefs } from './prefs.js';
 import { summarise } from './library-model.js';
-import { indexEvents } from './calendar-model.js';
-import { header } from './views/shell.js';
+import { DEFAULT_LOCATION_SORT, NO_FILTERS, NO_LOCATION_ID, emptyFallback, fallbackLocation } from './locations-model.js';
+import { header, workspaceBar } from './views/shell.js';
+import { hideTip } from './tooltip.js';
 import { libraryPage } from './views/library.js';
-import { calendarPage } from './views/calendar.js';
+import { locationHistoryPage } from './views/location-history.js';
+import { locationsManagePage } from './views/locations.js';
 import { sermonPage } from './views/sermon.js';
 import { searchPage, notesPanel } from './views/search.js';
 import { shapeSearch, stagesFor } from './search-model.js';
 import { settingsPage } from './views/settings.js';
 import { joinForm } from './views/join.js';
 import { loadingState, emptyState, errorState, deniedState } from './views/states.js';
-import { newDraftDialog, newWorkspaceDialog, editSermonDialog, logPreachingDialog, confirmArchiveDialog, workspaceNameField, workspaceNameError } from './views/dialogs.js';
+import {
+  addPreachingDialog, confirmArchiveDialog, editEventDialog, editSermonDialog, locationDialog,
+  mergeLocationDialog, newDraftDialog, newWorkspaceDialog, workspaceNameError, workspaceNameField
+} from './views/dialogs.js';
 
-export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, today, navigate, initialLayout, prefs = createPrefs({ api }) }) {
+// Pages whose heading stays on screen while their data loads.
+const LOADING_TITLES = { library: 'Library', locations: 'Locations' };
+
+export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, replaceHash = setHash, today, navigate, initialLayout, scrollToTop, prefs = createPrefs({ api }) }) {
   const savedLayout = prefs.get('layout');
   const bootLayout = isLayout(savedLayout) ? savedLayout : isLayout(initialLayout) ? initialLayout : readLayoutCookie();
   const state = {
-    phase: 'boot', account: null, workspaces: [], workspaceId: null, role: null, layout: bootLayout, layoutSaving: false, layoutError: null,
-    items: [], events: [], index: indexEvents([]), query: '', archive: 'active', sort: 'recent', series: 'all', error: null
+    phase: 'boot', account: null, workspaces: [], workspaceId: null, role: null,
+    layout: bootLayout, layoutSaving: false, layoutError: null,
+    items: [], events: [], places: [], fallback: emptyFallback(),
+    locationQuery: '', locationSort: DEFAULT_LOCATION_SORT, locationFilters: { ...NO_FILTERS }, manageLocationQuery: '',
+    locationView: 'covers', historyView: 'table', historyQueries: {},
+    query: '', archive: 'active', sort: 'recent', series: 'all', error: null,
+    includeArchived: false // the "Include archived" switch; off until someone turns it on, and not saved
   };
   // The saved choices that sit on the page state, read again whenever the account's copy is taken in.
   const loadViewPrefs = () => {
+    state.locationView = prefs.get('locationView') ?? 'covers';
+    state.historyView = prefs.get('historyView') ?? 'table';
     state.archive = prefs.get('archive') ?? 'active';
     state.sort = prefs.get('sort') ?? 'recent';
     state.series = prefs.get('series') ?? 'all';
@@ -51,10 +68,10 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   // QA12: announce a loading screen once when it appears, not again on each re-render while it stays up.
   let loadingShown = null;
   let loadingNext = null;
-  const loading = label => {
+  const loading = (label, title) => {
     if (loadingShown !== label) announce(label);
     loadingNext = label;
-    return loadingState(label);
+    return loadingState(label, title);
   };
   function toast(message) {
     if (!toastRoot) return;
@@ -71,17 +88,25 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     render();
   }
 
-  /** The route for the current address. An address that leaves out the Library view or search scope gets the saved one. */
+  /** The route for the current address. An address that leaves out a view or search scope gets the saved one. */
   function currentRoute() {
     const hash = getHash();
     const route = parseRoute(hash);
-    if (route.name === 'library' && !hasLibraryView(hash) && prefs.get('libraryView')) return parseRoute(`#/library/${prefs.get('libraryView')}`);
-    if (route.name === 'search' && !hasSearchScope(hash) && prefs.get('searchScope')) return { ...route, scope: prefs.get('searchScope') };
+    if (route.name === 'library' && !hasLibraryView(hash)) {
+      return { ...route, view: state.locationView || prefs.get('locationView') || 'covers' };
+    }
+    if (route.name === 'search' && !hasSearchScope(hash) && prefs.get('searchScope')) {
+      return { ...route, scope: prefs.get('searchScope') };
+    }
     return route;
   }
 
   function renderHeader() {
-    mount(headerRoot, header({ state, route: currentRoute(), switchWorkspace, newWorkspace, signOut, changeLayout, search: q => runSearch({ q, scope: 'everything', archived: false }) }));
+    hideTip(); // its control is about to be replaced, so it would never get its blur or mouseleave
+    mount(headerRoot, header({
+      state, route: currentRoute(), switchWorkspace, newWorkspace, signOut, changeLayout,
+      search: q => runSearch({ q, scope: 'everything', archived: state.includeArchived })
+    }));
   }
 
   async function signOut() {
@@ -89,10 +114,11 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     navigate('/');
   }
 
-  function setLibrary({ sermons, events }) {
-    state.items = summarise(sermons, events);
-    state.events = events;
-    state.index = indexEvents(events);
+  function setLibrary({ sermons, events, places, fallback }) {
+    state.items = summarise(sermons || [], events || []);
+    state.events = events || [];
+    state.places = Array.isArray(places) ? places : [];
+    state.fallback = fallback || emptyFallback();
   }
 
   async function loadWorkspace() {
@@ -105,7 +131,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     render();
     const requested = state.workspaceId;
     try {
-      const library = await client.loadLibrary();
+      const library = await client.loadLibrary({ includeArchived: state.includeArchived });
       if (state.workspaceId !== requested) return; // the person switched workspaces while this was loading
       setLibrary(library);
       state.phase = 'ready';
@@ -115,7 +141,20 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     }
   }
 
-  async function start() {
+  // Async work started by start() and layout changes; idle() resolves once all of it, and work it started, has finished.
+  const work = new Set();
+  function track(promise) {
+    work.add(promise);
+    promise.then(() => work.delete(promise), () => work.delete(promise));
+    return promise;
+  }
+  async function idle() {
+    while (work.size) await Promise.allSettled([...work]);
+  }
+
+  function start() { return track(boot()); }
+
+  async function boot() {
     applyLayout(state.layout);
     renderHeader();
     render();
@@ -128,7 +167,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     state.layout = isLayout(prefs.get('layout')) ? prefs.get('layout') : 'original';
     applyLayout(state.layout);
     loadViewPrefs();
-    prefs.flush(); // sends what an earlier visit could not
+    track(prefs.flush()); // sends what an earlier visit could not
     state.workspaces = list.workspaces || [];
     if (!state.workspaces.length) { state.phase = 'no-workspace'; renderHeader(); render(); return; }
     // A saved workspace the account no longer belongs to is ignored.
@@ -137,7 +176,9 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     await loadWorkspace();
   }
 
-  async function changeLayout(layout, source = null) {
+  function changeLayout(layout, source = null) { return track(saveLayout(layout, source)); }
+
+  async function saveLayout(layout, source) {
     if (!state.account || state.phase === 'signedout' || !isLayout(layout) || layout === state.layout || state.layoutSaving) return;
     const active = document.activeElement;
     const origin = source ?? (
@@ -153,7 +194,6 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     renderHeader();
     render();
     try {
-      // The choice is kept on this device at once. The account may take it later if it cannot now.
       const saved = await prefs.set({ layout });
       if (saved.rejected) {
         state.layout = previous;
@@ -172,16 +212,55 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       render();
       if (origin === 'settings') root.querySelector(`[data-layout-option="${state.layout}"]`)?.focus();
       else if (origin === 'mobile-menu') (headerRoot.querySelector('[data-test="account-menu"]') || root.querySelector('#sermon-title') || root.querySelector('#page-title') || root)?.focus();
-      else if (origin === 'header') (headerRoot.querySelector(`[data-quick-layout="${state.layout}"]`) || root.querySelector('#sermon-title') || root.querySelector('#page-title') || root)?.focus();
+      else if (origin === 'header') (headerRoot.querySelector('[data-quick-layout]') || root.querySelector('#sermon-title') || root.querySelector('#page-title') || root)?.focus();
     }
+  }
+
+  function setLocationView(next) {
+    if (!['covers', 'rows', 'table'].includes(next)) return;
+    state.locationView = next;
+    prefs.set({ locationView: next });
+    if (hasLibraryView(getHash())) setHash(libraryHref(state.locationFilters));
+    else render();
+  }
+
+  /**
+   * Keep the Library's continent, country and city filters in the address, so Back from a location (or a
+   * reload) returns to the same list. The address is replaced in place, not pushed, and no render follows:
+   * the page already shows the new filters and keeps its focus.
+   */
+  function setLocationFilters(next) {
+    state.locationFilters = { ...NO_FILTERS, ...next };
+    replaceHash(hrefFor({ name: 'library', view: hasLibraryView(getHash()) ? state.locationView : null, filters: state.locationFilters }));
+  }
+
+  function setHistoryView(next) {
+    if (!['covers', 'rows', 'table'].includes(next)) return;
+    state.historyView = next;
+    prefs.set({ historyView: next });
+    render();
+  }
+
+  function resetViews() {
+    state.locationView = 'covers';
+    state.historyView = 'table';
+    prefs.set({ locationView: 'covers', historyView: 'table' });
+    toast('Default views restored.');
+    announce('Default views restored.');
+    render();
   }
 
   function switchWorkspace(id) {
     if (id === state.workspaceId) return;
     state.workspaceId = id;
+    state.locationQuery = '';
+    state.locationFilters = { ...NO_FILTERS };
+    state.manageLocationQuery = '';
+    state.historyQueries = {};
     state.query = '';
+    state.includeArchived = false;
     state.archive = 'active';
-    state.series = 'all'; // series names belong to one workspace
+    state.series = 'all';
     prefs.set({ workspaceId: id, archive: 'active', series: 'all' });
     search = null;
     notes = null;
@@ -189,7 +268,6 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     loadWorkspace();
   }
 
-  /** Create a workspace from the header, reload the list and open the new one. */
   const newWorkspace = () => newWorkspaceDialog({
     create: name => api.post('/api/workspaces', { name }),
     onCreated: async created => {
@@ -199,7 +277,6 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       } catch {
         refreshed = false;
       }
-      // Fall back to the create response, so the new workspace opens even if the list failed to load.
       if (!state.workspaces.some(w => w.id === created.id)) state.workspaces = [...state.workspaces, created];
       toast(refreshed ? 'Workspace created.' : 'Workspace created, but the list could not be refreshed. Reload the page to see the latest.');
       switchWorkspace(created.id);
@@ -207,12 +284,34 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   });
 
   /** Reload lists after a write without a loading screen. A failed refresh is reported, not fatal. */
-  async function refreshLibrary() {
+  let refreshSeq = 0;
+  async function refreshLibrary(failure = 'Saved, but the list could not be refreshed. Reload the page to see the latest.') {
+    const seq = ++refreshSeq;
+    const workspaceId = state.workspaceId;
     try {
-      setLibrary(await client.loadLibrary());
+      const library = await client.loadLibrary({ includeArchived: state.includeArchived });
+      // A newer refresh, or a switch to another workspace, makes this answer stale.
+      if (seq === refreshSeq && workspaceId === state.workspaceId) setLibrary(library);
     } catch {
-      toast('Saved, but the list could not be refreshed. Reload the page to see the latest.');
+      toast(failure);
     }
+  }
+
+  /** The "Include archived" switch: lists filter at once, and the place counts are fetched again with include_archived. */
+  async function setIncludeArchived(on) {
+    on = Boolean(on);
+    if (on === state.includeArchived) return;
+    state.includeArchived = on;
+    announce(on ? 'Archived sermons included.' : 'Archived sermons hidden.');
+    render();
+    // Nothing was saved here, so a failed reload says what could not be fetched.
+    await refreshLibrary('The counts could not be reloaded. Reload the page to see the latest.');
+    if (state.includeArchived === on) render();
+  }
+
+  async function refreshAndRender() {
+    await refreshLibrary();
+    render();
   }
 
   async function loadDetail(id, quiet) {
@@ -227,25 +326,22 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     if (currentRoute().id === id) render();
   }
 
-  /** Redeem a one-time invitation code, then reload the list of workspaces. The server checks it against the signed-in email. */
   async function joinWithCode(token) {
     await api.post('/api/invitations/accept', { token });
     toast('You have joined the workspace.');
     await start();
   }
 
-  /** Go to `href`. The same address fires no hash change, so `reset` clears the cached result and it re-runs in place. */
   function visit(href, reset) {
-    if (getHash() === href) { reset(); render(); } else setHash(href);
+    if (getHash() === href) { reset?.(); render(); } else setHash(href);
   }
 
-  const runSearch = ({ q, scope, archived }) => visit(hrefFor({ name: 'search', q: cleanQuery(q), scope, archived }), () => { search = null; });
+  const runSearch = ({ q, scope, archived }) => {
+    if (Boolean(archived) !== state.includeArchived) setIncludeArchived(archived);
+    return runSearchVisit({ q, scope, archived });
+  };
+  const runSearchVisit = ({ q, scope, archived }) => visit(hrefFor({ name: 'search', q: cleanQuery(q), scope, archived }), () => { search = null; });
 
-  /**
-   * The search page runs two requests that land on their own: the quick sermon matches and the deep note
-   * matches. Each is its own {phase, data?, error?} on the run, so one can render, fail or be retried
-   * without the other. A response only counts while its run is still the page's current search.
-   */
   function runStage(run, stage, route) {
     const entry = { phase: 'loading' };
     run[stage] = entry;
@@ -262,7 +358,6 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     });
   }
 
-  /** One announcement per stage that lands. The "not a Bible reference" notice is spoken once per search. */
   function announceSearch(run, route) {
     const shaped = shapeSearch({ scope: route.scope, quick: run.quick, deep: run.deep, q: route.q });
     if (!shaped.needsReference) announce(shaped.summary);
@@ -279,12 +374,13 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       const needs = stagesFor(route.scope);
       if (needs.deep && !run.deep) runStage(run, 'deep', route);
       if (needs.quick && !run.quick) runStage(run, 'quick', route);
-      // Changing scope re-filters what is already here, so say what the new scope shows.
       if (run.scope !== route.scope) { run.scope = route.scope; if (run.quick || run.deep) announceSearch(run, route); }
     }
     const retry = stage => () => { if (run) run[stage] = null; render(); };
     return searchPage({
-      route, quick: run?.quick ?? null, deep: run?.deep ?? null, search: runSearch, rememberScope: searchScope => prefs.set({ searchScope }),
+      route, quick: run?.quick ?? null, deep: run?.deep ?? null, search: runSearch,
+      includeArchived: state.includeArchived, setIncludeArchived,
+      rememberScope: searchScope => prefs.set({ searchScope }),
       retryQuick: retry('quick'), retryDeep: retry('deep')
     });
   }
@@ -304,7 +400,10 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   function notesView(route, sermon) {
     const key = JSON.stringify([state.workspaceId, route.id, route.q]);
     if (route.q && notes?.key !== key) loadNotes(route, key);
-    const find = q => visit(notesHref(route.id, cleanQuery(q)), () => { notes = null; });
+    const ctx = {};
+    if (route.loc) ctx.loc = route.loc;
+    if (route.from === 'search' && route.searchReturn) { ctx.from = 'search'; ctx.searchReturn = route.searchReturn; }
+    const find = q => visit(notesHref(route.id, cleanQuery(q), ctx), () => { notes = null; });
     return notesPanel({ sermon, route, result: route.q ? notes : null, announce, find, retry: () => { notes = null; render(); } });
   }
 
@@ -315,14 +414,81 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     render();
   };
 
-  const newDraft = () => newDraftDialog({
-    client,
-    onCreated: async created => {
-      toast('Draft created.');
-      await refreshLibrary();
-      setHash(sermonHref(created.id));
-    }
-  });
+  function openAddPreaching({ placeId = null, sermonId = null } = {}) {
+    return addPreachingDialog({
+      client,
+      places: state.places,
+      sermons: state.items,
+      defaultPlaceId: placeId,
+      defaultSermonId: sermonId,
+      defaultDate: today(),
+      onPartial: refreshAndRender,
+      onSaved: async result => {
+        if (result?.pdfFailed) toast(`Preaching saved, but the PDF could not be uploaded. ${result.pdfFailed}`);
+        else if (result?.pdfLinkFailed) toast(`Preaching saved and the PDF was uploaded as a version, but it could not be linked to this preaching. ${result.pdfLinkFailed}`);
+        else toast('Preaching saved.');
+        await refreshLibrary();
+        if (result?.sermonId) {
+          const current = currentRoute();
+          if (current.name === 'sermon' && current.id === result.sermonId) {
+            await loadDetail(result.sermonId, true);
+            render();
+          } else {
+            setHash(sermonHref(result.sermonId, { loc: result.placeId || NO_LOCATION_ID }));
+          }
+        } else {
+          render();
+        }
+      }
+    });
+  }
+
+  /** Edit a sermon from a list row. The list omits the description, so load the whole sermon first or saving would blank it. */
+  async function openEditSermon(listed) {
+    let sermon;
+    try { sermon = await client.getSermon(listed.id); } catch (error) { toast(describeError(error)); return null; }
+    return editSermonDialog({ client, sermon, onSaved: async () => { toast('Changes saved.'); await refreshLibrary(); render(); } });
+  }
+
+  /** A sermon with no preaching yet: it is created from a title and lands on its record under No location. */
+  function openNewSermon() {
+    return newDraftDialog({
+      client,
+      onCreated: async created => {
+        toast('Sermon added.');
+        await refreshLibrary();
+        setHash(sermonHref(created.id, { loc: NO_LOCATION_ID }));
+      }
+    });
+  }
+
+  function openLocationDialog(place = null, { openOnCreate = false } = {}) {
+    return locationDialog({
+      client,
+      place,
+      onPartial: refreshAndRender,
+      onSaved: async saved => {
+        const name = saved?.display_name || place?.display_name;
+        toast(place ? 'Location saved.' : name ? `Location “${name}” created.` : 'Location created.');
+        await refreshLibrary();
+        if (openOnCreate && !place && saved?.id) setHash(locationHref(saved.id));
+        else render();
+      }
+    });
+  }
+
+  function openMergeLocationDialog(place, others) {
+    return mergeLocationDialog({
+      client,
+      place,
+      others,
+      onDone: async () => {
+        toast('Locations merged.');
+        await refreshLibrary();
+        render();
+      }
+    });
+  }
 
   function sermonView(route) {
     if (!detail || detail.id !== route.id) {
@@ -348,12 +514,44 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     document.title = `${sermon.title} · Sermon Bank`;
     const done = message => afterWrite(message, sermon.id);
     return sermonPage({
-      sermon, role: state.role, tab: route.tab || 'details', q: route.q,
+      sermon, role: state.role, route, places: state.places, libraryHref: libraryHref(state.locationFilters),
+      tab: route.tab || 'details', q: route.q,
       notes: route.tab === 'notes' ? notesView(route, sermon) : null,
       edit: () => editSermonDialog({ client, sermon, onSaved: done('Changes saved.') }),
-      logPreaching: () => logPreachingDialog({ client, sermon, onSaved: done('Preaching logged.') }),
+      logPreaching: () => openAddPreaching({ placeId: route.loc || null, sermonId: sermon.id }),
+      editEvent: event => editEventDialog({
+        client, event, places: state.places, versions: sermon.versions || [],
+        onSaved: done('Preaching updated.')
+      }),
       archive: () => confirmArchiveDialog({ client, sermon, restore: false, onDone: done('Sermon archived.') }),
       restore: () => confirmArchiveDialog({ client, sermon, restore: true, onDone: done('Sermon restored.') })
+    });
+  }
+
+  function locationView(route) {
+    const loc = route.id === NO_LOCATION_ID
+      ? fallbackLocation(state.fallback)
+      : state.places.find(p => p.id === route.id);
+    if (!loc) {
+      document.title = 'Location not found · Sermon Bank';
+      return emptyState({
+        title: 'Location not found',
+        body: 'It may have been merged or removed, or it may belong to another workspace.',
+        actions: [h('a', { class: 'btn btn-primary', href: LIBRARY_HREF }, 'Back to the library')]
+      });
+    }
+    document.title = `${loc.display_name} · Sermon Bank`;
+    return locationHistoryPage({
+      location: loc,
+      state,
+      client,
+      view: state.historyView || 'table',
+      announce,
+      setHash,
+      setHistoryView, setIncludeArchived,
+      addPreaching: placeId => openAddPreaching({ placeId }),
+      editSermon: openEditSermon,
+      editLocation: target => openLocationDialog(target)
     });
   }
 
@@ -368,7 +566,8 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
         const invalid = workspaceNameError(name.control.value);
         name.setError(invalid);
         if (invalid) { name.control.focus(); return; }
-        try {          await api.post('/api/workspaces', { name: name.control.value.trim() });
+        try {
+          await api.post('/api/workspaces', { name: name.control.value.trim() });
           await start();
         } catch (error) {
           message.textContent = describeError(error);
@@ -381,19 +580,34 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       h('p', null, 'Create your own private workspace, or use the invitation code an owner gave you.'),
       form,
       joinForm({ join: joinWithCode }),
-      h('a', { href: hrefFor({ name: 'settings', section: 'layout' }) }, 'Layout settings'));  }
+      h('a', { href: hrefFor({ name: 'settings', section: 'layout' }) }, 'Layout settings'));
+  }
 
   function readyView(route) {
-    // A result is only kept while its page is open, so coming back always shows what the server holds now.
     if (route.name !== 'search') search = null;
     if (!(route.name === 'sermon' && route.tab === 'notes')) notes = null;
     if (!(route.name === 'settings' && route.section === 'layout')) state.layoutError = null;
+
     if (route.name === 'sermon') return sermonView(route);
     detail = null;
+    if (route.name === 'location') return locationView(route);
+    if (route.name === 'locations') {
+      document.title = 'Locations · Sermon Bank';
+      return locationsManagePage({
+        state, client, announce,
+        newLocation: () => openLocationDialog(null),
+        editLocation: target => openLocationDialog(target),
+        mergeLocation: (target, others) => openMergeLocationDialog(target, others)
+      });
+    }
     if (route.name === 'search') return searchView(route);
     if (route.name === 'settings') {
       document.title = 'Settings · Sermon Bank';
-      return settingsPage({ route, state, client, toast, setHash: href => visit(href, () => {}), refreshLibrary, switchWorkspace, join: joinWithCode, changeLayout });
+      return settingsPage({
+        route, state, client, toast, setHash: href => visit(href, () => {}),
+        refreshLibrary, switchWorkspace, join: joinWithCode, changeLayout,
+        setLocationView, setHistoryView, resetViews
+      });
     }
     if (route.name !== 'library') {
       return emptyState({
@@ -402,25 +616,41 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       });
     }
     document.title = 'Library · Sermon Bank';
-    // A view the address names wins for this visit and becomes the saved one.
-    if (hasLibraryView(getHash())) prefs.set({ libraryView: route.view });
-    const common = { state, announce, newDraft, remember: changes => prefs.set(changes) };
-    return route.view === 'calendar'
-      ? calendarPage({ route, today: today(), index: state.index })
-      : libraryPage({ ...common, view: route.view });
+    // An explicit current view in the address (#/library/rows, #/library/table) wins and is saved to locationView.
+    if (hasLibraryView(getHash())) {
+      state.locationView = route.view;
+      prefs.set({ locationView: route.view });
+    }
+    state.locationFilters = { ...NO_FILTERS, ...route.filters };
+    return libraryPage({
+      state, client, view: route.view, announce, setHash,
+      setLocationView, setLocationFilters, setIncludeArchived,
+      addPreaching: () => openAddPreaching(),
+      newSermon: () => openNewSermon(),
+      newLocation: () => openLocationDialog(null, { openOnCreate: true }),
+      editLocation: target => openLocationDialog(target)
+    });
+  }
+
+  /** A result landing on the page already showing this search swaps only the results, so a half-typed query and its focus survive. */
+  function keepSearchForm(next) {
+    const live = root.querySelector('.search-page');
+    if (!live || live.getAttribute('data-search-key') !== next.getAttribute('data-search-key')) return next;
+    live.querySelector('#search-results').replaceChildren(...next.querySelector('#search-results').children);
+    return live;
   }
 
   function render() {
     const route = currentRoute();
-    const signature = `${route.name}|${route.view || ''}|${route.id || ''}|${route.section || ''}|${route.tab || ''}`;
-    // The header only shows which page is current, so it is rebuilt when the page changes. A result that
-    // arrives later re-renders the page but must not wipe what the person is typing in the header box.
+    const signature = `${route.name}|${route.id || ''}|${route.section || ''}|${route.tab || ''}`;
+    // Leaving the page a modal was opened on (Back, a typed address) closes it, so it never floats over another view.
+    if (lastSignature !== null && signature !== lastSignature) closeOpenDialogs();
     if (signature !== headerSignature) { renderHeader(); headerSignature = signature; }
     const focusKey = document.activeElement?.getAttribute?.('data-focus-key');
     const focused = rememberFocus();
     let view;
     loadingNext = null;
-    if (state.phase === 'boot' || state.phase === 'loading') view = loading('Loading your library…');
+    if (state.phase === 'boot' || state.phase === 'loading') view = loading('Loading your library…', LOADING_TITLES[route.name]);
     else if (state.phase === 'signedout') {
       view = deniedState({
         title: 'Your session has ended', body: 'Sign in again to keep working. Nothing you have saved is lost.',
@@ -439,22 +669,21 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       });
     } else if (state.phase === 'no-workspace' && !(route.name === 'settings' && route.section === 'layout')) view = noWorkspaceView();
     else view = readyView(route);
+    if (route.name === 'search' && state.phase === 'ready') view = keepSearchForm(view);
     loadingShown = loadingNext;
 
-    mount(root, view);
-    // Move focus to the new page only after a route change (never on first load or data refresh).
-    // Keep calendar controls focused across their own re-renders.
-    if (lastSignature !== null && signature !== lastSignature) needsFocus = true;
+    const bar = state.phase === 'ready' ? workspaceBar({ state, switchWorkspace, newWorkspace }) : null;
+    mount(root, bar, view);
+
+    if (lastSignature !== null && signature !== lastSignature) { needsFocus = true; scrollToTop?.(); }
     lastSignature = signature;
     const target = focusKey && root.querySelector(`[data-focus-key="${focusKey}"]`);
     if (target) target.focus();
     else if (needsFocus) {
       (root.querySelector('#sermon-title') || root.querySelector('#page-title') || root).focus();
-      // A loading screen is replaced shortly; keep the request open until real content is shown.
       needsFocus = Boolean(root.querySelector('.state-loading'));
     } else restoreFocus(root, focused);
   }
 
-  return { start, render, state };
+  return { start, render, state, idle };
 }
-

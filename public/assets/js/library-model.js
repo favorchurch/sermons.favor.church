@@ -1,5 +1,6 @@
 // Pure helpers that turn the raw sermon and event lists into what the library shows.
 import { parseDay } from './format.js';
+import { foldText as fold } from './text.js';
 
 const PRECISION_RANK = { exact: 3, needs_review: 3, month: 2, year: 1 };
 
@@ -23,7 +24,6 @@ export function summarise(sermons, events) {
   });
 }
 
-const fold = text => String(text ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 export function matchesQuery(sermon, query) {
   const terms = fold(query).split(/\s+/).filter(Boolean);

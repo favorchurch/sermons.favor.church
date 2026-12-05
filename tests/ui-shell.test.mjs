@@ -328,11 +328,15 @@ test('the app shell links the icons and every decorative use is hidden from assi
   assert.match(html, /<link rel="icon" href="\/assets\/icon\.svg"/);
   assert.match(html, /<link rel="icon" href="\/assets\/icon-32\.png"/);
   assert.match(html, /<link rel="apple-touch-icon" href="\/assets\/icon-180\.png"/);
-  for (const file of ['views/shell.js', 'views/states.js', 'views/calendar.js']) {
+  for (const file of ['views/shell.js', 'views/states.js']) {
     const uses = readFileSync(J(file), 'utf8').split('\n').filter(line => line.includes('/assets/icon.svg'));
     assert.ok(uses.length >= 1, `${file} uses the icon`);
     for (const line of uses) assert.match(line, /alt: ''/, `${file} icon must be decorative`);
   }
+  assert.ok(!existsSync(J('views/calendar.js')), 'calendar view is removed');
+  assert.ok(!existsSync(J('calendar-model.js')), 'calendar model is removed');
+  const coversSrc = readFileSync(J('views/covers.js'), 'utf8');
+  assert.match(coversSrc, /'aria-hidden': 'true'/, 'decorative cover/line SVGs hide from assistive tech');
 });
 
 test('copy pass: no taglines or uppercase eyebrows over page headings ship', () => {
@@ -553,9 +557,8 @@ test('every module import resolves to a file inside public/assets/js', () => {
 // ---------------------------------------------------------------- pure models
 
 const { parseDay, formatDay, formatWhen, formatWhenShort, formatLongDay, indexingStatus, formatStamp } = await import(J('format.js'));
-const cal = await import(J('calendar-model.js'));
 const lib = await import(J('library-model.js'));
-const { parseRoute, hrefFor } = await import(J('router.js'));
+const { parseRoute, hrefFor, locationHref, LOCATIONS_HREF } = await import(J('router.js'));
 const { coverFor, PALETTES, MOTIFS } = await import(J('covers.js'));
 const { canEdit } = await import(J('permissions.js'));
 const { ApiError, describeError, createApi } = await import(J('api.js'));
@@ -580,93 +583,24 @@ test('dates format from their parts and never shift', () => {
   assert.equal(indexingStatus('something_new').label, 'Unknown status');
 });
 
-test('month grid starts on Sunday and covers every day once', () => {
-  const weeks = cal.monthGrid(2026, 11); // Nov 1 2026 is a Sunday
-  assert.equal(weeks[0][0].date, '2026-11-01');
-  assert.equal(weeks.flat().filter(Boolean).length, 30);
-  assert.ok(weeks.every(week => week.length === 7));
-  const feb = cal.monthGrid(2028, 2); // Feb 1 2028 is a Tuesday, leap year
-  assert.deepEqual(feb[0].map(cell => cell && cell.day), [null, null, 1, 2, 3, 4, 5]);
-  assert.equal(feb.flat().filter(Boolean).length, 29);
-});
-
-test('calendar buckets match the server rules: month-only and year-only events never sit on a day', () => {
-  const events = [
-    ev('1', 'a', '2025-04-06'), ev('2', 'b', '2025-04-06'), ev('3', 'a', '2025-04-01', 'month'),
-    ev('4', 'a', '2025-01-01', 'year'), ev('5', 'c', '2025-04-13', 'needs_review'), ev('6', 'c', null, 'unknown'), ev('7', 'c', '2024-12-25')
-  ];
-  const index = cal.indexEvents(events);
-  const april = cal.monthView(index, 2025, 4);
-  assert.equal(april.count, 4);
-  assert.deepEqual([...april.days.keys()], ['2025-04-06', '2025-04-13']);
-  assert.equal(april.days.has('2025-04-01'), false, 'a month-precision event stored on day 1 is not a day marker');
-  assert.equal(april.monthOnly.length, 1);
-  assert.equal(cal.monthView(index, 2025, 1).count, 0, 'a year-only event is not in January');
-  const year = cal.yearView(index, 2025);
-  assert.equal(year.months[3].count, 4);
-  assert.equal(year.months[3].level, 1);
-  assert.equal(year.months[0].level, 0);
-  assert.equal(year.yearOnly.length, 1);
-  assert.equal(year.total, 5);
-  assert.equal(index.undated.length, 1);
-  assert.equal(cal.defaultDay(april), '2025-04-13');
-  assert.equal(cal.defaultDay(cal.monthView(index, 2025, 6)), null);
-});
-
-test('month arrows cross years and stop at the supported range', () => {
-  assert.deepEqual(cal.shiftMonth(2026, 1, -1), { y: 2025, m: 12 });
-  assert.deepEqual(cal.shiftMonth(2026, 12, 1), { y: 2027, m: 1 });
-  assert.deepEqual(cal.shiftMonth(2026, 3, 11), { y: 2027, m: 2 });
-  assert.deepEqual(cal.shiftMonth(1900, 1, -1), { y: 1900, m: 1 });
-  assert.deepEqual(cal.shiftMonth(2100, 12, 1), { y: 2100, m: 12 });
-});
-
-test('calendar opens where the history is', () => {
-  const index = cal.indexEvents([ev('1', 'a', '2025-03-09'), ev('2', 'a', '2027-01-03'), ev('3', 'a', '2024-05-01', 'month')]);
-  assert.deepEqual(cal.defaultPosition(index, '2026-11-13'), { y: 2025, m: 3 }, 'latest past event, ignoring the future one');
-  assert.deepEqual(cal.defaultPosition(cal.indexEvents([ev('4', 'a', '2026-11-02')]), '2026-11-13'), { y: 2026, m: 11 });
-  assert.deepEqual(cal.defaultPosition(cal.indexEvents([]), '2026-11-13'), { y: 2026, m: 11 });
-});
-
-test('library summary, filtering and sorting', () => {
-  const sermons = [
-    { id: 'a', title: 'Zeal', series_name: 'Fire', scripture_references: ['Acts 2:1'], tags: ['Spirit'], created_at: '2026-01-02 00:00:00', archived_at: null },
-    { id: 'b', title: 'Élan', series_name: null, scripture_references: [], tags: [], created_at: '2026-03-01 00:00:00', archived_at: null },
-    { id: 'c', title: 'Calm', series_name: null, scripture_references: ['Psalm 23'], tags: [], created_at: '2026-02-01 00:00:00', archived_at: '2026-04-01 00:00:00' },
-    { id: 'd', title: 'Apple', series_name: null, scripture_references: [], tags: [], created_at: '2026-04-01 00:00:00', archived_at: null }
-  ];
-  const events = [ev('1', 'a', '2025-04-06'), ev('2', 'a', '2025-04-01', 'month'), ev('3', 'b', '2026-02-01', 'year'), ev('4', 'b', null, 'unknown')];
-  const items = lib.summarise(sermons, events);
-  assert.equal(items[0].preachCount, 2);
-  assert.deepEqual(items[0].last, { date: '2025-04-06', precision: 'exact' });
-  assert.equal(items[1].preachCount, 2);
-  assert.deepEqual(items[1].last, { date: '2026-02-01', precision: 'year' });
-  assert.equal(items[3].last, null);
-  assert.deepEqual(lib.filterAndSort(items, { sort: 'recent' }).map(i => i.id), ['b', 'a', 'd']);
-  assert.deepEqual(lib.filterAndSort(items, { sort: 'title' }).map(i => i.id), ['d', 'b', 'a']);
-  assert.deepEqual(lib.filterAndSort(items, { sort: 'added' }).map(i => i.id), ['d', 'b', 'a']);
-  assert.deepEqual(lib.filterAndSort(items, { archive: 'archived' }).map(i => i.id), ['c']);
-  assert.deepEqual(lib.filterAndSort(items, { query: 'elan' }).map(i => i.id), ['b'], 'accent-insensitive');
-  assert.deepEqual(lib.filterAndSort(items, { query: 'acts spirit' }).map(i => i.id), ['a'], 'every term must match');
-  assert.deepEqual(lib.filterAndSort(items, { query: 'psalm' }).map(i => i.id), [], 'archived hidden from the active list');
-  assert.deepEqual(lib.libraryTotals(items), { sermons: 3, archived: 1, preachings: 4, latest: { date: '2026-02-01', precision: 'year' } });
-});
-
 test('routes parse strictly and round-trip', () => {
   const id = ids.sermon1;
   assert.deepEqual(parseRoute(''), { name: 'library', view: 'covers' });
   assert.deepEqual(parseRoute('#/library/table'), { name: 'library', view: 'table' });
+  assert.deepEqual(parseRoute('#/locations'), { name: 'locations' });
+  assert.deepEqual(parseRoute('#/settings/places'), { name: 'locations', legacy: 'settings-places' });
+  assert.deepEqual(parseRoute('#/locations/' + ids.place1.toUpperCase()), { name: 'location', id: ids.place1 });
+  assert.deepEqual(parseRoute('#/locations/none'), { name: 'location', id: 'none' });
   assert.deepEqual(parseRoute('#/sermons/' + id.toUpperCase()), { name: 'sermon', id });
+  assert.deepEqual(parseRoute(`#/sermons/${id}?loc=${ids.place1}`), { name: 'sermon', id, loc: ids.place1, from: 'location' });
   assert.equal(parseRoute('#/sermons/nope').name, 'missing');
   assert.equal(parseRoute('#/sermons/' + id + '/x').name, 'missing');
   assert.equal(parseRoute('#/library/nope').name, 'missing');
   assert.equal(parseRoute('#/admin').name, 'missing');
-  assert.deepEqual(parseRoute('#/library/calendar?y=2026&m=10'), { name: 'library', view: 'calendar', y: 2026, m: 10, d: null });
-  assert.deepEqual(parseRoute('#/library/calendar?d=2026-10-04'), { name: 'library', view: 'calendar', y: 2026, m: 10, d: '2026-10-04' });
-  assert.equal(parseRoute('#/library/calendar?y=2026&m=13').y, null);
-  assert.equal(parseRoute('#/library/calendar?y=3000&m=1').y, null);
-  assert.equal(parseRoute('#/library/calendar?d=2026-02-30').d, null);
-  assert.equal(hrefFor({ name: 'library', view: 'calendar', y: 2026, m: 10, d: '2026-10-04' }), '#/library/calendar?y=2026&m=10&d=2026-10-04');
+  assert.deepEqual(parseRoute('#/library/calendar?y=2026&m=10'), { name: 'library', view: 'covers', legacy: 'calendar' });
+  assert.equal(hrefFor({ name: 'locations' }), '#/locations');
+  assert.equal(locationHref(ids.place1), '#/locations/' + ids.place1);
+  assert.equal(LOCATIONS_HREF, '#/locations');
   assert.equal(hrefFor({ name: 'sermon', id }), '#/sermons/' + id);
 });
 
@@ -710,19 +644,25 @@ test('error messages are fixed text and never echo the server', async () => {
 // ---------------------------------------------------------------- app under a fake DOM, real API
 
 const { createApp } = await import(J('app.js'));
-const { createLibraryClient } = await import(J('data.js'));
+const { createLibraryClient, IncompleteListError } = await import(J('data.js'));
 
 /** An api object whose requests run through the real Worker handler as `actor`. */
+let requestsInFlight = 0;
 function realApi(f, actor) {
-  const fetchImpl = async (path, init) => handleRequest(new Request(origin + path, {
-    method: init.method,
-    headers: { ...init.headers, ...(actor ? { cookie: SESSION_COOKIE + '=' + f.tokens[actor] } : {}), ...(init.method === 'GET' ? {} : { origin }) },
-    body: init.body
-  }), f.env);
+  const fetchImpl = async (path, init) => {
+    requestsInFlight++;
+    try {
+      return await handleRequest(new Request(origin + path, {
+        method: init.method,
+        headers: { ...init.headers, ...(actor ? { cookie: SESSION_COOKIE + '=' + f.tokens[actor] } : {}), ...(init.method === 'GET' ? {} : { origin }) },
+        body: init.body
+      }), f.env);
+    } finally { requestsInFlight--; }
+  };
   return createApi({ fetchImpl });
 }
 
-async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = '2026-11-13' } = {}) {
+async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = '2026-11-13', scrollToTop } = {}) {
   const document = new FakeDocument();
   globalThis.document = document;
   const dom = { document, root: document.make('main'), header: document.make('header'), announcer: document.make('div'), toast: document.make('div') };
@@ -732,67 +672,83 @@ async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = 
     api, root: dom.root, headerRoot: dom.header, announcer: dom.announcer, toastRoot: dom.toast,
     getHash: () => current, setHash: next => { current = next; app.render(); },
     storage: { get: () => null, set() {} }, today: () => today,
-    navigate: url => { dom.navigated = url; }
+    navigate: url => { dom.navigated = url; }, scrollToTop
   });
   dom.go = next => { current = next; app.render(); };
+  dom.hash = () => current;
   dom.app = app;
   document.body.append(dom.root);
   await app.start();
   return dom;
 }
 const buttons = (node, label) => all(node, e => e.tag === 'button' && textOf(e).trim() === label);
-const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+// Lets the app finish what a click or navigation started: one short pause, then for as long as any API request is still
+// running (a loaded host can take far longer than a fixed pause), then one more turn so the answer is drawn.
+async function settle() {
+  const pause = () => new Promise(resolve => setTimeout(resolve, 20));
+  await pause();
+  for (let i = 0; i < 1000 && requestsInFlight > 0; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  await pause();
+}
 async function until(check, message) {
   for (let i = 0; i < 100; i++) { if (check()) return; await new Promise(resolve => setTimeout(resolve, 10)); }
   assert.fail(message);
 }
 
-test('owner sees the library with covers, a New draft control and counts from the API', async () => {
+test('owner sees the location directory with covers, an Add preaching control and counts from the API', async () => {
   const f = await fixture();
   try {
     const dom = await mountApp(f, 'owner');
     assert.equal(dom.app.state.phase, 'ready');
-    const cards = all(dom.root, e => e.hasClass('sermon-card'));
+    const cards = all(dom.root, e => e.hasAttribute('data-location-card'));
     assert.equal(cards.length, 1);
-    assert.match(textOf(cards[0]), /Alpha Hope Sermon/);
+    assert.match(textOf(cards[0]), /Harbor Chapel/);
     assert.match(textOf(cards[0]), /Last preached Mar 9, 2025/);
-    assert.ok(all(cards[0], e => e.hasClass('bookcover')).length === 1);
-    assert.equal(buttons(dom.root, 'New draft').length, 1);
+    assert.ok(all(cards[0], e => e.hasClass('location-cover')).length === 1);
+    assert.equal(buttons(dom.root, 'Add preaching').length, 1);
     assert.match(textOf(dom.header), /Sermon Bank/);
     assert.match(textOf(dom.header), /Private Alpha/);
     assert.ok(!textOf(dom.root).includes('Beta Secret'), 'other workspace never appears');
+    assert.ok(!textOf(dom.root).includes('Beta Chapel'), 'other workspace location never appears');
   } finally { f.db.close(); }
 });
 
-test('Quick rows and Table views list the same sermons with working links', async () => {
+test('Quick rows and Table views list locations with links to their preaching histories', async () => {
   const f = await fixture();
   try {
     const dom = await mountApp(f, 'owner', { hash: '#/library/rows' });
     const rows = all(dom.root, e => e.hasClass('quick-row'));
     assert.equal(rows.length, 1);
-    assert.equal(rows[0].getAttribute('href'), '#/sermons/' + ids.sermon1);
+    assert.equal(rows[0].getAttribute('href'), '#/locations/' + ids.place1);
     dom.go('#/library/table');
     const table = all(dom.root, e => e.tag === 'table');
     assert.equal(table.length, 1);
-    assert.ok(all(table[0], e => e.tag === 'td' && e.getAttribute('data-label')).length >= 6, 'cells carry labels for the phone layout');
+    assert.ok(all(table[0], e => e.tag === 'td' && e.getAttribute('data-label')).length >= 4, 'cells carry labels for the phone layout');
     assert.match(textOf(table[0]), /Mar 9, 2025/);
   } finally { f.db.close(); }
 });
 
-test('search narrows results without rebuilding the toolbar, and empty results offer a way out', async () => {
+test('search narrows location directory and location history without rebuilding the toolbar, and Clear search recovers', async () => {
   const f = await fixture();
   try {
     const dom = await mountApp(f, 'owner');
-    const search = one(dom.root, e => e.getAttribute('id') === 'sermon-search');
+    const search = one(dom.root, e => e.getAttribute('id') === 'location-search');
     search.value = 'zzzz';
     search.dispatch('input', { target: search });
-    assert.equal(all(dom.root, e => e.hasClass('sermon-card')).length, 0);
-    assert.match(textOf(dom.root), /No sermons match your search/);
-    assert.ok(one(dom.root, e => e.getAttribute('id') === 'sermon-search') === search, 'toolbar input is the same element, so it keeps focus');
+    assert.equal(all(dom.root, e => e.hasAttribute('data-location-card')).length, 0);
+    assert.match(textOf(dom.root), /No locations match your search/);
+    assert.ok(one(dom.root, e => e.getAttribute('id') === 'location-search') === search, 'toolbar input is the same element, so it keeps focus');
     buttons(dom.root, 'Clear search')[0].dispatch('click');
-    assert.equal(all(dom.root, e => e.hasClass('sermon-card')).length, 1);
-    buttons(dom.root, 'Archived')[0].dispatch('click');
-    assert.match(textOf(dom.root), /No archived sermons/);
+    assert.equal(all(dom.root, e => e.hasAttribute('data-location-card')).length, 1);
+
+    dom.go('#/locations/' + ids.place1);
+    const histSearch = one(dom.root, e => e.getAttribute('id') === 'history-search');
+    histSearch.value = 'nope';
+    histSearch.dispatch('input', { target: histSearch });
+    assert.match(textOf(dom.root), /No matching sermons/);
+    assert.ok(one(dom.root, e => e.getAttribute('id') === 'history-search') === histSearch, 'history input keeps focus');
+    buttons(dom.root, 'Clear search')[0].dispatch('click');
+    assert.match(textOf(dom.root), /Alpha Hope Sermon/);
   } finally { f.db.close(); }
 });
 
@@ -800,13 +756,13 @@ test('Viewer sees no edit controls anywhere, and the server still refuses writes
   const f = await fixture();
   try {
     const dom = await mountApp(f, 'viewer');
-    assert.equal(buttons(dom.root, 'New draft').length, 0);
+    assert.equal(buttons(dom.root, 'Add preaching').length, 0);
+    assert.equal(buttons(dom.root, 'New location').length, 0);
     assert.match(textOf(dom.root), /view-only access/i);
     dom.go('#/sermons/' + ids.sermon1);
-    await settle();
-    assert.match(textOf(dom.root), /Alpha Hope Sermon/);
+    await until(() => /Alpha Hope Sermon/.test(textOf(dom.root)), 'the sermon page is drawn');
     assert.match(textOf(dom.root), /View-only access/);
-    for (const label of ['Edit', 'Log preaching', 'Archive', 'Restore']) assert.equal(buttons(dom.root, label).length, 0, label);
+    for (const label of ['Edit', 'Add preaching', 'Archive', 'Restore']) assert.equal(buttons(dom.root, label).length, 0, label);
     assert.equal(all(dom.root, e => e.getAttribute('data-action')).length, 0);
     // The UI hiding the buttons is not the control: the API refuses the same writes.
     const client = createLibraryClient(realApi(f, 'viewer'), ids.w1);
@@ -816,28 +772,27 @@ test('Viewer sees no edit controls anywhere, and the server still refuses writes
   } finally { f.db.close(); }
 });
 
-test('editor creates a title-only draft through the dialog and lands on its record', async () => {
+test('editor adds a preaching with a new sermon through Add preaching and lands on its record', async () => {
   const f = await fixture();
   try {
     const dom = await mountApp(f, 'editor');
-    buttons(dom.root, 'New draft')[0].dispatch('click');
+    buttons(dom.root, 'Add preaching')[0].dispatch('click');
     const dialog = one(dom.document.body, e => e.tag === 'dialog');
     assert.ok(dialog.open, 'opened as a modal');
     assert.equal(one(dialog, e => e.getAttribute('id') === dialog.getAttribute('aria-labelledby')).tag, 'h2', 'dialog is labelled by its title');
     const title = one(dialog, e => e.getAttribute('name') === 'title');
-    assert.equal(dom.document.activeElement, title, 'first field is focused');
-    // Empty title: the API rejects it and the error is shown on the field, dialog stays open.
+    // Empty title: checked inline and dialog stays open.
     one(dialog, e => e.tag === 'form').dispatch('submit');
     await until(() => title.getAttribute('aria-invalid') === 'true', 'the error is shown on the field');
     assert.ok(dialog.open);
-    assert.match(textOf(dialog), /Check the title/);
+    assert.match(textOf(dialog), /Enter a sermon title/);
     title.value = '  Grace in the Gaps  ';
     one(dialog, e => e.tag === 'form').dispatch('submit');
     await until(() => !dialog.open, 'dialog closed');
-    const row = f.db.query("SELECT title, workspace_id FROM sermons WHERE title = 'Grace in the Gaps'")[0];
+    const row = f.db.query("SELECT id, title, workspace_id FROM sermons WHERE title = 'Grace in the Gaps'")[0];
     assert.equal(row.workspace_id, ids.w1);
     await until(() => /Grace in the Gaps/.test(textOf(dom.root)), 'the new record is shown');
-    assert.ok(buttons(dom.root, 'Edit').length === 1 && buttons(dom.root, 'Archive').length === 1);
+    assert.ok(buttons(dom.root, 'Edit').length >= 1 && buttons(dom.root, 'Archive').length === 1);
     assert.equal(dom.document.activeElement.getAttribute('id'), 'sermon-title', 'focus lands on the new record heading');
   } finally { f.db.close(); }
 });
@@ -876,13 +831,14 @@ test('logging a repeat preaching honours date precision and adds a new place on 
   try {
     const dom = await mountApp(f, 'editor', { hash: '#/sermons/' + ids.sermon1 });
     await settle();
-    buttons(dom.root, 'Log preaching')[0].dispatch('click');
+    buttons(dom.root, 'Add preaching')[0].dispatch('click');
     const dialog = one(dom.document.body, e => e.tag === 'dialog');
     await settle();
     const field = name => one(dialog, e => e.getAttribute('name') === name);
     const submit = () => one(dialog, e => e.tag === 'form').dispatch('submit');
     await until(() => all(field('place_id'), e => e.tag === 'option').some(o => textOf(o) === 'Harbor Chapel'), 'existing places are offered');
     // Exact precision with no date: handled inline, nothing sent.
+    field('preached_on').value = '';
     submit();
     await settle();
     assert.match(textOf(dialog), /Enter a date/);
@@ -896,20 +852,19 @@ test('logging a repeat preaching honours date precision and adds a new place on 
     field('place_id').dispatch('change');
     field('display_name').value = 'Riverside Hall';
     field('occasion').value = 'Easter';
-    field('version_id').value = ids.version1;
     submit();
     await settle(); await settle(); await settle();
     assert.ok(!dialog.open);
-    const events = f.db.query('SELECT preached_on, date_precision, occasion, version_id, place_id FROM preaching_events WHERE sermon_id = ? ORDER BY preached_on', [ids.sermon1]);
+    const events = f.db.query('SELECT preached_on, date_precision, occasion, place_id FROM preaching_events WHERE sermon_id = ? ORDER BY preached_on', [ids.sermon1]);
     assert.equal(events.length, 2);
-    assert.deepEqual([events[1].preached_on, events[1].date_precision, events[1].occasion, events[1].version_id], ['2026-04-01', 'month', 'Easter', ids.version1]);
+    assert.deepEqual([events[1].preached_on, events[1].date_precision, events[1].occasion], ['2026-04-01', 'month', 'Easter']);
     const place = f.db.query("SELECT id, workspace_id FROM places WHERE display_name = 'Riverside Hall'")[0];
     assert.equal(place.workspace_id, ids.w1);
     assert.equal(events[1].place_id, place.id);
     assert.match(textOf(dom.root), /April 2026 \(month only\)/);
     assert.match(textOf(dom.root), /Riverside Hall/);
     // "Date unknown" sends a null date.
-    buttons(dom.root, 'Log preaching')[0].dispatch('click');
+    buttons(dom.root, 'Add preaching')[0].dispatch('click');
     const second = all(dom.document.body, e => e.tag === 'dialog').at(-1);
     const sel = one(second, e => e.getAttribute('name') === 'date_precision');
     sel.value = 'unknown'; sel.dispatch('change');
@@ -924,7 +879,7 @@ test('a failed preaching save keeps the newly created place, so the corrected re
   try {
     const dom = await mountApp(f, 'editor', { hash: '#/sermons/' + ids.sermon1 });
     await settle();
-    buttons(dom.root, 'Log preaching')[0].dispatch('click');
+    buttons(dom.root, 'Add preaching')[0].dispatch('click');
     const dialog = one(dom.document.body, e => e.tag === 'dialog');
     await settle();
     const field = name => one(dialog, e => e.getAttribute('name') === name);
@@ -976,7 +931,7 @@ test('archive and restore need confirmation, default focus to Cancel, and use th
     assert.notEqual(f.db.query('SELECT archived_at FROM sermons WHERE id = ?', [ids.sermon1])[0].archived_at, null);
     assert.match(textOf(dom.root), /Archived/);
     assert.equal(buttons(dom.root, 'Restore').length, 1);
-    assert.equal(buttons(dom.root, 'Log preaching').length, 0, 'archived sermons cannot take new preachings from the UI');
+    assert.equal(buttons(dom.root, 'Add preaching').length, 0, 'archived sermons cannot take new preachings from the UI');
     buttons(dom.root, 'Restore')[0].dispatch('click');
     one(all(dom.document.body, e => e.tag === 'dialog').at(-1), e => e.tag === 'form').dispatch('submit');
     await settle(); await settle(); await settle();
@@ -1005,7 +960,7 @@ test('dialog Tab key wraps focus and Escape-style close restores focus to the op
   const f = await fixture();
   try {
     const dom = await mountApp(f, 'owner');
-    const opener = buttons(dom.root, 'New draft')[0];
+    const opener = buttons(dom.root, 'Add preaching')[0];
     opener.focus();
     opener.dispatch('click');
     const dialog = one(dom.document.body, e => e.tag === 'dialog');
@@ -1098,8 +1053,9 @@ test('New workspace creates it, reloads the list and switches to it', async () =
     assert.equal(dom.app.state.role, 'owner');
     assert.match(textOf(dom.toast), /Workspace created/);
     assert.equal(textOf(one(dom.header, e => e.hasClass('brand-workspace'))), 'Youth Ministry');
-    assert.match(textOf(dom.root), /No sermons yet/, 'the new workspace is empty');
+    assert.match(textOf(dom.root), /No locations yet/, 'the new workspace is empty');
     assert.ok(!textOf(dom.root).includes('Alpha'), 'the previous workspace is not shown');
+    assert.ok(!textOf(dom.root).includes('Harbor Chapel'), 'the previous workspace locations are not shown');
     buttons(dom.header, 'Switch workspace ▾')[0].dispatch('click');
     assert.equal(all(dom.header, e => e.tag === 'button' && e.getAttribute('aria-pressed') === 'true').map(textOf).join('|'), 'Youth Ministry · Owner');
   } finally { f.db.close(); }
@@ -1165,60 +1121,13 @@ test('a person with no workspace creates one from the empty state, with the same
   } finally { f.db.close(); }
 });
 
-test('calendar: year overview, month grid, selected-day inspector, arrows and links to the record', async () => {
-  const f = await fixture();
-  try {
-    f.db.execute(`INSERT INTO preaching_events(id,workspace_id,sermon_id,place_id,preached_on,date_precision,occasion) VALUES
-      ('f0000000-0000-4000-8000-0000000000a1',?,?,?,'2025-03-30','needs_review','Guest'),
-      ('f0000000-0000-4000-8000-0000000000a2',?,?,NULL,'2025-03-01','month',NULL),
-      ('f0000000-0000-4000-8000-0000000000a3',?,?,NULL,'2025-01-01','year',NULL),
-      ('f0000000-0000-4000-8000-0000000000a4',?,?,NULL,NULL,'unknown',NULL)`,
-    [ids.w1, ids.sermon1, ids.place1, ids.w1, ids.sermon1, ids.w1, ids.sermon1, ids.w1, ids.sermon1]);
-    const dom = await mountApp(f, 'owner', { hash: '#/library/calendar' });
-    const text = () => textOf(dom.root);
-    assert.match(text(), /March 2025/, 'opens on the latest past month with history');
-    const months = all(dom.root, e => e.hasClass('mosaic-month'));
-    assert.equal(months.length, 12);
-    assert.match(months[2].getAttribute('aria-label'), /March 2025, 3 preachings/);
-    assert.equal(months[2].getAttribute('aria-current'), 'true');
-    assert.match(months[0].getAttribute('aria-label'), /January 2025, 0 preachings/, 'the year-only event is not counted in January');
-    const marked = all(dom.root, e => e.hasClass('day-cell') && e.hasClass('has-event'));
-    assert.deepEqual(marked.map(e => e.getAttribute('href')), ['#/library/calendar?y=2025&m=3&d=2025-03-09', '#/library/calendar?y=2025&m=3&d=2025-03-30']);
-    assert.equal(marked[1].getAttribute('aria-current'), 'true', 'latest marked day is selected by default');
-    assert.equal(all(marked[1], e => e.tag === 'i' && e.hasClass('marker-review')).length, 1, 'needs-review marker is distinct');
-    const inspector = one(dom.root, e => e.tag === 'aside');
-    assert.match(textOf(inspector), /Sun, March 30, 2025/);
-    assert.match(textOf(inspector), /Date needs review/);
-    dom.go(marked[0].getAttribute('href'));
-    const inspected = one(dom.root, e => e.tag === 'aside');
-    assert.match(textOf(inspected), /Sun, March 9, 2025/);
-    const link = one(inspected, e => e.tag === 'a');
-    assert.equal(link.getAttribute('href'), '#/sermons/' + ids.sermon1);
-    // Without-a-day groups and undated note.
-    assert.match(text(), /Recorded for March 2025 without a day/);
-    assert.match(text(), /Recorded for 2025 without a month/);
-    assert.match(text(), /1 preaching in this workspace has no date/);
-    // Month arrows and year navigation are links.
-    assert.equal(one(dom.root, e => e.getAttribute('data-focus-key') === 'prev-month').getAttribute('href'), '#/library/calendar?y=2025&m=2');
-    assert.equal(one(dom.root, e => e.getAttribute('data-focus-key') === 'next-year').getAttribute('href'), '#/library/calendar?y=2026&m=3');
-    dom.go('#/library/calendar?y=2026&m=1');
-    assert.equal(one(dom.root, e => e.getAttribute('data-focus-key') === 'prev-month').getAttribute('href'), '#/library/calendar?y=2025&m=12');
-    assert.match(textOf(dom.root), /Nothing recorded for January 2026/);
-    // Today is marked when visible.
-    dom.go('#/library/calendar?y=2026&m=11');
-    assert.equal(all(dom.root, e => e.hasClass('is-today')).length, 1);
-  } finally { f.db.close(); }
-});
-
-test('calendar controls keep keyboard focus when the view re-renders', async () => {
+test('legacy calendar routes resolve to the Library location directory without errors', async () => {
   const f = await fixture();
   try {
     const dom = await mountApp(f, 'owner', { hash: '#/library/calendar?y=2025&m=3' });
-    const next = one(dom.root, e => e.getAttribute('data-focus-key') === 'next-month');
-    next.focus();
-    dom.go(next.getAttribute('href'));
-    assert.equal(dom.document.activeElement.getAttribute('data-focus-key'), 'next-month');
-    assert.match(textOf(dom.root), /April 2025/);
+    assert.equal(dom.root.querySelector('[data-view="locations"]') !== null || one(dom.root, e => e.hasClass('library')).getAttribute('data-view') === 'locations', true);
+    assert.match(textOf(dom.root), /Harbor Chapel/);
+    assert.ok(!/Open the calendar/i.test(textOf(dom.root)), 'no Calendar option renders anywhere');
   } finally { f.db.close(); }
 });
 
@@ -1229,13 +1138,14 @@ test('empty, error, access-denied and signed-out states render with the right ro
     f.db.execute('DELETE FROM sermon_versions WHERE workspace_id = ?', [ids.w1]);
     f.db.execute('DELETE FROM sermon_scripture_refs WHERE workspace_id = ?', [ids.w1]);
     f.db.execute('DELETE FROM sermons WHERE workspace_id = ?', [ids.w1]);
+    f.db.execute('DELETE FROM places WHERE workspace_id = ?', [ids.w1]);
     const empty = await mountApp(f, 'owner');
-    assert.match(textOf(empty.root), /No sermons yet/);
+    assert.match(textOf(empty.root), /No locations yet/);
     assert.equal(one(empty.root, e => e.hasClass('state')).getAttribute('role'), 'status');
-    assert.equal(buttons(empty.root, 'New draft').length >= 1, true);
+    assert.equal(buttons(empty.root, 'Add preaching').length >= 1, true);
     const emptyViewer = await mountApp(f, 'viewer');
-    assert.match(textOf(emptyViewer.root), /Editors and owners can add sermons/);
-    assert.equal(buttons(emptyViewer.root, 'New draft').length, 0);
+    assert.match(textOf(emptyViewer.root), /Editors and owners can add locations/);
+    assert.equal(buttons(emptyViewer.root, 'Add preaching').length, 0);
 
     const base = realApi(f, 'owner');
     const failing = status => ({ ...base, get: async path => { if (path.includes('/sermons')) throw new ApiError(status, 'x'); return base.get(path); } });
@@ -1288,7 +1198,7 @@ test('QA12: loading is announced once through #announcer, and the skeleton is no
     release();
     await started;
     assert.equal(all(root, e => e.hasClass('state-loading')).length, 0);
-    assert.equal(all(root, e => e.hasClass('sermon-card')).length, 1);
+    assert.equal(all(root, e => e.hasAttribute('data-location-card')).length, 1);
   } finally { f.db.close(); }
 });
 
@@ -1321,14 +1231,14 @@ test('text from the API is rendered as text, never as markup', async () => {
   try {
     const nasty = '<img src=x onerror=alert(1)>';
     f.db.execute('UPDATE sermons SET title = ?, series_name = ? WHERE id = ?', [nasty, nasty, ids.sermon1]);
+    f.db.execute('UPDATE places SET display_name = ? WHERE id = ?', [nasty, ids.place1]);
     const dom = await mountApp(f, 'owner');
-    const card = one(dom.root, e => e.hasClass('sermon-card'));
+    const card = one(dom.root, e => e.hasAttribute('data-location-card'));
     assert.ok(textOf(card).includes(nasty));
     assert.equal(all(dom.root, e => e.tag === 'img').length, 0);
     dom.go('#/sermons/' + ids.sermon1);
-    await settle();
+    await until(() => textOf(dom.root).includes(nasty), 'the sermon page is drawn');
     assert.equal(all(dom.root, e => e.tag === 'img').length, 0);
-    assert.ok(textOf(dom.root).includes(nasty));
   } finally { f.db.close(); }
 });
 
@@ -1366,8 +1276,8 @@ test('a slow load for the previous workspace cannot overwrite the workspace you 
     await settle();
     assert.equal(app.state.workspaceId, ids.w2);
     assert.deepEqual(app.state.items.map(item => item.title), ['Beta Secret Sermon']);
-    assert.ok(!textOf(root).includes('Alpha'), 'the first workspace must not appear under the second');
-    assert.match(textOf(root), /Beta Secret Sermon/);
+    assert.ok(!textOf(root).includes('Harbor Chapel'), 'the first workspace must not appear under the second');
+    assert.match(textOf(root), /Beta Chapel/);
   } finally { f.db.close(); }
 });
 
@@ -1376,7 +1286,7 @@ test('a bad date is reported on the input that is visible for the chosen precisi
   try {
     const dom = await mountApp(f, 'editor', { hash: '#/sermons/' + ids.sermon1 });
     await settle();
-    buttons(dom.root, 'Log preaching')[0].dispatch('click');
+    buttons(dom.root, 'Add preaching')[0].dispatch('click');
     const dialog = one(dom.document.body, e => e.tag === 'dialog');
     const field = name => one(dialog, e => e.getAttribute('name') === name);
     field('date_precision').value = 'year';
@@ -1402,33 +1312,25 @@ function assertHeadingOutline(root, where) {
   list.forEach((item, i) => assert.ok(i === 0 || item.level <= list[i - 1].level + 1, `${where}: "${item.text}" skips from h${list[i - 1]?.level} to h${item.level}`));
 }
 
-test('QA1/QA2: every library view and the sermon page have one h1 and never skip a heading level', async () => {
+test('QA1/QA2: every primary route and the sermon page have one h1 and never skip a heading level', async () => {
   const f = await fixture();
   try {
-    for (const hash of ['#/library/covers', '#/library/rows', '#/library/table', '#/library/calendar?y=2025&m=3&d=2025-03-09', '#/library/calendar?y=2025&m=3', '#/sermons/' + ids.sermon1]) {
+    for (const hash of ['#/library/covers', '#/library/rows', '#/library/table', '#/locations', '#/locations/' + ids.place1, '#/locations/none', '#/sermons/' + ids.sermon1]) {
       const dom = await mountApp(f, 'owner', { hash });
       await settle();
       assertHeadingOutline(dom.root, hash);
     }
-    // The calendar's h1 is the page heading that route changes focus.
     const dom = await mountApp(f, 'owner', { hash: '#/library/covers' });
-    dom.go('#/library/calendar?y=2025&m=3');
+    dom.go('#/locations/' + ids.place1);
     const title = one(dom.root, e => e.tag === 'h1');
     assert.equal(title.getAttribute('id'), 'page-title');
     assert.equal(title.getAttribute('tabindex'), '-1');
-    assert.equal(dom.document.activeElement, title, 'arriving on the calendar moves focus to its heading');
+    assert.equal(dom.document.activeElement, title, 'arriving on a location history moves focus to its heading');
   } finally { f.db.close(); }
 });
 
-test('QA3/QA4: calendar numbers, sermon tag chips and every cover palette meet WCAG AA text contrast', () => {
+test('QA3/QA4: sermon tag chips and every cover palette meet WCAG AA text contrast', () => {
   const css = read(join(publicDir, 'assets/app.css'));
-  const vars = variables(css);
-  const colour = value => hex(value.replace(/var\((--[\w-]+)\)/, (_, name) => vars[name]));
-  // Day numbers on a calendar day without events.
-  const day = rule(css, '.day-cell');
-  assert.ok(contrast(colour(day.color), colour(day.background)) >= 4.5, `day numbers: ${contrast(colour(day.color), colour(day.background)).toFixed(2)}`);
-  const dayHasEvent = rule(css, '.day-cell.has-event');
-  assert.ok(contrast(colour(dayHasEvent.color), colour(dayHasEvent.background)) >= 4.5);
   const chip = rule(css, '.chip');
   assert.ok(!('opacity' in rule(css, '.detail-head .eyebrow')), 'the eyebrow is not faded below AA');
   for (const palette of ['moss', 'linen', 'night', 'sage', 'clay', 'pine', 'paper']) {
@@ -1448,18 +1350,18 @@ test('QA10: text inputs, selects and textareas have a 3:1 border on every surfac
   for (const surface of ['--paper', '--panel', '--background']) {
     assert.ok(contrast(edge, hex(vars[surface])) >= 3, `${surface}: ${contrast(edge, hex(vars[surface])).toFixed(2)}`);
   }
-  for (const selector of ['.search input, .sort select', '.header-search input', '.review-controls select', '.field input, .field select, .field textarea']) {
+  for (const selector of ['.search input, .sort select', '.input, .select', '.review-controls select', '.field input, .field select, .field textarea']) {
     const line = css.split('\n').find(l => l.startsWith(selector + ' {'));
     assert.ok(line, selector);
     assert.match(line, /border:\s*1px solid var\(--control-edge\)/, `${selector} uses the control edge colour`);
   }
 });
 
-test('QA5/QA8/QA9: phones get a static header, a shelf-free Rows and Table, and 24px targets', async () => {
+test('QA5/QA8/QA9: phones keep 2-col location covers, compact icon top bar, stacked tables, and 24px targets', async () => {
   const css = read(join(publicDir, 'assets/app.css'));
   const phone = css.slice(css.indexOf('@media (max-width: 720px)'));
-  assert.match(phone, /\.app-header\s*\{\s*position:\s*static;/, 'the header scrolls away on a phone instead of covering a quarter of the screen');
-  assert.match(phone, /\.library-rows \.books-figure,\s*\.library-table \.books-figure\s*\{\s*display:\s*none;/);
+  assert.match(phone, /\.locations-grid\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/, 'phones use 2-column location covers');
+  assert.match(phone, /\.dialog\s*\{[^}]*width:\s*calc\(100vw - 16px\)/, 'dialogs go full-width on phones');
   assert.match(css, /\.check input\s*\{\s*width:\s*24px;\s*height:\s*24px;/);
   assert.match(css, /\.event-item a\s*\{[^}]*min-height:\s*24px/);
   const f = await fixture();
@@ -1471,33 +1373,24 @@ test('QA5/QA8/QA9: phones get a static header, a shelf-free Rows and Table, and 
   } finally { f.db.close(); }
 });
 
-test('QA13: Quick rows and Table get a compact hero, a two-row phone header and a visible 24px+ Sign out', async () => {
+test('QA13: phones render compact icon-only top bar and Library/Location history keep actions reachable', async () => {
   const css = read(join(publicDir, 'assets/app.css'));
   const phone = css.slice(css.lastIndexOf('@media (max-width: 720px)'), css.indexOf('@media (prefers-reduced-motion'));
-  assert.match(phone, /\.hero-compact\s*\{[^}]*display:\s*block;[^}]*padding:\s*8px 0 4px/, 'compact hero has tight vertical padding');
-  assert.match(phone, /\.hero-compact \.books-figure,\s*\.hero-compact \.eyebrow\s*\{\s*display:\s*none;/);
-  assert.match(phone, /\.hero-compact h1\s*\{[^}]*font-size:\s*21px/);
-  assert.doesNotMatch(phone, /\.hero-compact \.btn\s*\{[^}]*display:\s*none/, 'the hero actions stay reachable');
-  assert.match(phone, /\.header-right\s*\{\s*display:\s*contents;/, 'Sign out joins the brand row');
-  const signOut = /\.header-right > \.btn\s*\{[^}]*min-height:\s*(\d+)px/.exec(phone);
-  assert.ok(signOut && Number(signOut[1]) >= 24, 'Sign out stays a 24px+ target');
-  assert.doesNotMatch(phone, /\.who\s*\{[^}]*display:\s*inline/, 'the who label does not return on a phone');
+  assert.match(phone, /\.main-nav \.nav-icon-link\s*\{\s*width:\s*44px;\s*height:\s*44px;/, 'compact icon buttons are 44px touch targets in the mobile top bar');
+  assert.match(phone, /\.header-inner\s*\{[^}]*flex-wrap:\s*wrap;/, 'the Original header wraps to a second row instead of widening the page');
+  assert.doesNotMatch(phone, /\.who\s*\{[^}]*display:\s*inline/, 'the who label stays hidden on phones');
   const f = await fixture();
   try {
     for (const actor of ['owner', 'viewer']) {
-      for (const view of ['rows', 'table']) {
+      for (const view of ['covers', 'rows', 'table']) {
         const dom = await mountApp(f, actor, { hash: `#/library/${view}` });
-        const hero = one(dom.root, e => e.hasClass('hero'));
-        assert.ok(hero.hasClass('hero-compact'), `${view} hero is compact`);
+        const head = one(dom.root, e => e.hasClass('page-head'));
         assert.equal(all(dom.root, e => e.tag === 'h1').length, 1, 'one h1 per page');
-        assert.equal(all(hero, e => e.tag === 'h1').length, 1, 'the compact hero keeps the page title');
-        assert.ok(all(hero, e => e.hasClass('hero-lede')).length === 1, 'and its stats line');
-        assert.ok(all(hero, e => e.tag === 'a' && /Open the calendar/.test(e.textContent)).length === 1, 'calendar action stays in the hero');
-        assert.equal(buttons(hero, 'New draft').length, actor === 'owner' ? 1 : 0);
+        assert.equal(all(head, e => e.tag === 'h1').length, 1, 'page head keeps the page title');
+        assert.equal(buttons(head, 'Add preaching').length, actor === 'owner' ? 1 : 0);
       }
     }
     const covers = await mountApp(f, 'owner', { hash: '#/library/covers' });
-    assert.ok(!one(covers.root, e => e.hasClass('hero')).hasClass('hero-compact'), 'Covers keeps the full hero');
     const signOutButtons = buttons(covers.header, 'Sign out');
     assert.equal(signOutButtons.length, 1, 'Sign out is a labelled control in the header');
   } finally { f.db.close(); }
@@ -1508,7 +1401,7 @@ test('QA7: after a saved dialog the page is re-rendered and focus returns to the
   try {
     const dom = await mountApp(f, 'editor', { hash: '#/sermons/' + ids.sermon1 });
     await settle();
-    const opener = buttons(dom.root, 'Log preaching')[0];
+    const opener = buttons(dom.root, 'Add preaching')[0];
     opener.focus();
     opener.dispatch('click');
     const dialog = one(dom.document.body, e => e.tag === 'dialog');
@@ -1520,7 +1413,7 @@ test('QA7: after a saved dialog the page is re-rendered and focus returns to the
     assert.ok(!dialog.open, 'saved');
     const active = dom.document.activeElement;
     assert.ok(active.isConnected, 'focus is on something still in the page, not on a removed button');
-    assert.equal(textOf(active).trim(), 'Log preaching');
+    assert.equal(textOf(active).trim(), 'Add preaching');
     assert.notEqual(active, opener, 'the re-rendered button, not the stale one');
   } finally { f.db.close(); }
 });
@@ -1553,13 +1446,13 @@ test('QA7: restoring focus copes with ids that are not valid in a #selector, and
   assert.equal(document.activeElement, second.heading);
 });
 
-test('QA15: after a saved Settings dialog the section reloads and focus lands on the re-rendered button, not <body>', async () => {
+test('QA15: after a saved Locations dialog the list reloads and focus lands on the re-rendered button, not <body>', async () => {
   const f = await fixture();
   try {
-    const dom = await mountApp(f, 'owner', { hash: '#/settings/places' });
+    const dom = await mountApp(f, 'owner', { hash: '#/locations' });
     await settle(); await settle();
-    const opener = buttons(dom.root, 'Rename')[0];
-    assert.ok(opener, 'the place list has a Rename button');
+    const opener = buttons(dom.root, 'Edit')[0];
+    assert.ok(opener, 'the location list has an Edit button');
     opener.focus();
     opener.dispatch('click');
     const dialog = one(dom.document.body, e => e.tag === 'dialog');
@@ -1572,7 +1465,7 @@ test('QA15: after a saved Settings dialog the section reloads and focus lands on
     const active = dom.document.activeElement;
     assert.notEqual(active, dom.document.body, 'focus is not dropped on <body>');
     assert.ok(active.isConnected, 'focus is on something still in the page');
-    assert.equal(textOf(active).trim(), 'Rename');
+    assert.equal(textOf(active).trim(), 'Edit');
     assert.notEqual(active, opener, 'the re-rendered button, not the stale one');
   } finally { f.db.close(); }
 });
@@ -1619,4 +1512,854 @@ test('QA15: a dialog whose opener was replaced while it was open still returns f
   document.activeElement = document.body; // the browser has nothing to give focus back to
   close();
   assert.equal(document.activeElement, replacement);
+});
+
+
+test('F18: closing a dialog with the mouse returns a visibly marked focus to its opener, and to a re-rendered replacement', async () => {
+  const { h, openDialog, rememberFocus, restoreFocus } = await import(J('dom.js'));
+  const document = new FakeDocument();
+  globalThis.document = document;
+  const main = document.make('main');
+  document.body.append(main);
+  const opener = document.make('button');
+  opener.append('Edit');
+  main.append(opener);
+  opener.focus();
+  const { close } = openDialog({ title: 'Edit sermon', body: h('p', null, 'Body') });
+  assert.notEqual(document.activeElement, opener, 'the dialog takes focus');
+  close();
+  assert.equal(document.activeElement, opener, 'focus goes back to the opener');
+  assert.equal(opener.hasAttribute('data-focus-return'), true, 'and is marked so its ring shows even after a mouse close');
+  opener.dispatch('blur');
+  // The page re-rendered while the dialog was open (a save refreshed the list): the replacement gets focus and the ring.
+  opener.focus();
+  const second = openDialog({ title: 'Edit sermon', body: h('p', null, 'Body') });
+  const rerendered = document.make('button');
+  rerendered.append('Edit');
+  main.replaceChildren(rerendered);
+  document.activeElement = document.body;
+  second.close();
+  assert.equal(document.activeElement, rerendered);
+  assert.equal(rerendered.hasAttribute('data-focus-return'), true, 'a re-rendered opener still shows where focus went back');
+  main.replaceChildren(opener);
+  opener.focus();
+  opener.setAttribute('data-focus-return', ''); // focus was given back with the ring, as after the first close
+  // A re-render replaces the marked opener: the replacement keeps the visible ring.
+  const saved = rememberFocus();
+  const replacement = document.make('button');
+  replacement.append('Edit');
+  main.replaceChildren(replacement);
+  document.activeElement = document.body;
+  assert.equal(restoreFocus(main, saved), true);
+  assert.equal(document.activeElement, replacement);
+  assert.equal(replacement.hasAttribute('data-focus-return'), true, 'the replacement shows the ring too');
+  replacement.dispatch('blur');
+  assert.equal(replacement.hasAttribute('data-focus-return'), false, 'the mark goes when focus leaves');
+  // A control that only had ordinary focus is restored without the mark.
+  const plain = rememberFocus();
+  const again = document.make('button');
+  again.append('Edit');
+  main.replaceChildren(again);
+  document.activeElement = document.body;
+  restoreFocus(main, plain);
+  assert.equal(again.hasAttribute('data-focus-return'), false);
+});
+
+test('F20: a dialog form shows "Saving…" in a status region while its save is pending and clears it when the save fails', async () => {
+  const { h, openDialog } = await import(J('dom.js'));
+  const { actions, wireForm, formErrorBox } = await import(J('views/dialogs.js'));
+  const document = new FakeDocument();
+  globalThis.document = document;
+  const dialogApi = { close: () => {} };
+  const { submit, node } = actions(dialogApi, 'Create location');
+  const formError = formErrorBox();
+  const form = h('form', null, formError, node);
+  const opened = openDialog({ title: 'New location', body: form });
+  let fail;
+  wireForm({ form, submit, formError, fields: {}, dialog: opened, save: () => new Promise((_, reject) => { fail = reject; }) });
+  const status = form.querySelector('[data-form-status]');
+  assert.equal(status.getAttribute('role'), 'status', 'the status region exists before the save starts');
+  assert.equal(status.textContent, '');
+  form.dispatch('submit');
+  assert.equal(status.textContent, 'Saving…');
+  assert.equal(submit.hasAttribute('disabled'), true);
+  fail(new Error('network down'));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(status.textContent, '', 'the pending status goes when the save fails');
+  assert.equal(submit.hasAttribute('disabled'), false);
+});
+
+// ---------------------------------------------------------------- location history and Add preaching edge cases
+
+test('location history is one row per sermon listing every date preached there, newest first, and #/locations/none holds NULL-place events', async () => {
+  const f = await fixture();
+  try {
+    f.db.execute('INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?,?)',
+      ['f0000000-0000-4000-8000-0000000000a1', ids.w1, ids.sermon1, ids.version1, ids.place1, '2025-06-01', 'exact']);
+    f.db.execute('INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?,?)',
+      ['f0000000-0000-4000-8000-0000000000a2', ids.w1, ids.sermon1, ids.version1, null, '2024-01-07', 'exact']);
+    const dom = await mountApp(f, 'viewer', { hash: '#/locations/' + ids.place1 });
+    const history = one(dom.root, e => e.getAttribute('data-view') === 'location-history');
+    assert.ok(history.hasClass('history-table'), 'history opens in Table');
+    const rows = all(history, e => e.tag === 'tr' && e.hasClass('clickable-row'));
+    assert.equal(rows.length, 1, 'repeated occasions of one sermon are one row');
+    const text = textOf(rows[0]);
+    assert.match(text, /Alpha Hope Sermon/);
+    assert.ok(/Jun(e)? 1, 2025/.test(text) && /Mar(ch)? 9, 2025/.test(text), 'every date here is listed');
+    assert.ok(text.search(/Jun(e)? 1, 2025/) < text.search(/Mar(ch)? 9, 2025/), 'most recent occurrence first');
+    assert.ok(!/Jan(uary)? 7, 2024/.test(text), 'a NULL-place event is not part of this location');
+    assert.equal(textOf(one(rows[0], e => e.getAttribute('data-label') === 'Times here')).trim(), '2');
+
+    dom.go('#/locations/none');
+    const none = one(dom.root, e => e.getAttribute('data-view') === 'location-history');
+    const noneRows = all(none, e => e.tag === 'tr' && e.hasClass('clickable-row'));
+    assert.equal(noneRows.length, 1);
+    assert.match(textOf(noneRows[0]), /Jan(uary)? 7, 2024/);
+    assert.ok(!/Jun(e)? 1, 2025/.test(textOf(noneRows[0])));
+  } finally { f.db.close(); }
+});
+
+test('Add preaching: a duplicate occasion is a message on the form, the button can retry, and nothing is written', async () => {
+  const f = await fixture();
+  try {
+    const before = f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE workspace_id = ?', [ids.w1])[0].n;
+    const dom = await mountApp(f, 'editor', { hash: '#/locations/' + ids.place1 });
+    one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    assert.equal(one(dialog, e => e.getAttribute('name') === 'place_id').value, ids.place1, 'the location is preselected');
+    one(dialog, e => e.getAttribute('name') === 'sermon_id').value = ids.sermon1;
+    one(dialog, e => e.getAttribute('name') === 'sermon_id').dispatch('change');
+    one(dialog, e => e.getAttribute('name') === 'preached_on').value = '2025-03-09'; // already logged for this place
+    one(dialog, e => e.tag === 'form').dispatch('submit');
+    await until(() => /already logged for that location and date/.test(textOf(dialog)), 'the duplicate message');
+    assert.ok(dialog.open, 'stays open');
+    assert.equal(one(dialog, e => e.tag === 'button' && textOf(e) === 'Save preaching').hasAttribute('disabled'), false, 'can retry');
+    assert.equal(f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE workspace_id = ?', [ids.w1])[0].n, before);
+  } finally { f.db.close(); }
+});
+
+
+// ---------------------------------------------------------------- directory totals, sort and filter, pending save, thumbnails
+
+const { filterAndSortLocations, validateThumbnailFile } = await import(J('locations-model.js'));
+const SERMON_B = 'c0000000-0000-4000-8000-0000000000b3';
+function seedTotals(f) {
+  f.db.execute('UPDATE places SET city = ?, country = ? WHERE id = ?', ['Manila', 'Philippines', ids.place1]);
+  f.db.execute('INSERT INTO sermons(id,workspace_id,title) VALUES (?,?,?)', [SERMON_B, ids.w1, 'Second Sermon']);
+  const insert = (n, sermon, place, day) => f.db.execute('INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?,?)',
+    ['f0000000-0000-4000-8000-0000000000c' + n, ids.w1, sermon, null, place, day, 'exact']);
+  insert(1, ids.sermon1, ids.place1, '2025-06-01');
+  insert(2, SERMON_B, ids.place1, '2025-04-01');
+  insert(3, ids.sermon1, null, '2024-01-07');
+}
+
+test('Library shows unique sermons, preaching totals, city, country and dates in every view, and No location appears last without an edit control', async () => {
+  const f = await fixture();
+  try {
+    seedTotals(f);
+    const dom = await mountApp(f, 'editor', { hash: '#/library' });
+    const cards = all(dom.root, e => e.hasAttribute('data-location-card'));
+    assert.deepEqual(cards.map(c => c.getAttribute('data-location-id')), [ids.place1, 'none'], 'No location is listed, and last');
+    assert.match(textOf(cards[0]), /Manila, Philippines/);
+    assert.match(textOf(cards[0]), /2 sermons · 3 preachings/);
+    assert.match(textOf(cards[0]), /Last preached Jun 1, 2025/);
+    assert.match(textOf(cards[1]), /No location/);
+    assert.match(textOf(cards[1]), /1 sermon · 1 preaching/);
+    assert.equal(all(cards[0], e => e.getAttribute('data-action') === 'edit-location').length, 1, 'a real location can be edited');
+    assert.equal(all(cards[1], e => e.getAttribute('data-action') === 'edit-location').length, 0, 'the fallback cannot');
+
+    dom.go('#/library/rows');
+    const rows = all(dom.root, e => e.hasClass('quick-row'));
+    assert.equal(rows.length, 2);
+    assert.match(textOf(rows[0]), /Manila, Philippines/);
+    assert.match(textOf(rows[0]), /2 sermons/);
+    assert.match(textOf(rows[0]), /3 preachings/);
+
+    dom.go('#/library/table');
+    const tr = all(dom.root, e => e.tag === 'tr' && e.hasClass('clickable-row'))[0];
+    const cell = label => textOf(one(tr, e => e.getAttribute('data-label') === label)).trim();
+    assert.deepEqual([cell('Unique sermons'), cell('Preachings'), cell('First preached'), cell('Last preached')], ['2', '3', 'Mar 9, 2025', 'Jun 1, 2025']);
+  } finally { f.db.close(); }
+});
+
+test('filterAndSortLocations sorts by recent, name and preaching count, filters by name, city and alias, and keeps No location last except in the count sort', () => {
+  const place = (id, display_name, event_count, sermon_count, last, extra = {}) => ({
+    id, display_name, event_count, sermon_count, last_preached_on: last, last_date_precision: last ? 'exact' : 'unknown', isFallback: false, ...extra
+  });
+  const list = () => [
+    place('b', 'Bravo Hall', 5, 2, '2026-01-01', { city: 'Cebu', aliases: ['The Bravo'] }),
+    place('a', 'Alpha Chapel', 1, 1, '2026-03-01'),
+    place('c', 'Charlie Center', 3, 3, '2026-02-01'),
+    place('d', 'Delta Empty', 0, 0, null),
+    place('none', 'No location', 9, 9, '2027-01-01', { isFallback: true })
+  ];
+  const order = options => filterAndSortLocations(list(), options).map(p => p.id).join(',');
+  assert.equal(order({ sort: 'recent' }), 'a,c,b,d,none');
+  assert.equal(order({ sort: 'name' }), 'a,b,c,d,none');
+  assert.equal(order({ sort: 'count' }), 'none,b,c,a,d', 'Most preachings is strictly by count, the fallback included');
+  const small = [place('h', 'Harborview', 0, 0, null), place('none', 'No location', 1, 1, '2025-01-01', { isFallback: true })];
+  assert.deepEqual(filterAndSortLocations(small, { sort: 'count' }).map(p => p.id), ['none', 'h'], 'one preaching precedes zero');
+  assert.deepEqual(filterAndSortLocations(small, { sort: 'name' }).map(p => p.id), ['h', 'none']);
+  const zion = [place('none', 'No location', 1, 1, '2025-01-01', { isFallback: true }), place('z', 'Zion Hall', 0, 0, null)];
+  assert.deepEqual(filterAndSortLocations(zion, { sort: 'name' }).map(p => p.id), ['z', 'none'], 'name sort keeps the fallback last even after Z');
+  assert.deepEqual(filterAndSortLocations(zion, { sort: 'recent' }).map(p => p.id), ['z', 'none'], 'recent sort keeps the fallback last');
+  const tie = [place('none', 'No location', 2, 1, '2025-01-01', { isFallback: true }), place('t', 'Tied', 2, 1, '2025-01-01')];
+  assert.deepEqual(filterAndSortLocations(tie, { sort: 'count' }).map(p => p.id), ['t', 'none'], 'a full tie keeps the fallback after');
+  assert.equal(order({ query: 'charlie' }), 'c', 'by display name');
+  assert.equal(order({ query: 'CEB' }), 'b', 'by city, case-insensitive and partial');
+  assert.equal(order({ query: 'the bravo' }), 'b', 'by alias');
+  assert.equal(order({ query: 'zzz' }), '');
+});
+
+test('validateThumbnailFile accepts PNG, JPEG and WebP up to 2 MB and refuses other types and larger files', () => {
+  const MB = 1024 * 1024;
+  for (const type of ['image/png', 'image/jpeg', 'image/webp']) assert.equal(validateThumbnailFile({ type, size: 2 * MB }), '');
+  assert.equal(validateThumbnailFile(null), '');
+  assert.match(validateThumbnailFile({ type: 'image/gif', size: 10 }), /PNG, JPEG or WebP/);
+  assert.match(validateThumbnailFile({ type: 'image/png', size: 2 * MB + 1 }), /2 MB or smaller/);
+});
+
+test('Create location needs a name, saves city and country with no sermons, and checks a thumbnail before upload', async () => {
+  const f = await fixture();
+  try {
+    const dom = await mountApp(f, 'editor', { hash: '#/locations' });
+    one(dom.root, e => e.getAttribute('data-action') === 'new-location').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const form = one(dialog, e => e.tag === 'form');
+    form.dispatch('submit');
+    await until(() => /Enter a location name/.test(textOf(dialog)), 'the name error');
+    assert.ok(dialog.open);
+    assert.equal(f.db.query('SELECT COUNT(*) AS n FROM places WHERE workspace_id = ?', [ids.w1])[0].n, 1, 'nothing saved');
+
+    const file = one(dialog, e => e.getAttribute('type') === 'file');
+    file.files = [{ type: 'image/gif', size: 10, name: 'x.gif' }];
+    file.dispatch('change');
+    assert.equal(file.getAttribute('aria-invalid'), 'true');
+    assert.match(textOf(dialog), /PNG, JPEG or WebP/);
+    file.files = [{ type: 'image/png', size: 2 * 1024 * 1024 + 1, name: 'big.png' }];
+    file.dispatch('change');
+    assert.match(textOf(dialog), /2 MB or smaller/);
+
+    const named = name => one(dialog, e => e.getAttribute('name') === name);
+    named('display_name').value = 'Annex';
+    named('city').value = 'Cebu';
+    named('country').value = 'Philippines';
+    file.files = [];
+    file.dispatch('change');
+    form.dispatch('submit');
+    await until(() => !dialog.open, 'dialog closed');
+    const row = f.db.query("SELECT display_name, city, country FROM places WHERE workspace_id = ? AND display_name = 'Annex'", [ids.w1])[0];
+    assert.deepEqual({ ...row }, { display_name: 'Annex', city: 'Cebu', country: 'Philippines' });
+    await until(() => /Annex/.test(textOf(dom.root)), 'the new location is listed');
+    assert.equal(textOf(dom.toast), 'Location “Annex” created.', 'the completed save is confirmed by name in the status toast (F16)');
+  } finally { f.db.close(); }
+});
+
+test('Edit location is offered to an editor on a real location history, never on No location', async () => {
+  const f = await fixture();
+  try {
+    seedTotals(f);
+    const dom = await mountApp(f, 'editor', { hash: '#/locations/' + ids.place1 });
+    const edits = () => all(dom.root, e => e.getAttribute('data-action') === 'edit-location').length;
+    assert.equal(edits(), 1);
+    dom.go('#/locations/none');
+    assert.equal(edits(), 0, 'the fallback is never editable');
+    assert.equal(all(dom.root, e => e.getAttribute('data-action') === 'add-preaching').length, 1, 'but a preaching can still be added without a location');
+  } finally { f.db.close(); }
+});
+
+test('Add preaching disables its button while saving, and a second submit adds nothing', async () => {
+  const f = await fixture();
+  try {
+    const real = realApi(f, 'editor');
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    let posts = 0;
+    const api = { ...real, post: (path, ...rest) => (/\/events$/.test(path) ? (posts++, gate.then(() => real.post(path, ...rest))) : real.post(path, ...rest)) };
+    const dom = await mountApp(f, 'editor', { hash: '#/locations/' + ids.place1, api });
+    const before = f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE workspace_id = ?', [ids.w1])[0].n;
+    one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const choose = one(dialog, e => e.getAttribute('name') === 'sermon_id');
+    choose.value = ids.sermon1; choose.dispatch('change');
+    one(dialog, e => e.getAttribute('name') === 'preached_on').value = '2026-02-01';
+    const form = one(dialog, e => e.tag === 'form');
+    const save = one(dialog, e => e.tag === 'button' && textOf(e) === 'Save preaching');
+    form.dispatch('submit');
+    await until(() => posts === 1, 'the request is in flight');
+    assert.equal(save.hasAttribute('disabled'), true, 'disabled while pending');
+    form.dispatch('submit');
+    await settle();
+    assert.equal(posts, 1, 'a second submit does not send another request');
+    release();
+    await until(() => !dialog.open, 'dialog closed');
+    assert.equal(f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE workspace_id = ?', [ids.w1])[0].n, before + 1);
+  } finally { f.db.close(); }
+});
+
+
+// ---------------------------------------------------------------- review follow-ups: focus, partial saves, stale refresh, event place
+
+const { editEventDialog } = await import(J('views/dialogs.js'));
+
+test('changing the Library view keeps keyboard focus on the view button instead of jumping to the heading', async () => {
+  const f = await fixture();
+  try {
+    const dom = await mountApp(f, 'viewer', { hash: '#/library' });
+    const rowsButton = one(dom.root, e => e.getAttribute('data-view-option') === 'rows');
+    rowsButton.focus();
+    rowsButton.dispatch('click');
+    assert.ok(all(dom.root, e => e.hasClass('location-quick-row')).length > 0, 'Quick rows is showing');
+    assert.equal(dom.document.activeElement.getAttribute('data-view-option'), 'rows', 'focus stays on the button');
+  } finally { f.db.close(); }
+});
+
+test('Add preaching: a failed log after creating a sermon locks the draft, and closing still refreshes the lists', async () => {
+  const f = await fixture();
+  try {
+    const real = realApi(f, 'editor');
+    const api = { ...real, post: (path, ...rest) => (/\/events$/.test(path) ? Promise.reject(new ApiError(400, 'invalid_request', 'preached_on')) : real.post(path, ...rest)) };
+    const dom = await mountApp(f, 'editor', { hash: '#/library', api });
+    const before = dom.app.state.items.length;
+    one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const named = name => one(dialog, e => e.getAttribute('name') === name);
+    named('title').value = 'Draft That Stays';
+    named('preached_on').value = '2026-02-01';
+    one(dialog, e => e.tag === 'form').dispatch('submit');
+    await until(() => f.db.query("SELECT COUNT(*) AS n FROM sermons WHERE title = 'Draft That Stays'")[0].n === 1, 'the sermon was created');
+    await settle();
+    assert.ok(dialog.open, 'stays open on the failed log');
+    assert.equal(named('title').hasAttribute('disabled'), true, 'the created draft cannot be retitled by a retry');
+    assert.equal(dom.app.state.items.length, before, 'not refreshed yet');
+    one(dialog, e => e.tag === 'button' && textOf(e) === 'Cancel').dispatch('click');
+    await until(() => dom.app.state.items.length === before + 1, 'closing after a partial save refreshes the library');
+  } finally { f.db.close(); }
+});
+
+test('Add preaching: Cancel, Close and Escape wait for a running save; a route change mid-save refreshes the lists and does not navigate away', async () => {
+  const f = await fixture();
+  try {
+    const real = realApi(f, 'editor');
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const api = { ...real, post: async (path, ...rest) => { if (/\/events$/.test(path)) await gate; return real.post(path, ...rest); } };
+    const dom = await mountApp(f, 'editor', { hash: '#/library', api });
+    const before = dom.app.state.items.length;
+    one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const named = name => one(dialog, e => e.getAttribute('name') === name);
+    named('title').value = 'Saved Mid Route';
+    named('preached_on').value = '2026-03-01';
+    one(dialog, e => e.tag === 'form').dispatch('submit');
+    await until(() => f.db.query("SELECT COUNT(*) AS n FROM sermons WHERE title = 'Saved Mid Route'")[0].n === 1, 'the sermon was created');
+    one(dialog, e => e.tag === 'button' && textOf(e) === 'Cancel').dispatch('click');
+    one(dialog, e => e.getAttribute('data-action') === 'close-dialog').dispatch('click');
+    let prevented = false;
+    dialog.dispatch('cancel', { preventDefault() { prevented = true; } });
+    assert.ok(dialog.open, 'Cancel and Close wait for the save');
+    assert.ok(prevented, 'Escape waits for the save');
+    dom.go('#/locations');
+    await settle();
+    assert.equal(dialog.open, false, 'a route change still closes the dialog');
+    release();
+    await until(() => dom.app.state.items.length === before + 1, 'the new sermon is listed once the save settles');
+    await settle();
+    assert.match(dom.hash(), /^#\/locations$/, 'the finished save does not navigate away from the page the person moved to');
+  } finally { f.db.close(); }
+});
+
+test('a location whose thumbnail upload failed is still listed after the dialog is closed', async () => {
+  const f = await fixture();
+  try {
+    const real = realApi(f, 'editor');
+    const api = { ...real, postBinary: () => Promise.reject(new ApiError(415, 'unsupported_media_type')) };
+    const dom = await mountApp(f, 'editor', { hash: '#/locations', api });
+    one(dom.root, e => e.getAttribute('data-action') === 'new-location').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    one(dialog, e => e.getAttribute('name') === 'display_name').value = 'Annex';
+    const file = one(dialog, e => e.getAttribute('type') === 'file');
+    file.files = [{ type: 'image/png', size: 10, name: 'a.png' }];
+    file.dispatch('change');
+    one(dialog, e => e.tag === 'form').dispatch('submit');
+    await until(() => file.getAttribute('aria-invalid') === 'true', 'the thumbnail error');
+    assert.ok(dialog.open);
+    assert.equal(f.db.query("SELECT COUNT(*) AS n FROM places WHERE display_name = 'Annex'")[0].n, 1, 'the location itself was saved');
+    assert.ok(!/Annex/.test(textOf(dom.root)), 'not listed yet');
+    one(dialog, e => e.tag === 'button' && textOf(e) === 'Cancel').dispatch('click');
+    await until(() => /Annex/.test(textOf(dom.root)), 'the saved location is listed');
+  } finally { f.db.close(); }
+});
+
+test('an older library refresh that lands late cannot overwrite a newer one', async () => {
+  const f = await fixture();
+  try {
+    const real = realApi(f, 'editor');
+    let placeReads = 0;
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const api = {
+      ...real,
+      get: (path, ...rest) => {
+        const answer = real.get(path, ...rest);
+        if (/\/places(\?|$)/.test(path) && ++placeReads === 2) return answer.then(value => gate.then(() => value)); // the first refresh, held
+        return answer;
+      }
+    };
+    const dom = await mountApp(f, 'editor', { hash: '#/locations', api });
+    const create = async name => {
+      one(dom.root, e => e.getAttribute('data-action') === 'new-location').dispatch('click');
+      const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+      one(dialog, e => e.getAttribute('name') === 'display_name').value = name;
+      one(dialog, e => e.tag === 'form').dispatch('submit');
+      await until(() => !dialog.open, 'dialog closed');
+    };
+    await create('Annex'); // its refresh is the held read: it only sees Annex
+    await until(() => placeReads === 2, 'the first refresh is in flight');
+    await create('Bravo'); // its refresh finishes first and sees both
+    await until(() => dom.app.state.places.some(p => p.display_name === 'Bravo'), 'the newer refresh applied');
+    release();
+    await settle(); await settle();
+    assert.ok(dom.app.state.places.some(p => p.display_name === 'Bravo'), 'the stale answer did not replace the newer list');
+  } finally { f.db.close(); }
+});
+
+test('Edit preaching keeps an event on its own location even when the places list lacks it', async () => {
+  const f = await fixture();
+  try {
+    const dom = await mountApp(f, 'editor', { hash: '#/library' });
+    const sent = [];
+    const event = { id: ids.event1, place_id: ids.place1, place_name: 'Harbor Chapel', preached_on: '2025-03-09', date_precision: 'exact', occasion: '' };
+    editEventDialog({ client: { updateEvent: async (id, fields) => { sent.push(fields); } }, event, places: [], onSaved() {} });
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const option = all(one(dialog, e => e.getAttribute('name') === 'place_id'), e => e.tag === 'option' && e.getAttribute('value') === ids.place1);
+    assert.equal(option.length, 1, 'the event\'s own location is an option');
+    assert.match(textOf(option[0]), /Harbor Chapel/);
+    one(dialog, e => e.getAttribute('name') === 'occasion').value = 'Easter';
+    one(dialog, e => e.tag === 'form').dispatch('submit');
+    await until(() => sent.length === 1, 'saved');
+    assert.equal(sent[0].place_id, ids.place1, 'the location is not silently cleared');
+    assert.equal(sent[0].occasion, 'Easter');
+  } finally { f.db.close(); }
+});
+
+
+test('Add preaching with a PDF says whether the upload or only the link to the preaching failed', async () => {
+  const f = await fixture();
+  try {
+    const real = realApi(f, 'editor');
+    const base = {
+      ...real,
+      postBinary: async () => ({}),
+      patch: (path, ...rest) => (/\/events\//.test(path) ? Promise.reject(new ApiError(500, 'server_error')) : real.patch(path, ...rest))
+    };
+    for (const [label, api, expected, not] of [
+      ['link fails', base, /could not be linked/, /could not be uploaded/],
+      ['upload fails', { ...base, postBinary: () => Promise.reject(new ApiError(413, 'payload_too_large')) }, /could not be uploaded/, /could not be linked/]
+    ]) {
+      const dom = await mountApp(f, 'editor', { hash: '#/locations/' + ids.place1, api });
+      one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
+      const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+      const choose = one(dialog, e => e.getAttribute('name') === 'sermon_id');
+      choose.value = ids.sermon1; choose.dispatch('change');
+      one(dialog, e => e.getAttribute('name') === 'preached_on').value = label === 'link fails' ? '2026-03-01' : '2026-03-02';
+      one(dialog, e => e.getAttribute('name') === 'pdf').files = [{ type: 'application/pdf', size: 10, name: 'notes.pdf' }];
+      one(dialog, e => e.tag === 'form').dispatch('submit');
+      await until(() => !dialog.open, label + ': dialog closed');
+      await until(() => expected.test(textOf(dom.toast)), label + ': toast');
+      assert.ok(!not.test(textOf(dom.toast)), label + ': names the right failure');
+    }
+  } finally { f.db.close(); }
+});
+
+
+test('a rejected thumbnail or PDF centres its field, so the message is not hidden under the sticky phone action row', async () => {
+  const f = await fixture();
+  try {
+    const dom = await mountApp(f, 'editor', { hash: '#/locations' });
+    one(dom.root, e => e.getAttribute('data-action') === 'new-location').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const file = one(dialog, e => e.getAttribute('type') === 'file');
+    assert.match(file.parent.getAttribute('class'), /\bfield\b/, 'the field wrapper');
+    const calls = [];
+    file.parent.scrollIntoView = options => calls.push(options);
+    file.files = [{ type: 'image/png', size: 10, name: 'ok.png' }];
+    file.dispatch('change');
+    assert.equal(calls.length, 0, 'a valid image does not scroll');
+    file.files = [{ type: 'image/gif', size: 10, name: 'x.gif' }];
+    file.dispatch('change');
+    assert.deepEqual(calls, [{ block: 'center' }], 'a refused image centres its field');
+
+    const page = await mountApp(f, 'editor', { hash: '#/locations/' + ids.place1 });
+    one(page.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
+    const add = one(page.document.body, e => e.tag === 'dialog' && e.open);
+    const choose = one(add, e => e.getAttribute('name') === 'sermon_id');
+    choose.value = ids.sermon1; choose.dispatch('change');
+    one(add, e => e.getAttribute('name') === 'preached_on').value = '2026-03-04';
+    const pdf = one(add, e => e.getAttribute('name') === 'pdf');
+    const pdfCalls = [];
+    pdf.parent.scrollIntoView = options => pdfCalls.push(options);
+    pdf.files = [{ type: 'text/plain', size: 10, name: 'notes.txt' }];
+    one(add, e => e.tag === 'form').dispatch('submit');
+    await until(() => /not a PDF/.test(textOf(add)), 'the PDF error');
+    assert.ok(add.open, 'nothing saved, the dialog stays open');
+    assert.deepEqual(pdfCalls, [{ block: 'center' }], 'a refused PDF centres its field');
+  } finally { f.db.close(); }
+});
+
+// ---------------------------------------------------------------- PDF notes availability comes from has_pdf
+
+const { sermonsForLocation } = await import(J('locations-model.js'));
+
+test('history marks PDF notes only for a sermon whose API row says has_pdf is true', () => {
+  const sermon = (id, extra) => ({ id, title: 'S ' + id, version_count: 1, ...extra });
+  const sermons = [sermon('a', { has_pdf: true }), sermon('b', { has_pdf: false }), sermon('c', {}), sermon('d', { has_pdf: 'yes' })];
+  const events = sermons.map(s => ({ id: 'e' + s.id, sermon_id: s.id, place_id: 'p1', preached_on: '2026-01-01', date_precision: 'exact' }));
+  const notes = Object.fromEntries(sermonsForLocation('p1', sermons, events).map(row => [row.sermon.id, row.hasNotes]));
+  assert.deepEqual(notes, { a: true, b: false, c: false, d: false }, 'a Google Doc, external or pending version (version_count only) is not PDF notes');
+});
+
+test('location history shows PDF notes only for sermons with a stored PDF', async () => {
+  const f = await fixture();
+  try {
+    const dom = await mountApp(f, 'viewer', { hash: '#/locations/' + ids.place1 });
+    const rowText = () => textOf(one(dom.root, e => e.tag === 'tr' && e.hasClass('clickable-row')));
+    assert.ok(!/PDF notes/.test(rowText()), 'a version without has_pdf is not PDF notes');
+    dom.app.state.items = dom.app.state.items.map(item => ({ ...item, has_pdf: true }));
+    dom.go('#/locations/' + ids.place1);
+    assert.match(rowText(), /PDF notes/);
+  } finally { f.db.close(); }
+});
+
+// ---------------------------------------------------------------- dialogs: capture hooks and leaving the page
+
+test('dialogs carry stable data hooks, and leaving the page closes an open dialog', async () => {
+  const f = await fixture();
+  try {
+    const dom = await mountApp(f, 'editor', { hash: '#/library' });
+    one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    assert.equal(dialog.getAttribute('data-dialog'), 'add-preaching');
+    for (const action of ['submit', 'cancel', 'close-dialog']) assert.equal(all(dialog, e => e.getAttribute('data-action') === action).length, 1, action + ' hook');
+    dom.go('#/locations');
+    assert.equal(dialog.open, false, 'the dialog does not float over the next page');
+    assert.equal(all(dom.document.body, e => e.tag === 'dialog' && e.open).length, 0);
+    one(dom.root, e => e.getAttribute('data-action') === 'new-location').dispatch('click');
+    assert.equal(one(dom.document.body, e => e.tag === 'dialog' && e.open).getAttribute('data-dialog'), 'new-location');
+  } finally { f.db.close(); }
+});
+
+// ---------------------------------------------------------------- Library sermon edit and the blank-workspace empty state
+
+const clearWorkspace = (f, workspaceId) => {
+  for (const table of ['preaching_events', 'sermon_versions', 'sermon_scripture_refs', 'sermons', 'places']) f.db.execute(`DELETE FROM ${table} WHERE workspace_id = ?`, [workspaceId]);
+};
+
+test('blank workspace: Add location is first and Add sermon second, Add sermon creates a record, a Viewer sees neither', async () => {
+  const f = await fixture();
+  try {
+    clearWorkspace(f, ids.w1);
+    const dom = await mountApp(f, 'owner');
+    const state = one(dom.root, e => e.hasClass('state'));
+    const actions = all(state, e => e.hasAttribute('data-empty-action'));
+    assert.deepEqual(actions.map(e => textOf(e).trim()), ['Add location', 'Add sermon'], 'DOM order is the visual order');
+    assert.deepEqual(actions.map(e => e.getAttribute('data-empty-action')), ['add-location', 'add-sermon']);
+    const css = ['app.css', 'themes/browse.css', 'themes/layout.css', 'themes/other.css'].map(name => readFileSync(join(root, 'public/assets', name), 'utf8')).join('\n');
+    assert.ok(!/state-actions[^{]*\{[^}]*(row-reverse|order\s*:)/.test(css), 'no rule reorders the empty-state actions');
+
+    actions[1].dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    assert.equal(dialog.getAttribute('data-dialog'), 'new-sermon');
+    one(dialog, e => e.getAttribute('name') === 'title').value = 'First sermon';
+    one(dialog, e => e.tag === 'form').dispatch('submit');
+    await until(() => !dialog.open, 'the dialog closed');
+    await until(() => all(dom.root, e => e.getAttribute('data-view') === 'sermon-detail').length === 1, 'the new record is shown');
+    assert.equal(f.db.query('SELECT COUNT(*) AS n FROM sermons WHERE workspace_id = ? AND title = ?', [ids.w1, 'First sermon'])[0].n, 1);
+
+    const viewer = await mountApp(f, 'viewer');
+    assert.equal(all(viewer.root, e => e.hasAttribute('data-empty-action')).length, 0, 'no write actions for a Viewer');
+  } finally { f.db.close(); }
+});
+
+test('Edit sermon from a location history row stays in the Library, keeps the description, and returns focus to its opener', async () => {
+  const f = await fixture();
+  try {
+    f.db.execute('UPDATE sermons SET description = ? WHERE id = ?', ['A long description that must survive an edit', ids.sermon1]);
+    const dom = await mountApp(f, 'editor', { hash: '#/locations/' + ids.place1 });
+    const opener = one(dom.root, e => e.getAttribute('data-action') === 'edit-sermon' && e.getAttribute('data-sermon-id') === ids.sermon1);
+    assert.equal(opener.getAttribute('id'), 'edit-sermon-' + ids.sermon1);
+    assert.match(opener.getAttribute('aria-label'), /^Edit /);
+    opener.focus();
+    opener.dispatch('click');
+    await until(() => all(dom.document.body, e => e.tag === 'dialog' && e.open).length === 1, 'the editor opens');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    assert.equal(dialog.getAttribute('data-dialog'), 'edit-sermon');
+    assert.equal(one(dialog, e => e.getAttribute('name') === 'description').value, 'A long description that must survive an edit', 'the whole sermon is loaded, not the list row');
+    assert.equal(all(dom.root, e => e.getAttribute('data-view') === 'location-history').length, 1, 'still in the Library history view');
+    assert.equal(all(dom.root, e => e.getAttribute('data-view') === 'settings').length, 0, 'never Settings');
+
+    buttons(dialog, 'Cancel')[0].dispatch('click');
+    assert.equal(dom.document.activeElement, opener, 'closing returns focus to the opener');
+
+    opener.focus();
+    opener.dispatch('click');
+    await until(() => all(dom.document.body, e => e.tag === 'dialog' && e.open).length === 1, 'the editor opens again');
+    const again = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    one(again, e => e.getAttribute('name') === 'title').value = 'Renamed from history';
+    one(again, e => e.tag === 'form').dispatch('submit');
+    await until(() => !again.open, 'saved and closed');
+    const saved = f.db.query('SELECT title, description FROM sermons WHERE id = ?', [ids.sermon1])[0];
+    assert.deepEqual({ ...saved }, { title: 'Renamed from history', description: 'A long description that must survive an edit' });
+    await until(() => dom.document.activeElement?.getAttribute?.('id') === 'edit-sermon-' + ids.sermon1, 'focus is on the re-rendered Edit button');
+    assert.equal(all(dom.root, e => e.getAttribute('data-view') === 'location-history').length, 1);
+
+    const viewer = await mountApp(f, 'viewer', { hash: '#/locations/' + ids.place1 });
+    assert.equal(all(viewer.root, e => e.getAttribute('data-action') === 'edit-sermon').length, 0, 'a Viewer has no Edit');
+  } finally { f.db.close(); }
+});
+
+
+// ---------------------------------------------------------------- "Include archived" switch (r8)
+
+const archivedSwitchOf = dom => one(dom.root, e => e.hasAttribute('data-include-archived'), 'the Include archived switch');
+const recording = (f, actor) => {
+  const real = realApi(f, actor);
+  const calls = [];
+  return { calls, api: { ...real, get: (path, ...rest) => { calls.push(path); return real.get(path, ...rest); } } };
+};
+const flipArchived = (dom, on) => { const box = archivedSwitchOf(dom); box.checked = on; box.dispatch('change'); };
+
+test('Include archived: a failed reload of the counts says so, without claiming anything was saved', async () => {
+  const f = await fixture();
+  try {
+    const real = realApi(f, 'editor');
+    const api = { ...real, get: path => (/include_archived=true/.test(path) ? Promise.reject(new ApiError(500, 'server_error')) : real.get(path)) };
+    const dom = await mountApp(f, 'editor', { hash: '#/library', api });
+    flipArchived(dom, true);
+    await until(() => textOf(dom.toast).length > 0, 'a message appears');
+    assert.match(textOf(dom.toast), /counts could not be reloaded/);
+    assert.doesNotMatch(textOf(dom.toast), /Saved/);
+  } finally { f.db.close(); }
+});
+
+test('Include archived: a labelled switch, off by default, drives Library counts and history through include_archived', async () => {
+  const f = await fixture();
+  try {
+    seedTotals(f);
+    f.db.execute('UPDATE sermons SET archived_at = CURRENT_TIMESTAMP WHERE id = ?', [ids.sermon1]);
+    const placeNumbers = async flag => {
+      const place = (await f.call('GET', f.w('/places?include_archived=' + flag), 'viewer')).json.places.find(p => p.id === ids.place1);
+      return place;
+    };
+    const off = await placeNumbers('false');
+    const on = await placeNumbers('true');
+    assert.ok(on.event_count > off.event_count, 'the fixture has an archived sermon preached at the place');
+
+    const { api, calls } = recording(f, 'editor');
+    const dom = await mountApp(f, 'editor', { hash: '#/library', api });
+    const box = archivedSwitchOf(dom);
+    assert.equal(box.getAttribute('role'), 'switch');
+    assert.equal(box.getAttribute('type'), 'checkbox', 'a native checkbox, so Space toggles it from the keyboard');
+    assert.equal(box.hasAttribute('checked'), false, 'off by default');
+    assert.match(textOf(box.parent), /Include archived/);
+    assert.equal(box.parent.getAttribute('for'), box.getAttribute('id'), 'the label names the switch');
+    assert.ok(calls.some(c => c.includes('/places?include_archived=false')), 'the first load asks for archived sermons to be left out');
+    const cardText = () => textOf(one(dom.root, e => e.hasAttribute('data-location-card') && e.getAttribute('data-location-id') === ids.place1));
+    assert.match(cardText(), new RegExp(`${off.sermon_count} sermon.* · ${off.event_count} preaching`));
+
+    flipArchived(dom, true);
+    await until(() => calls.some(c => c.includes('/places?include_archived=true')), 'counts are asked for again with archived included');
+    await until(() => new RegExp(`${on.sermon_count} sermon.* · ${on.event_count} preaching`).test(cardText()), 'the counts update');
+    assert.equal(dom.app.state.includeArchived, true);
+    assert.equal(dom.document.activeElement?.getAttribute?.('data-focus-key') ?? 'include-archived', 'include-archived', 'focus stays on the switch');
+
+    // Location history: the archived sermon is a row only while the switch is on, and the choice carries over.
+    dom.go('#/locations/' + ids.place1);
+    const rows = () => all(dom.root, e => e.tag === 'tr' && e.hasClass('clickable-row'));
+    assert.equal(archivedSwitchOf(dom).hasAttribute('checked'), true, 'history shows the same choice');
+    const withArchived = rows().length;
+    assert.ok(rows().some(tr => /Archived/.test(textOf(tr))), 'the archived sermon is flagged');
+    flipArchived(dom, false);
+    await until(() => rows().length === withArchived - 1, 'the archived sermon leaves the history');
+    assert.ok(!rows().some(tr => /Archived/.test(textOf(tr))));
+    assert.equal(dom.app.state.includeArchived, false);
+  } finally { f.db.close(); }
+});
+
+test('Include archived: the Library totals leave archived sermons out until the switch is on', async () => {
+  const f = await fixture();
+  try {
+    seedTotals(f);
+    f.db.execute('UPDATE sermons SET archived_at = CURRENT_TIMESTAMP WHERE id = ?', [ids.sermon1]);
+    const dom = await mountApp(f, 'editor', { hash: '#/library' });
+    const summary = () => textOf(one(dom.root, e => e.hasClass('page-summary')));
+    const before = summary();
+    flipArchived(dom, true);
+    await until(() => summary() !== before, 'totals change when archived sermons are included');
+    assert.match(summary(), /\d+ unique sermons?/);
+    flipArchived(dom, false);
+    await until(() => summary() === before, 'and change back');
+  } finally { f.db.close(); }
+});
+
+test('Include archived: search shows the same switch and sends include_archived, and the archived sermon only appears with it on', async () => {
+  const f = await fixture();
+  try {
+    f.db.execute('UPDATE sermons SET archived_at = CURRENT_TIMESTAMP WHERE id = ?', [ids.sermon1]);
+    const { api, calls } = recording(f, 'editor');
+    const dom = await mountApp(f, 'editor', { hash: '#/search?q=Alpha&scope=everything', api });
+    await settle();
+    const box = archivedSwitchOf(dom);
+    assert.equal(box.getAttribute('role'), 'switch');
+    assert.equal(box.hasAttribute('checked'), false);
+    assert.match(textOf(box.parent), /Include archived/);
+    assert.ok(calls.some(c => c.includes('/search') && c.includes('include_archived=false')));
+    assert.ok(!/Alpha Hope Sermon/.test(textOf(one(dom.root, e => e.getAttribute('id') === 'search-results'))), 'the archived sermon is left out by default');
+    flipArchived(dom, true);
+    await until(() => calls.some(c => c.includes('/search') && c.includes('include_archived=true')), 'the search is sent again with archived sermons');
+    await until(() => /Alpha Hope Sermon/.test(textOf(one(dom.root, e => e.getAttribute('id') === 'search-results'))), 'the archived sermon is found with the switch on');
+    assert.equal(dom.app.state.includeArchived, true, 'Library and history now show archived sermons too');
+
+    // With no query there is nothing to search again: the switch only changes the shared choice, and stays on.
+    const idle = await mountApp(f, 'editor', { hash: '#/search' });
+    flipArchived(idle, true);
+    await settle();
+    assert.equal(idle.app.state.includeArchived, true);
+    assert.equal(archivedSwitchOf(idle).checked, true, 'the switch stays on');
+    idle.go('#/library');
+    assert.equal(archivedSwitchOf(idle).hasAttribute('checked'), true, 'Library shows the same choice');
+  } finally { f.db.close(); }
+});
+
+// ---------------------------------------------------------------- places pager (F35)
+
+const placeUuid = i => i.toString(16).padStart(8, '0') + '-0000-4000-8000-000000000000';
+const syntheticPlace = i => ({
+  id: placeUuid(i), display_name: 'Place ' + String(i).padStart(4, '0'), city: null, country: null, cover: null,
+  created_at: '2026-01-01T00:00:00Z', updated_at: null, has_thumbnail: false, thumbnail_version: null, aliases: [],
+  event_count: 0, sermon_count: 0, first_preached_on: null, first_date_precision: null, last_preached_on: null, last_date_precision: null
+});
+/** The agreed contract: GET /places answers one page with a top-level next_cursor (string, or null on the last page). */
+function pagedPlaces(real, { total, pageSize = 250, field = true } = {}) {
+  const requests = [];
+  const get = async (path, ...rest) => {
+    if (!/\/places\?/.test(path)) return real.get(path, ...rest);
+    requests.push(path);
+    const params = new URLSearchParams(path.split('?')[1]);
+    const start = params.has('cursor') ? parseInt(params.get('cursor').replace('after:', ''), 10) : 0;
+    const end = Math.min(start + pageSize, total);
+    const body = { places: Array.from({ length: end - start }, (_, k) => syntheticPlace(start + k + 1)), fallback: { event_count: 0, sermon_count: 0, eventless_sermon_count: 0 } };
+    if (field) body.next_cursor = end < total ? 'after:' + end + '&x=1' : null; // a value that needs URL encoding
+    return body;
+  };
+  return { api: { ...real, get }, requests };
+}
+const fakeApi = (pages, extra = {}) => ({
+  get: async path => {
+    if (/\/places(\?|$)/.test(path)) return pages(path);
+    return /\/sermons/.test(path) ? { sermons: [] } : /\/events/.test(path) ? { events: [] } : extra;
+  }
+});
+
+test('the shared places helper pages until next_cursor is null, sends each cursor back encoded, and keeps the first page\'s No location summary', async () => {
+  const seen = [];
+  const api = fakeApi(path => {
+    seen.push(path);
+    const cursor = new URLSearchParams(path.split('?')[1]).get('cursor');
+    const n = cursor === null ? 0 : cursor === 'a b&c' ? 1 : 2;
+    return { places: [syntheticPlace(n * 2 + 1), syntheticPlace(n * 2 + 2)], fallback: { event_count: 10 - n }, next_cursor: n === 0 ? 'a b&c' : n === 1 ? 'last' : null };
+  });
+  const client = createLibraryClient(api, 'w');
+  const library = await client.loadLibrary({ includeArchived: true });
+  assert.equal(library.places.length, 6);
+  assert.deepEqual(library.places.map(p => p.display_name), [1, 2, 3, 4, 5, 6].map(i => 'Place ' + String(i).padStart(4, '0')));
+  assert.equal(library.fallback.event_count, 10, 'the first page\'s summary');
+  const asked = seen.map(p => p.split('?')[1]);
+  assert.deepEqual(asked, ['include_archived=true', 'include_archived=true&cursor=a%20b%26c', 'include_archived=true&cursor=last']);
+  assert.equal((await client.loadPlaces()).places.length, 6);
+  assert.equal((await client.listPlaces()).length, 6);
+});
+
+test('a places answer without next_cursor, or with null, is the whole list in one request', async () => {
+  for (const tail of [{}, { next_cursor: null }, { next_cursor: '' }]) {
+    let requests = 0;
+    const api = fakeApi(() => { requests++; return { places: [syntheticPlace(1), syntheticPlace(2)], ...tail }; });
+    const { places, fallback } = await createLibraryClient(api, 'w').loadPlaces();
+    assert.equal(requests, 1, JSON.stringify(tail));
+    assert.equal(places.length, 2);
+    assert.ok(fallback && typeof fallback === 'object', 'an absent summary still gives the empty fallback');
+  }
+});
+
+test('a repeating cursor or an endless chain is an error after a bounded number of requests, never a short list', async () => {
+  let stuckAsked = 0;
+  const stuck = createLibraryClient(fakeApi(() => { stuckAsked++; return { places: [syntheticPlace(stuckAsked)], next_cursor: 'same' }; }), 'w');
+  await assert.rejects(() => stuck.loadPlaces(), IncompleteListError);
+  assert.equal(stuckAsked, 2, 'the repeated cursor is asked once more, then the loop stops');
+  let n = 0;
+  const endless = createLibraryClient(fakeApi(() => ({ places: [syntheticPlace(++n)], next_cursor: 'c' + n })), 'w');
+  await assert.rejects(() => endless.loadPlaces(), IncompleteListError);
+  assert.equal(n, 10000, 'an endless chain is cut off at the page limit, far past 60');
+  let sermonPages = 0;
+  const fullPage = Array(100).fill({ id: 's' }); // a server that answers every offset with a full page never ends the list
+  const endlessRows = createLibraryClient({ get: async path => /\/places/.test(path) ? { places: [] } : /\/sermons/.test(path) ? (sermonPages++, { sermons: fullPage }) : { events: [] } }, 'w');
+  await assert.rejects(() => endlessRows.loadLibrary(), IncompleteListError);
+  assert.equal(sermonPages, 1001, 'offsets 0 to 100000, the highest the server accepts, then an error rather than a 400');
+  let page = 0;
+  const failing = createLibraryClient(fakeApi(() => { if (++page === 2) throw new ApiError(500, 'server_error'); return { places: [syntheticPlace(1)], next_cursor: 'next' }; }), 'w');
+  await assert.rejects(() => failing.listPlaces(), ApiError);
+});
+
+test('with more than 500 locations the Library, Locations, Add preaching and a location detail all see every one', async () => {
+  const f = await fixture();
+  try {
+    const { api, requests } = pagedPlaces(realApi(f, 'editor'), { total: 620, pageSize: 250 });
+    const dom = await mountApp(f, 'editor', { hash: '#/library', api });
+    assert.equal(dom.app.state.places.length, 620, 'the app holds every page');
+    assert.ok(requests.length >= 3 && requests.every(r => /include_archived=false/.test(r)));
+    const last = locationHref(placeUuid(620));
+    const first = locationHref(placeUuid(1));
+    const linked = href => all(dom.root, e => e.tag === 'a' && e.getAttribute('href') === href).length > 0;
+    assert.ok(linked(first) && linked(last), 'the Library directory has a card for the first and the 620th');
+    dom.go('#/locations');
+    await settle();
+    assert.ok(linked(first) && linked(last), 'Locations management lists the first and the 620th');
+    assert.ok(all(dom.root, e => e.hasAttribute('data-location-row')).length >= 620, 'a row for every location');
+    // Add preaching picker.
+    dom.go('#/library');
+    one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const options = all(one(dialog, e => e.getAttribute('name') === 'place_id'), e => e.tag === 'option').map(o => o.getAttribute('value'));
+    assert.ok(options.includes(placeUuid(501)) && options.includes(placeUuid(620)), 'the picker offers locations past the first 500');
+  } finally { f.db.close(); }
+});
+
+test('a location from past the first 500 opens its own detail, not Location not found', async () => {
+  const f = await fixture();
+  try {
+    const { api } = pagedPlaces(realApi(f, 'editor'), { total: 620, pageSize: 500 });
+    const dom = await mountApp(f, 'editor', { hash: locationHref(placeUuid(601)), api });
+    assert.equal(dom.document.title.startsWith('Place 0601'), true, 'the page is that location');
+    assert.equal(all(dom.root, e => e.tag === 'h1' && textOf(e) === 'Place 0601').length, 1);
+    // Without the next_cursor field (the server not yet paging) the same app still loads whatever the first answer holds.
+    const old = pagedPlaces(realApi(f, 'editor'), { total: 40, field: false });
+    const small = await mountApp(f, 'editor', { hash: '#/locations', api: old.api });
+    assert.equal(small.app.state.places.length, 40);
+    assert.equal(old.requests.length, 1);
+  } finally { f.db.close(); }
+});
+
+test('moving to another page scrolls to the top once, and re-drawing the same page does not', async () => {
+  const f = await fixture();
+  try {
+    let scrolls = 0;
+    const dom = await mountApp(f, 'owner', { hash: '#/library', scrollToTop: () => { scrolls++; } });
+    assert.equal(scrolls, 0, 'the first render stays where the browser put it');
+    dom.go('#/locations');
+    assert.equal(scrolls, 1);
+    dom.go('#/locations');
+    assert.equal(scrolls, 1, 'the same page again');
+    dom.go('#/search');
+    assert.equal(scrolls, 2);
+  } finally { f.db.close(); }
 });

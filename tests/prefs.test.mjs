@@ -83,18 +83,18 @@ test('saved values that are not allowed, and a pending list that names nothing, 
   assert.deepEqual(prefs.pendingKeys().sort(), ['archive', 'libraryView']);
 });
 
-test('boot applies the saved layout to the page, else the cookie layout, and reports the saved Library view', () => {
+test('boot applies the saved layout to the page, else the cookie layout, and reports the saved location and history views', () => {
   const document = new FakeDocument();
   document.documentElement = new FakeElement(document, 'html');
   globalThis.document = document;
   try {
-    const stored = createPrefs({ storage: memoryStorage({ values: { layout: 'c', libraryView: 'table' } }), api: fakeApi() });
-    assert.deepEqual(stored.boot(), { layout: 'c', libraryView: 'table' });
+    const stored = createPrefs({ storage: memoryStorage({ values: { layout: 'c', locationView: 'table', historyView: 'rows' } }), api: fakeApi() });
+    assert.deepEqual(stored.boot(), { layout: 'c', locationView: 'table', historyView: 'rows' });
     assert.equal(document.documentElement.getAttribute('data-layout'), 'c');
 
     document.cookie = 'sb_layout=original';
     const none = createPrefs({ storage: memoryStorage(), api: fakeApi() });
-    assert.deepEqual(none.boot(), { layout: 'original', libraryView: 'covers' });
+    assert.deepEqual(none.boot(), { layout: 'original', locationView: 'covers', historyView: 'table' });
     assert.equal(document.documentElement.getAttribute('data-layout'), 'original');
   } finally { delete globalThis.document; }
 });
@@ -228,8 +228,9 @@ test('values the account cannot hold are ignored and unchanged values send nothi
 
 test('the address helpers tell a spelled-out view or scope from a bare route', () => {
   assert.equal(hasLibraryView('#/library/rows'), true);
-  assert.equal(hasLibraryView('#/library/calendar?y=2026&m=1'), true);
-  for (const hash of ['', '#/', '#/library', '#/library/', '#/search?q=x', '#/settings/layout']) assert.equal(hasLibraryView(hash), false, hash);
+  assert.equal(hasLibraryView('#/library/table'), true);
+  assert.equal(hasLibraryView('#/library/covers'), true);
+  for (const hash of ['', '#/', '#/library', '#/library/', '#/library/calendar?y=2026&m=1', '#/search?q=x', '#/settings/layout']) assert.equal(hasLibraryView(hash), false, hash);
   assert.equal(hasSearchScope('#/search?q=x&scope=bible'), true);
   for (const hash of ['#/search', '#/search?q=x', '#/library/rows?scope=bible']) assert.equal(hasSearchScope(hash), false, hash);
 });
@@ -274,7 +275,8 @@ async function mountApp(f, actor, { hash = '', storage = memoryStorage(), api, w
 }
 const mount = async (...args) => { const dom = await mountApp(...args); await dom.started; await settle(); return dom; };
 
-const viewOf = dom => dom.root.querySelector('[data-focus-key="prev-month"]') ? 'calendar' : /library-(\w+)/.exec(dom.root.querySelector('.library')?.getAttribute('class') ?? '')?.[1] ?? null;
+const viewOf = dom => /library-(\w+)/.exec(dom.root.querySelector('.library')?.getAttribute('class') ?? '')?.[1] ?? null;
+const historyViewOf = dom => /history-(\w+)/.exec(dom.root.querySelector('.location-history')?.getAttribute('class') ?? '')?.[1] ?? null;
 const accountPrefs = async (f, actor) => (await f.call('GET', '/api/me', actor)).json.account;
 const patchAccount = (f, actor, body) => f.call('PATCH', '/api/me', actor, body);
 const buttons = (node, label) => all(node, e => e.tag === 'button' && textOf(e).trim() === label);
@@ -286,44 +288,43 @@ async function withFixture(run) {
 }
 
 test('first paint comes from localStorage before /api/me answers', () => withFixture(async f => {
-  await patchAccount(f, 'owner', { layout: 'c', prefs: { libraryView: 'table', sort: 'title', archive: 'archived' } });
-  const storage = memoryStorage({ account: ids.owner, values: { layout: 'c', libraryView: 'table', sort: 'title', archive: 'archived' }, pending: [] });
+  await patchAccount(f, 'owner', { layout: 'c', prefs: { locationView: 'table', historyView: 'rows' } });
+  const storage = memoryStorage({ account: ids.owner, values: { layout: 'c', locationView: 'table', historyView: 'rows' }, pending: [] });
   let release;
   const gateMe = new Promise(resolve => { release = resolve; });
   const dom = await mountApp(f, 'owner', { hash: '#/library', storage, api: realApi(f, 'owner', { gateMe }) });
   assert.equal(dom.document.documentElement.getAttribute('data-layout'), 'c', 'layout applied at boot');
   assert.equal(dom.app.state.layout, 'c');
-  assert.equal(dom.app.state.sort, 'title');
-  assert.equal(dom.app.state.archive, 'archived');
+  assert.equal(dom.app.state.locationView, 'table');
+  assert.equal(dom.app.state.historyView, 'rows');
   assert.equal(dom.app.state.phase, 'boot', 'the account has not answered yet');
   release();
   await dom.started;
   await settle();
-  assert.equal(viewOf(dom), 'table', 'a bare #/library opens the saved view');
+  assert.equal(viewOf(dom), 'table', 'a bare #/library opens the saved location view');
   assert.equal(dom.app.state.layout, 'c');
-  assert.equal(dom.app.state.sort, 'title');
+  assert.equal(dom.app.state.historyView, 'rows');
 }));
 
 test('the account wins over localStorage, and the winner is written back', () => withFixture(async f => {
-  await patchAccount(f, 'owner', { layout: 'a', prefs: { libraryView: 'rows', sort: 'added' } });
-  const storage = memoryStorage({ account: ids.owner, values: { layout: 'c', libraryView: 'table', sort: 'title', archive: 'archived' }, pending: [] });
+  await patchAccount(f, 'owner', { layout: 'a', prefs: { locationView: 'rows', historyView: 'covers' } });
+  const storage = memoryStorage({ account: ids.owner, values: { layout: 'c', locationView: 'table', historyView: 'rows' }, pending: [] });
   const calls = [];
   const dom = await mount(f, 'owner', { hash: '#/library', storage, calls });
   assert.equal(dom.document.documentElement.getAttribute('data-layout'), 'a');
   assert.equal(viewOf(dom), 'rows');
-  assert.equal(dom.app.state.sort, 'added');
-  assert.equal(dom.app.state.archive, 'active');
-  assert.deepEqual(saved(storage), { account: ids.owner, values: { layout: 'a', libraryView: 'rows', sort: 'added' }, pending: [] });
+  assert.equal(dom.app.state.historyView, 'covers');
+  assert.deepEqual(saved(storage), { account: ids.owner, values: { layout: 'a', locationView: 'rows', historyView: 'covers' }, pending: [] });
   assert.equal(calls.filter(call => call.startsWith('PATCH')).length, 0, 'nothing to send when the account already agrees');
 }));
 
 test('a pending local choice survives an older account value and reaches the account on load', () => withFixture(async f => {
-  await patchAccount(f, 'owner', { prefs: { sort: 'added', libraryView: 'rows' } });
-  const storage = memoryStorage({ account: ids.owner, values: { sort: 'title', libraryView: 'table' }, pending: ['sort'] });
+  await patchAccount(f, 'owner', { prefs: { locationView: 'rows', historyView: 'covers' } });
+  const storage = memoryStorage({ account: ids.owner, values: { locationView: 'table', historyView: 'rows' }, pending: ['historyView'] });
   const dom = await mount(f, 'owner', { hash: '#/library', storage });
-  assert.equal(dom.app.state.sort, 'title');
+  assert.equal(dom.app.state.historyView, 'rows');
   assert.equal(viewOf(dom), 'rows', 'the account still wins for what is not pending');
-  assert.equal((await accountPrefs(f, 'owner')).prefs.sort, 'title');
+  assert.equal((await accountPrefs(f, 'owner')).prefs.historyView, 'rows');
   assert.deepEqual(saved(storage).pending, []);
 }));
 
@@ -350,21 +351,21 @@ test('pending choices are retried on the next load', () => withFixture(async f =
   let offline = true;
   const storage = memoryStorage();
   const first = await mount(f, 'owner', { hash: '#/library', storage, api: realApi(f, 'owner', { offline: () => offline }) });
-  buttons(first.root, 'Archived')[0].dispatch('click');
+  one(first.root, e => e.getAttribute('data-view-option') === 'rows').dispatch('click');
   await settle();
-  assert.deepEqual(saved(storage).pending, ['archive']);
-  assert.equal(saved(storage).values.archive, 'archived');
-  assert.equal((await accountPrefs(f, 'owner')).prefs.archive, undefined);
+  assert.deepEqual(saved(storage).pending, ['locationView']);
+  assert.equal(saved(storage).values.locationView, 'rows');
+  assert.equal((await accountPrefs(f, 'owner')).prefs.locationView, undefined);
 
   offline = false;
   const second = await mount(f, 'owner', { hash: '#/library', storage });
-  assert.equal(second.app.state.archive, 'archived', 'the pending choice is not overwritten by the account');
+  assert.equal(second.app.state.locationView, 'rows', 'the pending choice is not overwritten by the account');
   await until(() => saved(storage).pending.length === 0, 'sent on load');
-  assert.equal((await accountPrefs(f, 'owner')).prefs.archive, 'archived');
+  assert.equal((await accountPrefs(f, 'owner')).prefs.locationView, 'rows');
 }));
 
-test('opening #/library uses the saved view, and a view in the address wins and becomes the saved one', () => withFixture(async f => {
-  await patchAccount(f, 'owner', { prefs: { libraryView: 'rows' } });
+test('opening #/library uses the saved locationView, and a view in the address wins and becomes the saved one', () => withFixture(async f => {
+  await patchAccount(f, 'owner', { prefs: { locationView: 'rows' } });
   const storage = memoryStorage();
   const dom = await mount(f, 'owner', { hash: '#/library', storage });
   assert.equal(viewOf(dom), 'rows');
@@ -372,55 +373,61 @@ test('opening #/library uses the saved view, and a view in the address wins and 
   dom.go('#/library/table');
   await settle();
   assert.equal(viewOf(dom), 'table', 'the address wins for this visit');
-  assert.equal(saved(storage).values.libraryView, 'table');
-  assert.equal((await accountPrefs(f, 'owner')).prefs.libraryView, 'table');
+  assert.equal(saved(storage).values.locationView, 'table');
+  assert.equal((await accountPrefs(f, 'owner')).prefs.locationView, 'table');
 
   dom.go('#/library');
   assert.equal(viewOf(dom), 'table', 'and it is what a bare #/library opens next');
   dom.go('');
   assert.equal(viewOf(dom), 'table');
-  const nav = all(dom.header, e => e.tag === 'a' && textOf(e) === 'Library');
+  const nav = all(dom.header, e => e.tag === 'a' && e.getAttribute('aria-label') === 'Library');
   assert.ok(nav.length > 0 && nav.every(link => link.getAttribute('href') === '#/library'), 'the Library link names no view');
 }));
-test('a saved calendar view opens the calendar, and a calendar in the address is saved', () => withFixture(async f => {
+
+test('legacy #/library/calendar resolves to Library without opening Calendar or overwriting locationView', () => withFixture(async f => {
+  await patchAccount(f, 'owner', { prefs: { locationView: 'rows' } });
   const storage = memoryStorage();
   const dom = await mount(f, 'owner', { hash: '#/library/calendar?y=2025&m=3', storage });
-  assert.equal(viewOf(dom), 'calendar');
-  assert.equal(saved(storage).values.libraryView, 'calendar');
+  assert.equal(viewOf(dom), 'rows');
+  assert.equal(dom.root.querySelector('[data-view="locations"]') !== null, true);
+  assert.equal(saved(storage).values.locationView, 'rows');
   dom.go('#/library');
-  assert.equal(viewOf(dom), 'calendar');
+  assert.equal(viewOf(dom), 'rows');
 }));
 
-test('Active/Archived, sort and series each go through the store', () => withFixture(async f => {
+test('locationView and historyView persist separately, never inherit each other, and Reset views restores Covers/Table', () => withFixture(async f => {
   await patchAccount(f, 'owner', { layout: 'a' });
   const storage = memoryStorage();
   const dom = await mount(f, 'owner', { hash: '#/library', storage });
-  buttons(dom.root, 'Archived')[0].dispatch('click');
-  const sort = byId(dom.root, 'sermon-sort');
-  sort.value = 'title';
-  sort.dispatch('change');
-  const series = byId(dom.root, 'sermon-series');
-  series.value = '__none__';
-  series.dispatch('change');
+  assert.equal(viewOf(dom), 'covers', 'Library defaults to Covers');
+  one(dom.root, e => e.getAttribute('data-view-option') === 'rows').dispatch('click');
   await settle();
-  assert.deepEqual(saved(storage).values, { layout: 'a', archive: 'archived', sort: 'title', series: '__none__' });
-  assert.deepEqual((await accountPrefs(f, 'owner')).prefs, { archive: 'archived', sort: 'title', series: '__none__' });
+  assert.equal(viewOf(dom), 'rows');
+  assert.equal((await accountPrefs(f, 'owner')).prefs.locationView, 'rows');
 
-  const next = await mount(f, 'owner', { hash: '#/library', storage: memoryStorage() });
-  assert.equal(next.app.state.archive, 'archived', 'a new device gets them from the account');
-  assert.equal(next.app.state.sort, 'title');
-  assert.equal(byId(next.root, 'sermon-series').value, '__none__', 'the saved series is still selected on the first render');
+  dom.go(`#/locations/${ids.place1}`);
+  assert.equal(historyViewOf(dom), 'table', 'Location history opens in Table by default and never inherits Library view');
+  one(dom.root, e => e.getAttribute('data-view-option') === 'covers').dispatch('click');
+  await settle();
+  assert.equal(historyViewOf(dom), 'covers');
+  assert.deepEqual((await accountPrefs(f, 'owner')).prefs, { locationView: 'rows', historyView: 'covers' });
+
+  dom.go('#/settings/layout');
+  one(dom.root, e => e.getAttribute('data-action') === 'reset-views').dispatch('click');
+  await settle();
+  assert.deepEqual((await accountPrefs(f, 'owner')).prefs, { locationView: 'covers', historyView: 'table' });
+  dom.go('#/library');
+  assert.equal(viewOf(dom), 'covers');
+  dom.go(`#/locations/${ids.place1}`);
+  assert.equal(historyViewOf(dom), 'table');
 }));
 
-test('the original layout controls save too', () => withFixture(async f => {
+test('the original layout view controls save too', () => withFixture(async f => {
   const storage = memoryStorage();
   const dom = await mount(f, 'owner', { hash: '#/library', storage });
-  buttons(dom.root, 'Archived')[0].dispatch('click');
-  const sort = byId(dom.root, 'sermon-sort');
-  sort.value = 'added';
-  sort.dispatch('change');
+  one(dom.root, e => e.getAttribute('data-view-option') === 'table').dispatch('click');
   await settle();
-  assert.deepEqual((await accountPrefs(f, 'owner')).prefs, { archive: 'archived', sort: 'added' });
+  assert.deepEqual((await accountPrefs(f, 'owner')).prefs, { locationView: 'table' });
 }));
 
 test('the search scope is saved, opens #/search, and an explicit scope in the address still wins', () => withFixture(async f => {
@@ -467,9 +474,9 @@ test('the workspace is saved in the store, reopens on the next load, and a works
 test('the app runs with storage that throws', () => withFixture(async f => {
   const dom = await mount(f, 'owner', { hash: '#/library', storage: brokenStorage });
   assert.equal(dom.app.state.phase, 'ready');
-  buttons(dom.root, 'Archived')[0].dispatch('click');
+  one(dom.root, e => e.getAttribute('data-view-option') === 'rows').dispatch('click');
   await settle();
-  assert.equal((await accountPrefs(f, 'owner')).prefs.archive, 'archived', 'the account still takes it');
+  assert.equal((await accountPrefs(f, 'owner')).prefs.locationView, 'rows', 'the account still takes it');
 }));
 // ---------------------------------------------------------------- location and history views (server)
 

@@ -1,30 +1,75 @@
-// Persistent app navigation. The Original branch preserves the origin/main shell markup.
+// Persistent app navigation: icon-only Library, Search, Locations, and Settings controls
+// across Side rail (layout a), Top bar (layout c), and Original, collapsing to a compact
+// icon top bar on phones. No Calendar item anywhere.
 import { h, uid } from '../dom.js';
 import { ROLE_LABELS } from '../permissions.js';
-import { hrefFor, LIBRARY_HREF, SEARCH_HREF } from '../router.js';
+import { LIBRARY_HREF, LOCATIONS_HREF, SEARCH_HREF, SETTINGS_HREF } from '../router.js';
+import { lineIcon } from './covers.js';
+import { applyRail, readRail, saveRail } from '../rail.js';
+import { setTip, withTip } from '../tooltip.js';
 
-// Library and Search name no view or scope, so what the person last chose opens.
 const NAV = [
-  ['library', 'Library', LIBRARY_HREF],
-  ['search', 'Search', SEARCH_HREF],
-  ['settings', 'Settings', hrefFor({ name: 'settings', section: 'places' })]
+  ['library', 'Library', LIBRARY_HREF, 'library'],
+  ['search', 'Search', SEARCH_HREF, 'search'],
+  ['locations', 'Locations', LOCATIONS_HREF, 'pin'],
+  ['settings', 'Settings', SETTINGS_HREF, 'settings']
 ];
 
-function mainNav(route, className = 'main-nav', extra = null) {
-  const active = ['library', 'sermon'].includes(route.name) ? 'library' : route.name;
-  return h('nav', { class: className, 'aria-label': 'Main' },
-    ...NAV.map(([key, label, target]) => h('a', {
+function navActiveKey(route) {
+  if (!route) return 'library';
+  return ['library', 'location', 'sermon'].includes(route.name) ? 'library' : route.name;
+}
+
+function iconNav(route, className = 'theme-nav', extra = null, id = null) {
+  const active = navActiveKey(route);
+  return h('nav', { class: className, id, 'aria-label': 'Main' },
+    ...NAV.map(([key, label, target, icon]) => withTip(h('a', {
+      class: 'nav-icon-link',
       href: target,
+      'data-nav': key,
+      'aria-label': label,
       'aria-current': key === active ? 'page' : null
-    }, className === 'theme-nav' ? h('span', { class: 'theme-tab-label' }, label) : label)),
+    },
+    lineIcon(icon, 20),
+    // Hidden from view while the rail is collapsed, shown beside the icon once it is expanded.
+    h('span', { class: 'nav-label' }, label)), label)),
     extra);
 }
 
-function headerSearch(ctx) {
-  const input = h('input', { id: 'header-search', type: 'search', name: 'q', maxlength: 200, placeholder: 'Search sermons and notes', autocomplete: 'off' });
-  return h('form', { class: 'header-search', role: 'search', onsubmit: event => { event.preventDefault(); if (input.value.trim()) ctx.search(input.value); } },
-    h('label', { class: 'sr-only', for: 'header-search' }, 'Search this workspace'), input,
-    h('button', { type: 'submit', class: 'btn btn-quiet' }, 'Search'));
+/** Expand or collapse the side rail. A real button with a state, so the keyboard and a screen reader get the same control. */
+function railToggle(navId, layoutSwitch = null) {
+  const button = withTip(h('button', { type: 'button', class: 'nav-icon-btn rail-toggle', 'data-action': 'toggle-rail', 'aria-controls': navId }), '');
+  const show = state => {
+    const expanded = state === 'expanded';
+    const label = expanded ? 'Collapse navigation' : 'Expand navigation';
+    button.setAttribute('aria-expanded', String(expanded));
+    // The top-bar layout switch is only offered while the rail is collapsed: hidden from view and from assistive tech when expanded.
+    if (layoutSwitch) {
+      if (expanded) {
+        // Do not leave focus on a control that is about to disappear: it moves to the toggle.
+        const hadFocus = globalThis.document?.activeElement === layoutSwitch;
+        layoutSwitch.setAttribute('hidden', '');
+        if (hadFocus) button.focus();
+      } else layoutSwitch.removeAttribute('hidden');
+    }
+    button.setAttribute('aria-label', label);
+    setTip(button, label);
+    button.replaceChildren(lineIcon(expanded ? 'panelLeftClose' : 'panelLeftOpen', 20), h('span', { class: 'nav-label' }, expanded ? 'Collapse' : 'Expand'));
+  };
+  button.addEventListener('click', () => {
+    const next = readRail() === 'expanded' ? 'collapsed' : 'expanded';
+    saveRail(next);
+    applyRail(next);
+    show(next);
+  });
+  show(readRail());
+  return button;
+}
+
+function initialsOf(name) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'U';
+  return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
 }
 
 function createMenuCoordinator() {
@@ -60,6 +105,21 @@ function createMenuCoordinator() {
   };
 }
 
+function workspaceListItems(ctx, afterPick) {
+  const { state } = ctx;
+  return [
+    ...state.workspaces.map(w => h('li', null, h('button', {
+      type: 'button',
+      'aria-pressed': String(w.id === state.workspaceId),
+      onclick: () => { afterPick(); ctx.switchWorkspace(w.id); }
+    }, w.name, h('span', { class: 'muted' }, ` · ${ROLE_LABELS[w.role] || w.role}`)))),
+    h('li', { class: 'menu-new' }, h('button', {
+      type: 'button', 'data-action': 'new-workspace',
+      onclick: () => { afterPick(); ctx.newWorkspace(); }
+    }, 'New workspace'))
+  ];
+}
+
 function workspaceSwitcher(ctx, current, { className = 'switcher', themed = false, menus = null } = {}) {
   const { state } = ctx;
   if (!state.account || !current) return null;
@@ -82,16 +142,7 @@ function workspaceSwitcher(ctx, current, { className = 'switcher', themed = fals
     }
   };
   menu = h('ul', { class: 'menu', id: menuId, hidden: true },
-    ...state.workspaces.map(w => h('li', null, h('button', {
-      type: 'button',
-      'aria-pressed': String(w.id === state.workspaceId),
-      onclick: () => { setOpen(false); toggle.focus(); ctx.switchWorkspace(w.id); }
-    }, w.name, h('span', { class: 'muted' }, ` · ${ROLE_LABELS[w.role] || w.role}`)))),
-    h('li', { class: 'menu-new' }, h('button', {
-      type: 'button', 'data-action': 'new-workspace',
-      // Focus goes back to the toggle first, so closing the dialog returns focus to a visible control.
-      onclick: () => { setOpen(false); toggle.focus(); ctx.newWorkspace(); }
-    }, 'New workspace')));
+    ...workspaceListItems(ctx, () => { setOpen(false); toggle.focus(); }));
   toggle = themed
     ? h('button', {
       type: 'button', class: 'btn btn-quiet workspace-toggle', 'data-test': 'workspace-switcher',
@@ -103,7 +154,8 @@ function workspaceSwitcher(ctx, current, { className = 'switcher', themed = fals
       h('span', { class: 'workspace-toggle-role' }, ROLE_LABELS[current.role] || current.role)),
     h('span', { class: 'workspace-chevron', 'aria-hidden': 'true' }, '▾'))
     : h('button', {
-      type: 'button', class: 'btn btn-quiet', 'aria-expanded': 'false', 'aria-controls': menuId,
+      type: 'button', class: 'btn btn-quiet', 'data-test': 'workspace-switcher',
+      'aria-expanded': 'false', 'aria-controls': menuId,
       onclick: () => setOpen(menu.hasAttribute('hidden'))
     }, 'Switch workspace ▾');
   container = h('div', {
@@ -130,6 +182,19 @@ function layoutToggle(ctx, placement, { options = [['a', 'Side rail'], ['c', 'To
       }, text))));
 }
 
+function quickLayoutIconButton(ctx) {
+  const next = ctx.state.layout === 'a' ? 'c' : 'a';
+  const label = next === 'c' ? 'Switch to top bar navigation' : 'Switch to side rail navigation';
+  return withTip(h('button', {
+    type: 'button',
+    class: 'nav-icon-btn',
+    'data-quick-layout': next,
+    'aria-label': label,
+    disabled: Boolean(ctx.state.layoutSaving),
+    onclick: () => ctx.changeLayout(next, 'header')
+  }, lineIcon(next === 'c' ? 'top' : 'rail', 20)), label);
+}
+
 function personBlock(state, current, extraClass = '') {
   const detail = state.account?.email_normalized || (current ? ROLE_LABELS[current.role] || current.role : null);
   return h('div', { class: extraClass ? `theme-person ${extraClass}` : 'theme-person' },
@@ -137,7 +202,7 @@ function personBlock(state, current, extraClass = '') {
     detail ? h('span', { class: 'theme-person-role' }, detail) : null);
 }
 
-function accountMenu(ctx, current, { tab = false, menus = null } = {}) {
+function accountMenu(ctx, current, { menus = null, includeWorkspaces = false } = {}) {
   const { state } = ctx;
   const menuId = uid('account-menu');
   let menu;
@@ -158,9 +223,14 @@ function accountMenu(ctx, current, { tab = false, menus = null } = {}) {
     }
   };
   const person = personBlock(state, current, 'theme-mobile-person');
+  const workspaceSection = includeWorkspaces && current
+    ? h('div', { class: 'theme-menu-section' },
+      h('span', { class: 'theme-layout-caption' }, 'Workspace'),
+      h('ul', { class: 'menu-inline' }, ...workspaceListItems(ctx, () => { setOpen(false); toggle.focus(); })))
+    : null;
   const mobileLayout = layoutToggle(ctx, 'mobile', {
     options: [['a', 'Side rail'], ['c', 'Top bar'], ['original', 'Original']],
-    label: 'Mobile layout switch',
+    label: 'Layout switch',
     attr: 'data-mobile-layout',
     source: 'mobile-menu',
     onPick: () => setOpen(false, true)
@@ -169,15 +239,18 @@ function accountMenu(ctx, current, { tab = false, menus = null } = {}) {
     type: 'button', class: 'theme-signout theme-mobile-signout',
     onclick: () => { setOpen(false, true); ctx.signOut(); }
   }, 'Sign out');
-  menu = h('div', { class: 'theme-mobile-menu', id: menuId, hidden: true }, person, mobileLayout, signout);
+  menu = h('div', { class: 'theme-mobile-menu', id: menuId, hidden: true }, person, workspaceSection, mobileLayout, signout);
+  const label = `${state.account.display_name || 'Account'} menu`;
   toggle = h('button', {
     type: 'button',
-    class: 'theme-more-toggle',
+    class: 'theme-avatar-btn',
     'data-test': 'account-menu',
+    'aria-label': label,
+    title: label,
     'aria-expanded': 'false',
     'aria-controls': menuId,
     onclick: () => setOpen(menu.hasAttribute('hidden'))
-  }, tab ? h('span', { class: 'theme-tab-label' }, 'Menu') : 'Menu');
+  }, h('span', { 'aria-hidden': 'true' }, initialsOf(state.account.display_name)));
   container = h('div', {
     class: 'theme-more',
     onkeydown: event => {
@@ -192,20 +265,20 @@ function accountMenu(ctx, current, { tab = false, menus = null } = {}) {
 
 function originalHeader(ctx, current) {
   const { state } = ctx;
-  const brand = h('div', { class: 'brand' },
-    h('img', { class: 'brand-mark', src: '/assets/icon.svg', alt: '', width: 38, height: 38 }),
+  const authenticated = Boolean(state.account) && state.phase !== 'signedout';
+  const brand = h('a', { class: 'brand', href: LIBRARY_HREF, 'aria-label': 'Sermon Bank, Library', title: 'Sermon Bank' },
+    h('img', { class: 'brand-mark', src: '/assets/icon.svg', alt: '', width: 34, height: 34 }),
     h('div', { class: 'brand-text' },
       h('span', { class: 'brand-name' }, 'Sermon Bank'),
-      current ? h('span', { class: 'brand-workspace' }, current.name) : null));
-  const signedIn = Boolean(state.account && current);
+      authenticated && current ? h('span', { class: 'brand-workspace' }, current.name) : null));
+  const signedIn = Boolean(authenticated && current);
   return h('div', { class: 'header-inner' },
     brand,
-    signedIn ? mainNav(ctx.route) : null,
+    signedIn ? iconNav(ctx.route, 'main-nav') : null,
     h('div', { class: 'header-right' },
-      signedIn ? headerSearch(ctx) : null,
-      workspaceSwitcher(ctx, current),
-      state.account ? h('span', { class: 'who' }, state.account.display_name, current ? h('span', { class: 'pill' }, ROLE_LABELS[current.role] || current.role) : null) : null,
-      state.account ? h('button', { type: 'button', class: 'btn btn-quiet', onclick: ctx.signOut }, 'Sign out') : null));
+      signedIn ? workspaceSwitcher(ctx, current) : null,
+      authenticated ? h('span', { class: 'who' }, state.account.display_name, current ? h('span', { class: 'pill' }, ROLE_LABELS[current.role] || current.role) : null) : null,
+      authenticated ? h('button', { type: 'button', class: 'btn btn-quiet', onclick: ctx.signOut }, 'Sign out') : null));
 }
 
 export function header(ctx) {
@@ -215,22 +288,41 @@ export function header(ctx) {
 
   const authenticated = Boolean(state.account) && state.phase !== 'signedout';
   const signedIn = Boolean(authenticated && current);
-  const brand = h('a', { class: 'theme-brand', href: LIBRARY_HREF, 'aria-label': 'Sermon Bank, Library' },
-    h('img', { class: 'theme-book-mark', src: '/assets/icon.svg', alt: '', width: 32, height: 32 }),
-    h('span', { class: 'theme-brand-name' }, 'Sermon Bank'));
+  const brand = h('a', { class: 'theme-brand', href: LIBRARY_HREF, 'aria-label': 'Sermon Bank, Library', title: 'Sermon Bank' },
+    h('img', { class: 'theme-book-mark', src: '/assets/icon.svg', alt: '', width: 34, height: 34 }));
   const menus = createMenuCoordinator();
-  const switcher = signedIn ? workspaceSwitcher(ctx, current, { className: 'theme-switcher', themed: true, menus }) : null;
-  const person = authenticated ? personBlock(state, current) : null;
-  const signout = authenticated ? h('button', { type: 'button', class: 'theme-signout', onclick: ctx.signOut }, 'Sign out') : null;
-  const quickLayout = authenticated ? layoutToggle(ctx, state.layout === 'a' ? 'rail' : 'topbar') : null;
+  const quickToggle = authenticated ? quickLayoutIconButton(ctx) : null;
+
   if (state.layout === 'a') {
-    const mobileMenu = authenticated ? accountMenu(ctx, current, { tab: signedIn, menus }) : null;
+    const account = authenticated ? accountMenu(ctx, current, { menus, includeWorkspaces: signedIn }) : null;
+    const navId = uid('main-nav');
+    applyRail(readRail());
     return h('aside', { class: authenticated ? 'theme-shell theme-rail has-mobile-menu' : 'theme-shell theme-rail', 'aria-label': 'Workspace navigation' },
-      brand, switcher, signedIn ? mainNav(ctx.route, 'theme-nav', mobileMenu) : mobileMenu,
-      authenticated ? h('div', { class: 'theme-rail-footer' }, quickLayout, person, signout) : null);
+      brand,
+      signedIn ? iconNav(ctx.route, 'theme-nav', null, navId) : null,
+      // The expand and collapse toggle is pinned to the bottom of the rail, below the items, in every rail state.
+      authenticated ? h('div', { class: 'theme-rail-footer' },
+        h('div', { class: 'rail-controls' }, signedIn ? railToggle(navId, quickToggle) : null, quickToggle),
+        account) : null);
   }
-  const mobileMenu = authenticated ? accountMenu(ctx, current, { menus }) : null;
+
+  const switcher = signedIn ? workspaceSwitcher(ctx, current, { className: 'theme-switcher', themed: true, menus }) : null;
+  const account = authenticated ? accountMenu(ctx, current, { menus, includeWorkspaces: signedIn }) : null;
   return h('div', { class: 'theme-shell theme-topbar' },
-    brand, switcher, signedIn ? mainNav(ctx.route, 'theme-nav') : null,
-    h('div', { class: 'theme-topbar-right' }, quickLayout, person, signout, mobileMenu));
+    brand,
+    signedIn ? iconNav(ctx.route, 'theme-nav') : null,
+    h('div', { class: 'theme-topbar-right' }, switcher, quickToggle, account));
+}
+
+/** Compact workspace bar shown at top of main content (matching the location-first prototype). */
+export function workspaceBar(ctx) {
+  const { state } = ctx;
+  const current = state.workspaces.find(w => w.id === state.workspaceId);
+  if (!state.account || !current || !['a', 'c'].includes(state.layout)) return null;
+  const menus = createMenuCoordinator();
+  return h('div', { class: 'workspace-bar' },
+    h('div', { class: 'workspace-bar-id' },
+      lineIcon('book', 16),
+      h('strong', null, `${current.name} · ${ROLE_LABELS[current.role] || current.role}`)),
+    workspaceSwitcher(ctx, current, { className: 'workspace-bar-switcher theme-switcher', themed: true, menus }));
 }

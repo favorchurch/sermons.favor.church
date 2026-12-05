@@ -14,7 +14,9 @@ const text = max => value => typeof value === 'string' && value.length > 0 && va
 // The same allow-list the server enforces on PATCH /api/me, plus the layout, which has its own field there.
 const VALID = {
   layout: isLayout,
-  libraryView: oneOf(VIEWS),
+  libraryView: oneOf(['covers', 'rows', 'table', 'calendar']),
+  locationView: oneOf(VIEWS),
+  historyView: oneOf(VIEWS),
   sort: oneOf(SORTS.map(([key]) => key)),
   archive: oneOf(['active', 'archived']),
   series: text(200),
@@ -113,7 +115,11 @@ export function createPrefs({ storage = null, api, win = null } = {}) {
     boot() {
       const layout = isLayout(values.layout) ? values.layout : initLayout();
       applyLayout(layout);
-      return { layout, libraryView: values.libraryView ?? 'covers' };
+      return {
+        layout,
+        locationView: values.locationView ?? 'covers',
+        historyView: values.historyView ?? 'table'
+      };
     },
 
     /**

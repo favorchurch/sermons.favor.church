@@ -102,14 +102,18 @@ const one = (node, predicate, message = 'expected element not found') => {
 };
 const textOf = node => node?.textContent ?? '';
 
+let requestsInFlight = 0;
 function realApi(f, actor, { onCall } = {}) {
   const fetchImpl = async (path, init) => {
     onCall?.(init.method, path);
-    return handleRequest(new Request(origin + path, {
-      method: init.method,
-      headers: { ...init.headers, ...(actor ? { cookie: SESSION_COOKIE + '=' + f.tokens[actor] } : {}), ...(init.method === 'GET' ? {} : { origin }) },
-      body: init.body
-    }), f.env);
+    requestsInFlight++;
+    try {
+      return await handleRequest(new Request(origin + path, {
+        method: init.method,
+        headers: { ...init.headers, ...(actor ? { cookie: SESSION_COOKIE + '=' + f.tokens[actor] } : {}), ...(init.method === 'GET' ? {} : { origin }) },
+        body: init.body
+      }), f.env);
+    } finally { requestsInFlight--; }
   };
   return createApi({ fetchImpl });
 }
@@ -148,14 +152,21 @@ async function withFixture(run) {
 }
 
 
-const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+// One short pause, then for as long as any API request is still running (a loaded host can take far longer than a fixed
+// pause), then one more turn so the answer is drawn.
+async function settle() {
+  const pause = () => new Promise(resolve => setTimeout(resolve, 20));
+  await pause();
+  for (let i = 0; i < 1000 && requestsInFlight > 0; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  await pause();
+}
 const searchDone = dom => all(dom.root, e => e.hasClass('result-group')).length > 0 && all(dom.root, e => e.getAttribute('aria-busy') === 'true').length === 0;
 
 // ---------------------------------------------------------------- helpers
 
 const LAYOUTS = ['original', 'a', 'c'];
 const THEMED = ['a', 'c'];
-const SECTIONS = ['places', 'people', 'import', 'docs', 'workspace'];
+const SECTIONS = ['people', 'import', 'docs', 'workspace'];
 const themeCss = name => readFileSync(new URL(`../public/assets/themes/${name}.css`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const otherCss = themeCss('other');
 /** Rules of a theme stylesheet that declare something: { selector, layout } for each selector in each rule's list. */
@@ -238,7 +249,7 @@ test('A and C add a subtitle and book art to the idle search page and nothing el
       const art = all(page, e => e.hasClass('search-art'));
       if (THEMED.includes(layout)) {
         assert.equal(subtitle.length, 1, layout);
-        assert.equal(textOf(subtitle[0]), 'Find sermons by Scripture passage metadata or inside indexed notes.');
+        assert.equal(textOf(subtitle[0]), 'Find locations, sermons by Scripture passage metadata, or words inside indexed notes.');
         assert.equal(subtitle[0].parent.children[0].tag, 'h1', 'the subtitle follows the page heading');
         assert.equal(art.length, 1, layout);
         const [image] = art;
@@ -461,7 +472,7 @@ test('no theme stylesheet but layout.css (browse.css, other.css) has a rule that
 // ---------------------------------------------------------------- stylesheet coverage
 
 test('the narrow-screen Settings rules do not restyle the outer nav wrapper that layout.css makes a sticky grid', async () => {
-  const { dom, f } = await mountAs('a', '#/settings/places');
+  const { dom, f } = await mountAs('a', '#/settings/workspace');
   try {
     await until(() => all(dom.root, e => e.hasClass('settings-index')).length > 0, 'settings nav');
     const wrapper = one(dom.root, e => e.hasClass('settings-index'));
@@ -505,7 +516,8 @@ test('at phone width the abilities caption is a full-width block, not a shrink-t
 /** Classes the pages render that app.css styles and that look the same in a layout, so other.css need not restyle them. */
 const SHARED_LOOK = new Set([
   'panel-body', 'section-actions', 'settings-body', // spacing and min-width only
-  'req' // the required-field marker is already the layout's danger red (#9b2c2c)
+  'req', // the required-field marker is already the layout's danger red (#9b2c2c)
+  'form-status' // the muted "Saving…" text beside a dialog's buttons
 ]);
 
 test('other.css carries a rule for every class the themed pages render that app.css styles', async () => {

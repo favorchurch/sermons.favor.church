@@ -9,7 +9,7 @@ html[data-layout="c"] {
   --o-rule2: #eaf0e8;
   --o-accent-border: #c5d9c5;
   --o-mark: #f6e3a1;
-  --o-focus: #1d5fa8;
+  --o-focus: var(--focus);
   --o-good-bg: #e3f1e3;
   --o-good-edge: #c3dfc5;
   --o-good-text: #25552f;
@@ -39,6 +39,8 @@ html[data-layout="c"] .settings h1 {
 }
 html[data-layout="a"] .search-page,
 html[data-layout="c"] .search-page { gap: 16px; padding-top: 0; }
+html[data-layout="a"] .search-page .ic,
+html[data-layout="c"] .search-page .ic { flex: none; display: inline-block; vertical-align: middle; }
 html[data-layout="a"] .settings,
 html[data-layout="c"] .settings { gap: 20px; padding-top: 0; }
 html[data-layout="a"] .search-sub,
@@ -100,6 +102,9 @@ html[data-layout="a"] :is(.search-page, .settings, .dialog, .state-form) .field 
 html[data-layout="c"] :is(.search-page, .settings, .dialog, .state-form) .field [aria-invalid="true"] { border-color: var(--o-bad-text); box-shadow: 0 0 0 1px var(--o-bad-text); }
 html[data-layout="a"] :is(.search-page, .settings, .dialog, .state-form) .hint,
 html[data-layout="c"] :is(.search-page, .settings, .dialog, .state-form) .hint { font-size: 13px; color: var(--theme-muted); }
+/* The sticky phone footer of a dialog (app.css) takes the layout's paper and rule colours. */
+html[data-layout="a"] .dialog-footer,
+html[data-layout="c"] .dialog-footer { --dialog-bg: var(--theme-paper); border-top-color: var(--theme-line); }
 html[data-layout="a"] :is(.search-page, .settings, .dialog, .state-form) :is(.field-error, .form-error),
 html[data-layout="c"] :is(.search-page, .settings, .dialog, .state-form) :is(.field-error, .form-error) { font-size: 13px; font-weight: 600; }
 html[data-layout="a"] :is(.search-page, .settings, .dialog, .state-form) .form-error,
@@ -214,6 +219,36 @@ html[data-layout="c"] .search-results .excerpt {
 }
 html[data-layout="a"] .search-results mark,
 html[data-layout="c"] .search-results mark { background: var(--o-mark); color: var(--theme-text); border-radius: 3px; padding: 0 2px; }
+html[data-layout="a"] .search-page .ic,
+html[data-layout="c"] .search-page .ic { flex: none; display: inline-block; vertical-align: middle; }
+html[data-layout="a"] .location-search-group,
+html[data-layout="c"] .location-search-group { background: var(--theme-paper); border: 1px solid var(--theme-line); border-radius: 10px; overflow: hidden; }
+html[data-layout="a"] .search-group-head,
+html[data-layout="c"] .search-group-head { background: var(--theme-active); padding: 11px 14px; gap: 10px; }
+html[data-layout="a"] .search-group-title,
+html[data-layout="c"] .search-group-title { gap: 2px; }
+html[data-layout="a"] .search-group-body,
+html[data-layout="c"] .search-group-body { padding: 12px 14px; gap: 12px; }
+html[data-layout="a"] .search-group-empty,
+html[data-layout="c"] .search-group-empty { padding: 12px 14px; font-size: 14px; color: var(--theme-muted); }
+html[data-layout="a"] .search-subgroup,
+html[data-layout="c"] .search-subgroup { gap: 8px; }
+html[data-layout="a"] .search-subgroup-title,
+html[data-layout="c"] .search-subgroup-title { font-size: 14px; font-weight: 700; color: var(--theme-muted); }
+html[data-layout="a"] .occurrence-list,
+html[data-layout="c"] .occurrence-list { gap: 4px; }
+html[data-layout="a"] .occurrence-item,
+html[data-layout="c"] .occurrence-item { font-size: 13px; color: var(--theme-muted); }
+html[data-layout="a"] .occurrence-link,
+html[data-layout="c"] .occurrence-link { font-size: 13px; font-weight: 600; color: var(--theme-accent-strong); }
+html[data-layout="a"] .search-page .btn-sm:where(:not(.layout-option)),
+html[data-layout="c"] .search-page .btn-sm:where(:not(.layout-option)) { min-height: 36px; padding: 0 12px; font-size: 13px; }
+html[data-layout="a"] .view-prefs-panel,
+html[data-layout="c"] .view-prefs-panel { display: grid; gap: 12px; padding-top: 14px; border-top: 1px solid var(--theme-line); }
+html[data-layout="a"] .pref-row,
+html[data-layout="c"] .pref-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+html[data-layout="a"] .pref-copy,
+html[data-layout="c"] .pref-copy { display: grid; gap: 2px; }
 
 html[data-layout="a"] .dialog,
 html[data-layout="c"] .dialog {
@@ -408,7 +443,7 @@ html[data-layout="c"] .search-options .segmented button { flex: 1; padding: 0 8p
   html[data-layout="a"] .search-results .result-item,
 html[data-layout="c"] .search-results .result-item { padding: 16px; }
   html[data-layout="a"] .dialog,
-html[data-layout="c"] .dialog { padding: 20px; }
+html[data-layout="c"] .dialog { width: calc(100vw - 16px); max-width: none; --dialog-pad: 20px; }
   html[data-layout="a"] .dialog-actions,
 html[data-layout="c"] .dialog-actions { flex-direction: column; }
   html[data-layout="a"] .dialog-actions .btn,

@@ -1,330 +1,269 @@
-// Library page: hero, toolbar and the Covers / Quick rows / Table views.
+// Library page (#/library): the location directory. Covers by default, plus Quick rows and Table.
+// No Calendar option anywhere. The toolbar is built once and only the results region updates while
+// typing, so the search input keeps focus.
 import { h } from '../dom.js';
-import { VIEWS, VIEW_LABELS, hrefFor, sermonHref } from '../router.js';
-import { SORTS, filterAndSort, libraryTotals } from '../library-model.js';
-import { coverFor, spineIndex } from '../covers.js';
-import { formatWhenShort, formatDay, plural } from '../format.js';
+import { VIEWS, VIEW_LABELS, locationHref } from '../router.js';
+import {
+  DEFAULT_LOCATION_SORT, FILTER_LEVELS, LOCATION_SORTS, NO_FILTERS, directoryLocations, directoryTotals,
+  filterAndSortLocations, hasLocationFilters, locationFilterOptions, placeSubtitle, visibleLibrary
+} from '../locations-model.js';
+import { formatWhenShort, plural } from '../format.js';
 import { canEdit } from '../permissions.js';
-import { coverArt, isThemed, layoutOf, lineIcon, shelf, shelfBooksArt } from './covers.js';
+import { lineIcon, locationCoverArt, locationMiniArt } from './covers.js';
 import { emptyState } from './states.js';
 
-const lastPreachedText = item => item.last ? `Last preached ${formatWhenShort(item.last.date, item.last.precision)}` : 'Not yet preached';
-
-const versionText = item => plural(item.version_count ?? 0, 'version');
-
-function statusChip(item) {
-  return item.archived_at ? h('span', { class: 'pill pill-warn' }, 'Archived') : null;
+function lastPreachedLine(loc) {
+  return loc.last_preached_on
+    ? `Last preached ${formatWhenShort(loc.last_preached_on, loc.last_date_precision)}`
+    : 'No preachings yet';
 }
 
-function card(item, order) {
-  return h('article', { class: 'sermon-card', style: { '--order': Math.min(order, 24) } },
-    coverArt(item),
-    h('div', { class: 'card-body' },
-      h('h2', null, h('a', { class: 'card-link', href: sermonHref(item.id) }, item.title)),
-      item.scripture_references?.length ? h('p', { class: 'card-scripture' }, item.scripture_references.join(' · ')) : null,
-      h('p', { class: 'card-meta' }, lastPreachedText(item), item.preachCount ? ` · ${item.preachCount}×` : '', ` · ${versionText(item)}`),
-      statusChip(item)));
+function locationCard(loc, order, { client, editor, editLocation }) {
+  const subtitle = placeSubtitle(loc);
+  const titleNode = h('h2', { class: 'location-cover-title' },
+    h('a', { class: 'card-link', href: locationHref(loc.id) }, loc.display_name));
+  return h('article', {
+    class: 'sermon-card location-card',
+    'data-location-card': '',
+    'data-location-id': loc.id,
+    style: { '--order': Math.min(order, 24) }
+  },
+  locationCoverArt(loc, client, titleNode),
+  h('div', { class: 'card-body' },
+    subtitle ? h('p', { class: 'card-place-sub' }, subtitle) : null,
+    h('p', { class: 'card-meta' }, `${plural(loc.sermon_count, 'sermon')} · ${plural(loc.event_count, 'preaching')}`),
+    h('p', { class: 'card-meta' }, lastPreachedLine(loc))),
+  editor && !loc.isFallback
+    ? h('button', {
+      type: 'button',
+      class: 'card-edit-btn',
+      'data-action': 'edit-location',
+      'data-location-id': loc.id,
+      'aria-label': `Edit ${loc.display_name}`,
+      title: 'Edit location and thumbnail',
+      onclick: () => editLocation(loc)
+    }, lineIcon('edit', 16))
+    : null);
 }
 
-function quickRow(item) {
-  const cover = coverFor(item);
+function locationQuickRow(loc, { client }) {
+  const subtitle = placeSubtitle(loc);
+  const activity = loc.last_preached_on
+    ? `Last ${formatWhenShort(loc.last_preached_on, loc.last_date_precision)}`
+    : 'No preachings yet';
   return h('li', null,
-    h('a', { class: 'quick-row', href: sermonHref(item.id) },
-      h('span', { class: `row-dot cover-${cover.palette}`, 'aria-hidden': 'true' }),
+    h('a', { class: 'quick-row location-quick-row', href: locationHref(loc.id) },
+      locationMiniArt(loc, client),
       h('span', { class: 'row-main' },
-        h('strong', null, item.title),
-        h('span', { class: 'row-sub' }, [item.scripture_references?.join(' · '), item.series_name].filter(Boolean).join(' · ') || 'No Scripture or series')),
-      h('span', { class: 'row-last' }, item.last ? formatWhenShort(item.last.date, item.last.precision) : 'Not yet preached'),
-      h('span', { class: 'row-count' }, plural(item.preachCount, 'time')),
-      h('span', { class: 'row-versions' }, versionText(item)),
-      statusChip(item)));
+        h('strong', null, loc.display_name),
+        h('span', { class: 'row-sub' }, [subtitle, activity].filter(Boolean).join(' · '))),
+      h('span', { class: 'row-metric' }, h('strong', null, String(loc.sermon_count)), ' sermons'),
+      h('span', { class: 'row-metric' }, h('strong', null, String(loc.event_count)), ' preachings'),
+      h('span', { class: 'row-chevron', 'aria-hidden': 'true' }, lineIcon('chevronRight', 16))));
 }
 
-function table(items) {
-  const head = ['Title', 'Series', 'Scripture', 'Tags', 'Last preached', 'Times', 'Versions', 'Added'];
+function locationTable(items, { navigate }) {
+  const head = ['Location', 'Unique sermons', 'Preachings', 'First preached', 'Last preached'];
   return h('div', { class: 'table-wrap' },
-    h('table', { class: 'sermon-table' },
-      h('caption', { class: 'sr-only' }, 'Sermons'),
+    h('table', { class: 'sermon-table locations-table' },
+      h('caption', { class: 'sr-only' }, 'Locations'),
       h('thead', null, h('tr', null, ...head.map(label => h('th', { scope: 'col' }, label)))),
-      h('tbody', null, ...items.map(item => h('tr', null,
-        h('th', { scope: 'row', 'data-label': 'Title' }, h('a', { href: sermonHref(item.id) }, item.title), statusChip(item)),
-        h('td', { 'data-label': 'Series' }, item.series_name || '—'),
-        h('td', { 'data-label': 'Scripture' }, item.scripture_references?.join(', ') || '—'),
-        h('td', { 'data-label': 'Tags' }, item.tags?.join(', ') || '—'),
-        h('td', { 'data-label': 'Last preached' }, item.last ? formatWhenShort(item.last.date, item.last.precision) : 'Not yet'),
-        h('td', { 'data-label': 'Times' }, String(item.preachCount)),
-        h('td', { 'data-label': 'Versions' }, String(item.version_count ?? 0)),
-        h('td', { 'data-label': 'Added' }, item.created_at ? formatDay(item.created_at.slice(0, 10)) : '—'))))));
+      h('tbody', null, ...items.map(loc => {
+        const href = locationHref(loc.id);
+        const subtitle = placeSubtitle(loc);
+        return h('tr', {
+          class: 'clickable-row',
+          onclick: event => {
+            if (event.target?.closest?.('a, button, input, select')) return;
+            navigate(href);
+          }
+        },
+        h('th', { scope: 'row', 'data-label': 'Location' },
+          h('a', { class: 'row-title-link', href }, loc.display_name),
+          subtitle ? h('p', { class: 'table-sub muted' }, subtitle) : null),
+        h('td', { 'data-label': 'Unique sermons', class: 'num tabular' }, String(loc.sermon_count)),
+        h('td', { 'data-label': 'Preachings', class: 'num tabular' }, String(loc.event_count)),
+        h('td', { 'data-label': 'First preached', class: 'tabular' }, loc.first_preached_on ? formatWhenShort(loc.first_preached_on, loc.first_date_precision) : '—'),
+        h('td', { 'data-label': 'Last preached', class: 'tabular' }, loc.last_preached_on ? formatWhenShort(loc.last_preached_on, loc.last_date_precision) : '—'));
+      }))));
 }
 
-function themedRow(item) {
-  const swatch = spineIndex(item);
-  const lastText = item.last ? formatWhenShort(item.last.date, item.last.precision) : 'Not preached yet';
-  const countText = plural(item.preachCount, 'time');
-  const versions = versionText(item);
-  return h('li', { class: 'sermon-row' },
-    h('span', { class: `row-spine spine-${swatch}`, 'aria-hidden': 'true' }),
-    h('div', { class: 'row-primary' },
-      h('div', { class: 'row-title-line' },
-        h('a', { class: 'row-link', href: sermonHref(item.id) }, item.title),
-        statusChip(item)),
-      h('div', { class: 'row-sub' },
-        item.scripture_references?.length
-          ? h('span', { class: 'row-scripture' }, item.scripture_references.join(' · '))
-          : h('span', null, 'No Scripture'),
-        item.series_name ? h('span', null, `· ${item.series_name}`) : null)),
-    h('span', { class: 'row-col row-col-date' },
-      lastText,
-      h('span', { class: 'mobile-only-inline' }, ` · ${countText} · ${versions}`)),
-    h('span', { class: 'row-col row-col-right row-col-count' }, countText),
-    h('span', { class: 'row-col row-col-right row-col-versions' }, versions),
-    h('span', { class: 'row-chevron', 'aria-hidden': 'true' }, lineIcon('chevronRight', 16)));
+/** The "Include archived" switch shared by Library, location history and search. Off by default. */
+export function archivedSwitch({ checked, onChange, id = 'include-archived' }) {
+  const input = h('input', {
+    id, type: 'checkbox', role: 'switch', checked: Boolean(checked),
+    'data-include-archived': '', 'data-focus-key': id,
+    onchange: event => onChange(Boolean(event.target.checked))
+  });
+  return h('label', { class: 'check archived-switch', for: id }, input, ' Include archived');
 }
 
-function themedRows(items) {
-  return h('div', { class: 'panel edge-list-mobile' },
-    h('div', { class: 'list-head-row', 'aria-hidden': 'true' },
-      h('span'),
-      h('span', null, 'Sermon'),
-      h('span', null, 'Last preached'),
-      h('span', { class: 'row-col-right' }, 'Preached'),
-      h('span', { class: 'row-col-right' }, 'Versions'),
-      h('span')),
-    h('ul', { class: 'sermon-list' }, ...items.map(themedRow)));
+export function viewSwitcher(active, onChange, ariaLabel = 'Display mode') {
+  return h('div', { class: 'segmented view-switcher', role: 'group', 'aria-label': ariaLabel },
+    ...VIEWS.map(view => h('button', {
+      type: 'button',
+      'data-view-option': view,
+      'aria-pressed': String(view === active),
+      onclick: () => onChange(view)
+    }, lineIcon(view, 15), VIEW_LABELS[view])));
 }
 
-function themedTable(items) {
-  const head = [
-    ['Title', false], ['Scripture', false], ['Series', false], ['Tags', false],
-    ['Last preached', false], ['Preachings', true], ['Versions', true], ['Added', false]
-  ];
-  return h('div', { class: 'panel edge-list-mobile' },
-    h('div', { class: 'table-scroll' },
-      h('table', { class: 'sermon-table data-table' },
-        h('caption', { class: 'sr-only' }, 'Sermons'),
-        h('thead', null, h('tr', null, ...head.map(([label, num]) => h('th', { scope: 'col', class: num ? 'num' : null }, label)))),
-        h('tbody', null, ...items.map(item => h('tr', null,
-          h('th', { scope: 'row', 'data-label': 'Title' },
-            h('a', { href: sermonHref(item.id) }, item.title),
-            statusChip(item)),
-          h('td', { 'data-label': 'Scripture' }, item.scripture_references?.join(', ') || '—'),
-          h('td', { 'data-label': 'Series' }, item.series_name || 'Standalone'),
-          h('td', { 'data-label': 'Tags' }, item.tags?.join(', ') || '—'),
-          h('td', { 'data-label': 'Last preached', class: 'tabular' }, item.last ? formatWhenShort(item.last.date, item.last.precision) : 'Not preached yet'),
-          h('td', { 'data-label': 'Preachings', class: 'num' }, String(item.preachCount)),
-          h('td', { 'data-label': 'Versions', class: 'num' }, String(item.version_count ?? 0)),
-          h('td', { 'data-label': 'Added', class: 'tabular' }, item.created_at ? formatDay(item.created_at.slice(0, 10)) : '—')))))));
-}
-
-function filterSeries(items, series) {
-  if (!series || series === 'all') return items;
-  if (series === '__none__') return items.filter(item => !item.series_name);
-  if (series.startsWith('series:')) {
-    const name = series.slice('series:'.length);
-    return items.filter(item => item.series_name === name);
-  }
-  return items;
-}
-
-function themedLibraryPage(ctx, layout) {
-  const { state, view } = ctx;
-  const totals = libraryTotals(state.items);
+export function libraryPage(ctx) {
+  const { state, client, view } = ctx;
+  const activeView = VIEWS.includes(view) ? view : 'covers';
   const editor = canEdit(state.role);
-  const seriesNames = [...new Set(state.items.map(item => item.series_name).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const hasStandalone = state.items.some(item => !item.series_name);
-  const workspaceKey = state.workspaceId ?? null;
-  if (state.seriesWorkspaceId !== workspaceKey) {
-    if (state.seriesWorkspaceId !== undefined) state.series = 'all'; // a first render keeps the saved series
-    state.seriesWorkspaceId = workspaceKey;
-  }
-  const quoteSeries = seriesNames.includes('All series') || (hasStandalone && seriesNames.includes('Standalone'));
-  const seriesOptions = [
-    ['all', 'All series'],
-    ...seriesNames.map(name => [`series:${name}`, quoteSeries ? `“${name}”` : name]),
-    ...(hasStandalone ? [['__none__', 'Standalone']] : [])
-  ];
-  const validSeries = new Set(seriesOptions.map(([value]) => value));
-  let activeSeries = state.series || 'all';
-  if (!validSeries.has(activeSeries)) {
-    activeSeries = 'all';
-    state.series = 'all';
-  }
+  const allLocations = directoryLocations(state.places, state.fallback);
+  const visible = visibleLibrary(state.items, state.events, state.includeArchived);
+  const totals = directoryTotals(state.places, visible.items, visible.events);
 
   const results = h('div', { class: 'results', id: 'results' });
   const count = h('p', { class: 'result-count', id: 'result-count' });
-  const scopeLabel = h('span', { class: 'results-scope' });
+
   const search = h('input', {
-    id: 'sermon-search', class: 'input', type: 'search', placeholder: 'Filter by title, Scripture, series, or tag',
-    value: state.query, autocomplete: 'off', 'aria-controls': 'results',
-    oninput: event => { state.query = event.target.value; refresh(); }
+    id: 'location-search',
+    class: 'input',
+    type: 'search',
+    placeholder: 'Find a location…',
+    value: state.locationQuery || '',
+    autocomplete: 'off',
+    'aria-controls': 'results',
+    oninput: event => { state.locationQuery = event.target.value; refresh(); }
   });
-  const archiveButtons = ['active', 'archived'].map(key => h('button', {
-    type: 'button', 'aria-pressed': String(state.archive === key),
-    onclick: () => { state.archive = key; ctx.remember?.({ archive: key }); refresh(); }
-  }, key === 'active' ? 'Active' : 'Archived'));
-  const sortSelect = h('select', {
-    id: 'sermon-sort', class: 'select', 'aria-label': 'Sort sermons',
-    onchange: event => { state.sort = event.target.value; ctx.remember?.({ sort: state.sort }); refresh(); }
-  }, ...SORTS.map(([value, label]) => h('option', { value, selected: state.sort === value }, label)));
 
-  const setSeries = value => { activeSeries = value; state.series = value; ctx.remember?.({ series: value }); refresh(); };
-  const seriesSelect = layout === 'a'
-    ? h('select', {
-      id: 'sermon-series', class: 'select', 'aria-label': 'Filter by series',
-      onchange: event => setSeries(event.target.value)
-    }, ...seriesOptions.map(([value, label]) => h('option', { value, selected: activeSeries === value }, label)))
-    : null;
-  const seriesPills = layout === 'c'
-    ? seriesOptions.map(([value, label]) => h('button', {
-      type: 'button', class: 'series-pill', 'aria-pressed': String(activeSeries === value),
-      onclick: () => setSeries(value)
-    }, label))
-    : [];
+  // Continent, Country and City filters. They keep the address in step through ctx.setLocationFilters.
+  let filters = { ...NO_FILTERS, ...state.locationFilters };
+  const filterSelects = {};
+  const filterNames = { continent: ['Continent', 'All continents'], country: ['Country', 'All countries'], city: ['City', 'All cities'] };
+  for (const level of FILTER_LEVELS) {
+    filterSelects[level] = h('select', {
+      id: `location-filter-${level}`,
+      class: 'select',
+      'data-location-filter': level,
+      'aria-label': `Filter by ${filterNames[level][0].toLowerCase()}`,
+      onchange: event => { filters = { ...filters, [level]: event.target.value }; refresh(); ctx.setLocationFilters?.(filters); }
+    });
+  }
+  const clearFilters = h('button', {
+    type: 'button',
+    id: 'location-filter-clear',
+    class: 'btn btn-quiet btn-sm',
+    'data-filter-clear': '',
+    onclick: resetFilters
+  }, 'Clear filters');
 
-  function refresh() {
-    const shown = filterSeries(filterAndSort(state.items, state), activeSeries);
-    archiveButtons.forEach((button, i) => button.setAttribute('aria-pressed', String(state.archive === ['active', 'archived'][i])));
-    seriesPills.forEach((button, i) => button.setAttribute('aria-pressed', String(activeSeries === seriesOptions[i][0])));
-    if (seriesSelect) seriesSelect.value = activeSeries;
-    count.textContent = `Showing ${plural(shown.length, 'sermon')}` + (state.query ? ` matching “${state.query}”` : '');
-    scopeLabel.textContent = state.archive === 'active' ? 'Active library' : 'Archived sermons';
-    ctx.announce(count.textContent);
-    if (!shown.length) {
-      const hasFilter = Boolean(state.query) || activeSeries !== 'all';
-      results.replaceChildren(state.items.length === 0
-        ? emptyState({
-          title: 'No sermons in this workspace',
-          body: editor ? 'Start with a draft title. Scripture references, preaching dates, and notes can be added later.' : 'Nothing has been added to this workspace yet. Editors and owners can add sermons.',
-          actions: editor ? [h('button', { type: 'button', class: 'btn', onclick: ctx.newDraft }, 'Create first draft')] : []
-        })
-        : emptyState({
-          title: hasFilter ? 'No sermons match this filter' : state.archive === 'archived' ? 'No archived sermons' : 'No active sermons',
-          body: hasFilter ? 'Clear the search text or switch between Active and Archived sermons.' : state.archive === 'archived' ? 'Archived sermons keep their history and can be restored.' : 'Everything here has been archived. Switch to Archived to restore one.',
-          actions: hasFilter ? [h('button', {
-            type: 'button', class: 'btn',
-            onclick: () => {
-              state.query = '';
-              search.value = '';
-              setSeries('all');
-              search.focus();
-            }
-          }, 'Clear filters')] : []
-        }));
-      return;
-    }
-    if (view === 'rows') results.replaceChildren(themedRows(shown));
-    else if (view === 'table') results.replaceChildren(themedTable(shown));
-    else results.replaceChildren(h('div', { class: 'cards-grid' }, ...shown.map(card)));
+  function resetFilters() {
+    filters = { ...NO_FILTERS };
+    refresh();
+    ctx.setLocationFilters?.(filters);
+    filterSelects.continent.focus();
   }
 
-  const page = h('div', { class: `library library-${view} browse-page` },
+  /** Rebuild each select from the current options and drop a selection that no longer fits. Returns the option labels in use. */
+  function syncFilters() {
+    const { options, filters: valid } = locationFilterOptions(allLocations, filters);
+    filters = valid;
+    state.locationFilters = filters;
+    for (const level of FILTER_LEVELS) {
+      const select = filterSelects[level];
+      select.replaceChildren(
+        h('option', { value: '', selected: !filters[level] }, filterNames[level][1]),
+        ...options[level].map(option => h('option', { value: option.value, selected: option.value === filters[level] }, option.label)));
+      select.value = filters[level];
+      if (options[level].length) select.removeAttribute('disabled'); else select.setAttribute('disabled', '');
+    }
+    if (hasLocationFilters(filters)) clearFilters.removeAttribute('disabled'); else clearFilters.setAttribute('disabled', '');
+    return FILTER_LEVELS.filter(level => filters[level]).map(level => options[level].find(option => option.value === filters[level]).label);
+  }
+
+  const sortSelect = h('select', {
+    id: 'location-sort',
+    class: 'select',
+    'aria-label': 'Sort locations',
+    onchange: event => { state.locationSort = event.target.value; refresh(); }
+  }, ...LOCATION_SORTS.map(([value, label]) => h('option', { value, selected: (state.locationSort || DEFAULT_LOCATION_SORT) === value }, label)));
+
+  function refresh() {
+    const filterLabels = syncFilters();
+    const shown = filterAndSortLocations(allLocations, {
+      query: state.locationQuery || '',
+      sort: state.locationSort || DEFAULT_LOCATION_SORT,
+      filters
+    });
+    count.textContent = `Showing ${plural(shown.length, 'location')}` + (state.locationQuery ? ` matching “${state.locationQuery}”` : '') +
+      (filterLabels.length ? ` in ${filterLabels.join(' / ')}` : '');
+    ctx.announce?.(count.textContent);
+    if (!shown.length) {
+      if (allLocations.length === 0) {
+        results.replaceChildren(emptyState({
+          title: 'No locations yet',
+          body: editor
+            ? 'Add a location or a sermon to start your preaching history.'
+            : 'Nothing has been added to this workspace yet. Editors and owners can add locations and sermons.',
+          // Left to right: Add location, then Add sermon. The DOM order is the visual order.
+          actions: editor ? [
+            h('button', { type: 'button', class: 'btn btn-primary btn-touch', 'data-empty-action': 'add-location', onclick: () => ctx.newLocation() }, lineIcon('plus', 16), 'Add location'),
+            h('button', { type: 'button', class: 'btn btn-touch', 'data-empty-action': 'add-sermon', onclick: () => ctx.newSermon() }, lineIcon('plus', 16), 'Add sermon')
+          ] : []
+        }));
+      } else {
+        results.replaceChildren(emptyState({
+          title: filterLabels.length ? 'No locations match your filters' : 'No locations match your search',
+          body: filterLabels.length ? 'Try other filters, or another location name, city, or alias.' : 'Try another location name, city, or alias.',
+          actions: [
+            state.locationQuery ? h('button', {
+              type: 'button', class: 'btn',
+              onclick: () => { state.locationQuery = ''; search.value = ''; refresh(); search.focus(); }
+            }, 'Clear search') : null,
+            filterLabels.length ? h('button', {
+              type: 'button', class: 'btn',
+              onclick: resetFilters
+            }, 'Clear filters') : null
+          ].filter(Boolean)
+        }));
+      }
+      return;
+    }
+    if (activeView === 'rows') {
+      results.replaceChildren(h('ul', { class: 'quick-rows location-quick-rows' }, ...shown.map(loc => locationQuickRow(loc, { client }))));
+    } else if (activeView === 'table') {
+      results.replaceChildren(locationTable(shown, { navigate: href => ctx.setHash(href) }));
+    } else {
+      results.replaceChildren(h('div', { class: 'cards-grid locations-grid' },
+        ...shown.map((loc, order) => locationCard(loc, order, { client, editor, editLocation: ctx.editLocation }))));
+    }
+  }
+
+  const page = h('div', { class: `library library-${activeView} browse-page`, 'data-view': 'locations' },
     h('header', { class: 'page-head' },
       h('div', { class: 'page-head-left' },
-        shelfBooksArt(),
+        h('span', { class: 'heading-icon', 'aria-hidden': 'true' }, lineIcon('library', 24)),
         h('div', { class: 'page-head-copy' },
           h('h1', { class: 'page-title', id: 'page-title', tabindex: '-1' }, 'Library'),
           h('p', { class: 'page-summary' },
-            `${plural(totals.sermons, 'active sermon')} · ${plural(totals.preachings, 'preaching')}`,
-            totals.latest ? ` · last preached ${formatWhenShort(totals.latest.date, totals.latest.precision)}` : ''))),
+            `${plural(totals.locations, 'location')} · ${plural(totals.sermons, 'unique sermon')} · ${plural(totals.preachings, 'preaching')}`))),
       h('div', { class: 'page-head-actions' },
         editor
-          ? h('button', { type: 'button', class: 'btn btn-primary', onclick: ctx.newDraft }, lineIcon('plus', 18), 'New draft')
+          ? h('button', { type: 'button', class: 'btn btn-primary', 'data-action': 'add-preaching', onclick: () => ctx.addPreaching() }, lineIcon('plus', 18), 'Add preaching')
           : h('span', { class: 'pill' }, 'View-only access'))),
-    layout === 'c' && seriesPills.length > 1
-      ? h('div', { class: 'series-strip', role: 'group', 'aria-label': 'Filter by series' }, ...seriesPills)
-      : null,
     h('div', { class: 'filter-bar' },
       h('div', { class: 'filter-left' },
         h('div', { class: 'search-input-wrap filter-search' },
-          h('label', { class: 'sr-only', for: 'sermon-search' }, 'Search sermons'),
+          h('label', { class: 'sr-only', for: 'location-search' }, 'Find a location'),
           lineIcon('search', 16),
-          search),
-        h('div', { class: 'segmented', role: 'group', 'aria-label': 'Show' }, ...archiveButtons)),
+          search)),
       h('div', { class: 'filter-right' },
-        h('div', { class: 'filter-selects' }, seriesSelect, sortSelect),
-        libraryTabs(view, true))),
-    h('div', { class: 'results-meta' }, count, scopeLabel),
+        h('div', { class: 'filter-selects' }, sortSelect),
+        archivedSwitch({ checked: state.includeArchived, onChange: ctx.setIncludeArchived }),
+        viewSwitcher(activeView, next => ctx.setLocationView(next), 'Library display mode'))),
+    h('div', { class: 'filter-places', role: 'group', 'aria-label': 'Filter by place' },
+      ...FILTER_LEVELS.map(level => filterSelects[level]), clearFilters),
+    h('div', { class: 'results-meta' },
+      count,
+      editor
+        ? h('button', { type: 'button', class: 'btn btn-quiet btn-sm', 'data-action': 'new-location', onclick: () => ctx.newLocation() }, lineIcon('plus', 15), 'New location')
+        : null),
     results);
+
   refresh();
   return page;
-}
-
-/**
- * Build the library page. The toolbar is built once and only the results area is rebuilt while
- * typing, so the search box keeps focus. `ctx` supplies state and actions from app.js.
- */
-export function libraryPage(ctx) {
-  const layout = layoutOf(ctx.state?.layout);
-  if (layout !== 'original') return themedLibraryPage(ctx, layout);
-
-  const { state, view } = ctx;
-  const totals = libraryTotals(state.items);
-  const editor = canEdit(state.role);
-
-  const results = h('div', { class: 'results', id: 'results' });
-  const count = h('p', { class: 'result-count', id: 'result-count' });
-  const search = h('input', {
-    id: 'sermon-search', type: 'search', placeholder: 'Title, series, Scripture or tag', value: state.query, autocomplete: 'off',
-    'aria-controls': 'results',
-    oninput: event => { state.query = event.target.value; refresh(); }
-  });
-  const archiveButtons = ['active', 'archived'].map(key => h('button', {
-    type: 'button', 'aria-pressed': String(state.archive === key),
-    onclick: () => { state.archive = key; ctx.remember?.({ archive: key }); refresh(); }
-  }, key === 'active' ? 'Active' : 'Archived'));
-  const sortSelect = h('select', { id: 'sermon-sort', onchange: event => { state.sort = event.target.value; ctx.remember?.({ sort: state.sort }); refresh(); } },
-    ...SORTS.map(([value, label]) => h('option', { value, selected: state.sort === value }, label)));
-
-  function refresh() {
-    const shown = filterAndSort(state.items, state);
-    archiveButtons.forEach((button, i) => button.setAttribute('aria-pressed', String(state.archive === ['active', 'archived'][i])));
-    count.textContent = plural(shown.length, 'sermon') + (state.query ? ` matching “${state.query}”` : '');
-    ctx.announce(count.textContent);
-    if (!shown.length) {
-      results.replaceChildren(state.items.length === 0
-        ? emptyState({
-          title: 'No sermons yet',
-          body: editor ? 'Choose New draft to add one. Only a title is needed. Scripture, versions and places can be added later.' : 'Nothing has been added to this workspace yet. Editors and owners can add sermons.',
-          actions: editor ? [h('button', { type: 'button', class: 'btn btn-primary', onclick: ctx.newDraft }, 'New draft')] : []
-        })
-        : emptyState({
-          title: state.query ? 'No sermons match your search' : state.archive === 'archived' ? 'No archived sermons' : 'No active sermons',
-          body: state.query ? 'Try a different word, or clear the search.' : state.archive === 'archived' ? 'Archived sermons keep their history and can be restored.' : 'Everything here has been archived. Switch to Archived to restore one.',
-          actions: state.query ? [h('button', { type: 'button', class: 'btn', onclick: () => { state.query = ''; search.value = ''; refresh(); } }, 'Clear search')] : []
-        }));
-      return;
-    }
-    if (view === 'rows') results.replaceChildren(h('ul', { class: 'quick-rows' }, ...shown.map(quickRow)));
-    else if (view === 'table') results.replaceChildren(table(shown));
-    else results.replaceChildren(h('div', { class: 'cards-grid' }, ...shown.map(card)));
-  }
-
-  const page = h('div', { class: `library library-${view}` },
-    h('section', { class: `hero${view === 'rows' || view === 'table' ? ' hero-compact' : ''}` },
-      h('div', { class: 'hero-copy' },
-        h('h1', null, 'Library'),
-        h('p', { class: 'hero-lede' },
-          `${plural(totals.sermons, 'sermon')} · ${plural(totals.preachings, 'preaching')}`,
-          totals.latest ? ` · last preached ${formatWhenShort(totals.latest.date, totals.latest.precision)}` : ''),
-        h('div', { class: 'hero-actions' },
-          editor ? h('button', { type: 'button', class: 'btn btn-primary', onclick: ctx.newDraft }, 'New draft') : null,
-          h('a', { class: 'btn', href: hrefFor({ name: 'library', view: 'calendar' }) }, 'Open the calendar'),
-          !editor ? h('span', { class: 'hint' }, 'You have view-only access.') : null)),
-      shelf(filterAndSort(state.items, { archive: 'active', sort: 'recent' }))),
-    h('div', { class: 'toolbar' },
-      libraryTabs(view),
-      h('div', { class: 'toolbar-controls' },
-        h('div', { class: 'search' }, h('label', { for: 'sermon-search' }, 'Search sermons'), search),
-        h('div', { class: 'segmented', role: 'group', 'aria-label': 'Show' }, ...archiveButtons),
-        h('div', { class: 'sort' }, h('label', { for: 'sermon-sort' }, 'Sort by'), sortSelect))),
-    count,
-    results);
-  refresh();
-  return page;
-}
-
-export function libraryTabs(active, themed = isThemed()) {
-  return h('nav', { class: 'view-tabs', 'aria-label': 'Library views' },
-    ...VIEWS.map(view => h('a', { href: hrefFor({ name: 'library', view }), 'aria-current': view === active ? 'page' : null },
-      themed ? lineIcon(view, 15) : null, VIEW_LABELS[view])));
 }

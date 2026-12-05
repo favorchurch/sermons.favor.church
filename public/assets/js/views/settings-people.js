@@ -2,7 +2,7 @@
 // The token is shown once in a dialog and kept nowhere else: not in state, the address or the page.
 import { h, field, openDialog } from '../dom.js';
 import { ROLE_LABELS, ROLE_ORDER, assignableRoles, canManageMember } from '../permissions.js';
-import { Handled, actions, confirmDialog, formErrorBox, wireForm } from './dialogs.js';
+import { Handled, actions, confirmDialog, dialogFooter, formErrorBox, wireForm } from './dialogs.js';
 import { panel, sectionBox } from './panel.js';
 
 const roleOptions = (roles, selected) => roles.map(role => h('option', { value: role, selected: role === selected }, ROLE_LABELS[role]));
@@ -36,7 +36,7 @@ function inviteDialog({ client, role, toast, onDone }) {
   const formError = formErrorBox();
   const dialogApi = { close: () => {} };
   const { submit, node } = actions(dialogApi, 'Create invitation');
-  const form = h('form', { novalidate: true }, email.wrapper, roleField.wrapper, formError, node);
+  const form = h('form', { novalidate: true }, email.wrapper, roleField.wrapper, dialogFooter(formError, node));
   const opened = openDialog({ title: 'Invite someone', body: form });
   dialogApi.close = opened.close;
   let invitation = null;
@@ -64,7 +64,7 @@ function roleDialog({ client, member, actor, onDone }) {
   const formError = formErrorBox();
   const dialogApi = { close: () => {} };
   const { submit, node } = actions(dialogApi, 'Save role');
-  const form = h('form', { novalidate: true }, roleField.wrapper, formError, node);
+  const form = h('form', { novalidate: true }, roleField.wrapper, dialogFooter(formError, node));
   const opened = openDialog({ title: 'Change role', body: form });
   dialogApi.close = opened.close;
   wireForm({ form, submit, formError, dialog: opened, onDone, fields: { role: roleField }, save: () => client.changeRole(member.account_id, roleField.control.value) });

@@ -223,21 +223,18 @@ test('every theme selector is layout-scoped, text sizes meet the floor, and layo
       assert.equal(partDecl['min-width'], '0', `${p} ${part} min-width`);
       assert.equal(partDecl['width'], '100%', `${p} ${part} width`);
     }
-    assert.equal(declMap(`${p} .theme-more`)['display'], 'none', `${p} .theme-more hidden on desktop`);
+    assert.equal(declMap(`${p} .theme-more`)['display'], 'block', `${p} .theme-more visible as avatar menu`);
     const settingsIdx = declMap(`${p} .settings-index`, '@media (max-width: 850px)');
     assert.equal(settingsIdx['position'], 'static', `${p} .settings-index unsticks at <=850px`);
     assert.equal(settingsIdx['display'], 'flex', `${p} .settings-index wraps horizontally at <=850px`);
   }
+  const aRailMobile = declMap('html[data-layout="a"] .theme-rail', '@media (max-width: 720px)');
+  assert.equal(aRailMobile['position'], 'relative', 'Layout A collapses to compact icon top bar on phones');
+  assert.equal(aRailMobile['flex-direction'], 'row');
   const aNavMobile = declMap('html[data-layout="a"] .theme-nav', '@media (max-width: 720px)');
-  assert.equal(aNavMobile['position'], 'fixed');
-  assert.equal(aNavMobile['overflow'], 'visible');
-  assert.equal(declMap('html[data-layout="a"] .theme-nav .theme-more', '@media (max-width: 720px)')['display'], 'flex');
-  assert.equal(declMap('html[data-layout="a"] .theme-rail.has-mobile-menu .theme-rail-footer', '@media (max-width: 720px)')['display'], 'none');
-  assert.equal(declMap('html[data-layout="a"] .theme-mobile-menu', '@media (max-width: 720px)')['position'], 'fixed');
-  assert.equal(declMap('html[data-layout="c"] .theme-topbar-right > .theme-more', '@media (max-width: 720px)')['display'], 'block');
-  for (const hiddenSel of ['.theme-person', '.theme-layout-toggle', '.theme-signout']) {
-    assert.equal(declMap(`html[data-layout="c"] .theme-topbar-right > ${hiddenSel}`, '@media (max-width: 720px)')['display'], 'none');
-  }
+  assert.equal(aNavMobile['flex-direction'], 'row');
+  assert.equal(declMap('html[data-layout="a"] .theme-mobile-menu', '@media (max-width: 720px)')['right'], '0');
+  assert.equal(declMap('html[data-layout="c"] .theme-topbar', '@media (max-width: 720px)')['gap'], '6px');
 });
 
 test('theme text palettes meet WCAG AA contrast on their surfaces', () => {
@@ -276,7 +273,8 @@ test('theme text palettes meet WCAG AA contrast on their surfaces', () => {
   const declOf = selector => {
     const entries = {};
     for (const rule of layoutRules) {
-      if (rule.atRules.length === 0 && rule.selectors.includes(selector)) {
+      // Hover rules live inside @media (hover: hover) so a tap on a phone cannot leave a hover look behind.
+      if (rule.atRules.every(at => at === '@media (hover: hover)') && rule.selectors.includes(selector)) {
         for (const [p, v] of rule.declarations) entries[p.toLowerCase()] = stripImportant(v);
       }
     }
@@ -462,85 +460,86 @@ test('shell renders A, C and Original with exact containers, workspace menu, Esc
       } else {
         assert.equal(shell.getAttribute('class'), 'header-inner');
         assert.equal(findAll(shell, node => (node.getAttribute('class') || '').includes('theme-shell')).length, 0);
-        assert.equal(findAll(shell, node => node.getAttribute('aria-label') === 'Quick layout switch').length, 0);
-        assert.equal(findAll(shell, node => node.hasAttribute('data-test')).length, 0, 'Original markup gains no data-test attributes');
+        assert.equal(findAll(shell, node => node.hasAttribute('data-quick-layout')).length, 0);
       }
+      const navLinks = findAll(shell, node => node.tag === 'a' && node.hasAttribute('data-nav'));
+      assert.deepEqual(navLinks.map(n => n.getAttribute('aria-label')), ['Library', 'Search', 'Locations', 'Settings'], `${layout} icon-only nav has 4 items and no Calendar`);
+      for (const link of navLinks) {
+        assert.equal(link.getAttribute('data-tip'), link.getAttribute('aria-label'), `${layout} nav tooltip matches accessible name`);
+        assert.equal(link.getAttribute('title'), null, `${layout} nav has no second, native tooltip`);
+        assert.ok(findOne(link, n => n.tag === 'svg'), `${layout} nav item renders an icon`);
+      }
+      assert.equal(navLinks[0].getAttribute('aria-current'), 'page');
       const text = shell.textContent;
-      for (const label of ['Library', 'Search', 'Settings', 'Sermon workspace', 'New workspace', 'Rico Santos', 'Sign out']) {
+      for (const label of ['Library', 'Search', 'Locations', 'Settings', 'Sermon workspace', 'New workspace', 'Rico Santos', 'Sign out']) {
         assert.ok(text.includes(label), `${layout} includes ${label}`);
       }
       const mark = findOne(shell, node => node.tag === 'img' && node.getAttribute('src') === '/assets/icon.svg', `${layout} book mark`);
       assert.ok(mark);
-      const toggle = layout === 'original'
-        ? findOne(shell, node => node.getAttribute('aria-controls') !== null)
-        : findOne(shell, node => node.getAttribute('data-test') === 'workspace-switcher', `${layout} workspace switcher has data-test`);
-      const menu = findOne(shell, node => node.getAttribute('id') === toggle.getAttribute('aria-controls'));
-      const switcher = toggle.parent;
-      assert.equal(toggle.getAttribute('aria-expanded'), 'false');
-      doc.activeElement = doc.body;
-      switcher.dispatch('keydown', { key: 'Escape' });
-      assert.equal(doc.activeElement, doc.body, 'Escape on closed menu is a no-op');
-      toggle.dispatch('click');
-      assert.equal(menu.hasAttribute('hidden'), false);
-      assert.equal(toggle.getAttribute('aria-expanded'), 'true');
-      switcher.dispatch('keydown', { key: 'Escape' });
-      assert.equal(menu.hasAttribute('hidden'), true);
-      assert.equal(toggle.getAttribute('aria-expanded'), 'false');
-      assert.equal(doc.activeElement, toggle);
-      toggle.dispatch('click');
-      const workspaceButton = findOne(menu, node => node.tag === 'button' && node.textContent.includes('Team workspace'));
-      workspaceButton.dispatch('click');
-      assert.equal(switched, 'two');
-      assert.equal(menu.hasAttribute('hidden'), true);
-      assert.equal(doc.activeElement, toggle);
-      toggle.dispatch('click');
-      const newButton = findOne(menu, node => node.getAttribute('data-action') === 'new-workspace');
-      newButton.dispatch('click');
-      assert.equal(opened, true);
-      assert.equal(menu.hasAttribute('hidden'), true);
-      assert.equal(doc.activeElement, toggle);
+      if (layout === 'c' || layout === 'original') {
+        const toggle = findOne(shell, node => node.getAttribute('data-test') === 'workspace-switcher', `${layout} workspace switcher`);
+        const menu = findOne(shell, node => node.getAttribute('id') === toggle.getAttribute('aria-controls'));
+        const switcher = toggle.parent;
+        assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+        doc.activeElement = doc.body;
+        switcher.dispatch('keydown', { key: 'Escape' });
+        assert.equal(doc.activeElement, doc.body, 'Escape on closed menu is a no-op');
+        toggle.dispatch('click');
+        assert.equal(menu.hasAttribute('hidden'), false);
+        assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+        switcher.dispatch('keydown', { key: 'Escape' });
+        assert.equal(menu.hasAttribute('hidden'), true);
+        assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+        assert.equal(doc.activeElement, toggle);
+        toggle.dispatch('click');
+        const workspaceButton = findOne(menu, node => node.tag === 'button' && node.textContent.includes('Team workspace'));
+        workspaceButton.dispatch('click');
+        assert.equal(switched, 'two');
+        assert.equal(menu.hasAttribute('hidden'), true);
+        assert.equal(doc.activeElement, toggle);
+        toggle.dispatch('click');
+        const newButton = findOne(menu, node => node.getAttribute('data-action') === 'new-workspace');
+        newButton.dispatch('click');
+        assert.equal(opened, true);
+        assert.equal(menu.hasAttribute('hidden'), true);
+        assert.equal(doc.activeElement, toggle);
+      }
       if (layout !== 'original') {
-        const quick = findOne(shell, node => node.getAttribute('aria-label') === 'Quick layout switch');
-        const railBtn = findOne(quick, node => node.tag === 'button' && node.getAttribute('aria-label') === 'Side rail');
-        const topBtn = findOne(quick, node => node.tag === 'button' && node.getAttribute('aria-label') === 'Top bar');
-        assert.equal(railBtn.getAttribute('aria-pressed'), String(layout === 'a'));
-        assert.equal(topBtn.getAttribute('aria-pressed'), String(layout === 'c'));
-        railBtn.dispatch('click');
-        topBtn.dispatch('click');
-        assert.deepEqual(selected, ['a', 'c']);
+        const quickBtn = findOne(shell, node => node.hasAttribute('data-quick-layout'));
+        assert.equal(quickBtn.getAttribute('data-quick-layout'), layout === 'a' ? 'c' : 'a');
+        quickBtn.dispatch('click');
+        assert.deepEqual(selected, [layout === 'a' ? 'c' : 'a']);
 
-        // Mobile account menu reaches account, layout choices (A, C, Original) and sign out.
-        const moreToggle = findOne(shell, node => node.getAttribute('data-test') === 'account-menu', `${layout} mobile account menu`);
+        // Account menu reaches workspaces, person info, layout choices (A, C, Original) and sign out.
+        const moreToggle = findOne(shell, node => node.getAttribute('data-test') === 'account-menu', `${layout} account menu`);
         const moreMenu = findOne(shell, node => node.getAttribute('id') === moreToggle.getAttribute('aria-controls'));
         const moreWrap = moreToggle.parent;
         if (layout === 'a') {
           assert.ok((shell.getAttribute('class') || '').includes('has-mobile-menu'), 'Layout A adds has-mobile-menu when authenticated');
-          assert.equal(moreWrap.parent.tag, 'nav', 'Layout A mobile menu sits in the bottom tab bar nav');
-          assert.ok(findOne(moreToggle, node => (node.getAttribute('class') || '').includes('theme-tab-label')));
         } else {
-          assert.ok((moreWrap.parent.getAttribute('class') || '').includes('theme-topbar-right'), 'Layout C mobile menu is direct child of .theme-topbar-right');
+          assert.ok((moreWrap.parent.getAttribute('class') || '').includes('theme-topbar-right'), 'Layout C account menu sits in .theme-topbar-right');
         }
         assert.equal(moreToggle.getAttribute('aria-expanded'), 'false');
         assert.equal(moreMenu.hasAttribute('hidden'), true);
         doc.activeElement = doc.body;
         moreWrap.dispatch('keydown', { key: 'Escape' });
-        assert.equal(doc.activeElement, doc.body, 'Escape on closed mobile menu is a no-op');
+        assert.equal(doc.activeElement, doc.body, 'Escape on closed account menu is a no-op');
         moreToggle.dispatch('click');
         assert.equal(moreMenu.hasAttribute('hidden'), false);
         assert.equal(moreToggle.getAttribute('aria-expanded'), 'true');
-        // Opening workspace switcher closes the open mobile menu (mutual exclusion) and vice versa.
-        toggle.dispatch('click');
-        assert.equal(menu.hasAttribute('hidden'), false);
+        if (layout === 'a') {
+          findOne(moreMenu, node => node.tag === 'button' && node.textContent.includes('Team workspace')).dispatch('click');
+          assert.equal(switched, 'two');
+          moreToggle.dispatch('click');
+          findOne(moreMenu, node => node.getAttribute('data-action') === 'new-workspace').dispatch('click');
+          assert.equal(opened, true);
+          moreToggle.dispatch('click');
+        }
+        // Second click closes the account menu.
+        moreToggle.dispatch('click');
         assert.equal(moreMenu.hasAttribute('hidden'), true);
         assert.equal(moreToggle.getAttribute('aria-expanded'), 'false');
-        moreToggle.dispatch('click');
-        assert.equal(menu.hasAttribute('hidden'), true);
-        assert.equal(moreMenu.hasAttribute('hidden'), false);
-        // Second click closes the mobile menu.
-        moreToggle.dispatch('click');
-        assert.equal(moreMenu.hasAttribute('hidden'), true);
-        assert.equal(moreToggle.getAttribute('aria-expanded'), 'false');
-        // Inside pointerdown keeps menu open; outside pointerdown closes the open mobile menu.
+        // Inside pointerdown keeps menu open; outside pointerdown closes the open menu.
         doc.body.replaceChildren(shell);
         moreToggle.dispatch('click');
         assert.equal(moreMenu.hasAttribute('hidden'), false);
@@ -571,8 +570,8 @@ test('shell renders A, C and Original with exact containers, workspace menu, Esc
         doc.activeElement = doc.body;
         findOne(moreMenu, node => node.getAttribute('data-mobile-layout') === 'original').dispatch('click');
         assert.equal(moreMenu.hasAttribute('hidden'), true);
-        assert.equal(doc.activeElement, moreToggle, 'picking a mobile layout option returns focus to toggle');
-        assert.deepEqual(selected, ['a', 'c', 'original']);
+        assert.equal(doc.activeElement, moreToggle, 'picking a layout option returns focus to toggle');
+        assert.deepEqual(selected, [layout === 'a' ? 'c' : 'a', 'original']);
         moreToggle.dispatch('click');
         doc.activeElement = doc.body;
         findOne(moreMenu, node => (node.getAttribute('class') || '').includes('theme-mobile-signout')).dispatch('click');
@@ -580,7 +579,7 @@ test('shell renders A, C and Original with exact containers, workspace menu, Esc
         assert.equal(doc.activeElement, moreToggle, 'sign out returns focus to toggle before async logout');
         assert.equal(signedOut, 1);
 
-        // Authenticated user with zero workspaces (no-workspace phase) still has mobile account menu in A and C.
+        // Authenticated user with zero workspaces (no-workspace phase) still has account menu in A and C.
         const noWsShell = header({
           state: { ...state, workspaces: [], workspaceId: null, phase: 'no-workspace' }, route: { name: 'library' },
           switchWorkspace() {}, newWorkspace() {}, signOut() {}, search() {}, changeLayout() {}
@@ -690,7 +689,7 @@ test('Settings > Layout works in all three themes, PATCHes /api/me with exact pa
       navigate() {}
     });
     await app.start();
-    await settle();
+    await app.idle();
 
     // Original highlights active option with btn-primary and keeps settings-nav on the settings index column.
     assert.equal(doc.documentElement.getAttribute('data-layout'), 'original');
@@ -706,7 +705,7 @@ test('Settings > Layout works in all three themes, PATCHes /api/me with exact pa
 
     // Clicking the already-active layout is a no-op (no PATCH).
     origBtn.dispatch('click');
-    await settle();
+    await app.idle();
     assert.equal(patches.length, 0);
 
     // Deferred PATCH tests in-flight disabled buttons, Saving layout... status, concurrent click guard, and focus restoration.
@@ -722,7 +721,7 @@ test('Settings > Layout works in all three themes, PATCHes /api/me with exact pa
     staleCBtn.dispatch('click');
     assert.equal(patches.length, 1);
     finishFirstPatch();
-    await settle();
+    await app.idle();
     assert.deepEqual(patches, [{ layout: 'a' }]);
     assert.equal(doc.activeElement, findOne(rootEl, el => el.getAttribute('data-layout-option') === 'a'), 'focus restored to selected settings option');
     assert.match(announcer.textContent, /Default \(side rail\)/);
@@ -732,10 +731,10 @@ test('Settings > Layout works in all three themes, PATCHes /api/me with exact pa
     const quickTop = findOne(headerRoot, el => el.getAttribute('data-quick-layout') === 'c');
     quickTop.focus();
     quickTop.dispatch('click');
-    await settle();
+    await app.idle();
     assert.deepEqual(patches, [{ layout: 'a' }, { layout: 'c' }]);
     assert.equal(doc.documentElement.getAttribute('data-layout'), 'c');
-    assert.equal(doc.activeElement, findOne(headerRoot, el => el.getAttribute('data-quick-layout') === 'c'), 'focus restored to header quick toggle');
+    assert.equal(doc.activeElement, findOne(headerRoot, el => el.hasAttribute('data-quick-layout')), 'focus restored to header quick toggle');
     assert.match(announcer.textContent, /Top bar/);
     assert.ok(findOne(rootEl, el => el.tag === 'a' && el.getAttribute('href') === '#/settings/layout'));
 
@@ -743,20 +742,20 @@ test('Settings > Layout works in all three themes, PATCHes /api/me with exact pa
     const mobileRail = findOne(headerRoot, el => el.getAttribute('data-mobile-layout') === 'a');
     mobileRail.focus();
     mobileRail.dispatch('click');
-    await settle();
+    await app.idle();
     assert.equal(doc.documentElement.getAttribute('data-layout'), 'a');
     assert.equal(doc.activeElement, findOne(headerRoot, el => el.getAttribute('data-test') === 'account-menu'), 'focus restored to mobile menu toggle');
     assert.match(announcer.textContent, /Default \(side rail\)/);
 
     // Switch back to C so the failure rollback test starts from C.
     findOne(headerRoot, el => el.getAttribute('data-quick-layout') === 'c').dispatch('click');
-    await settle();
+    await app.idle();
     assert.equal(doc.documentElement.getAttribute('data-layout'), 'c');
 
     // Failure keeps the old layout, reverts html[data-layout], shows alert and toast.
     failPatch = true;
     findOne(rootEl, el => el.getAttribute('data-layout-option') === 'original').dispatch('click');
-    await settle();
+    await app.idle();
     assert.equal(doc.documentElement.getAttribute('data-layout'), 'c');
     assert.equal(findOne(rootEl, el => el.getAttribute('data-layout-option') === 'c').getAttribute('aria-pressed'), 'true');
     assert.match(findOne(rootEl, el => el.getAttribute('role') === 'alert').textContent, /layout option is not available/i);
@@ -772,7 +771,7 @@ test('Settings > Layout works in all three themes, PATCHes /api/me with exact pa
     // Successful switch back to Original works end-to-end.
     failPatch = false;
     findOne(rootEl, el => el.getAttribute('data-layout-option') === 'original').dispatch('click');
-    await settle();
+    await app.idle();
     assert.deepEqual(patches, [{ layout: 'a' }, { layout: 'c' }, { layout: 'a' }, { layout: 'c' }, { layout: 'original' }, { layout: 'original' }]);
     assert.equal(doc.documentElement.getAttribute('data-layout'), 'original');
     assert.match(announcer.textContent, /Original/);
@@ -780,15 +779,15 @@ test('Settings > Layout works in all three themes, PATCHes /api/me with exact pa
 
     // Switching from A to Original via mobile menu on a non-Settings route (#/library/covers) falls back focus to main root.
     findOne(rootEl, el => el.getAttribute('data-layout-option') === 'a').dispatch('click');
-    await settle();
+    await app.idle();
     currentHash = '#/library/covers';
     app.render();
     const mobileOrig = findOne(headerRoot, el => el.getAttribute('data-mobile-layout') === 'original');
     mobileOrig.focus();
     mobileOrig.dispatch('click');
-    await settle();
+    await app.idle();
     assert.equal(doc.documentElement.getAttribute('data-layout'), 'original');
-    assert.equal(doc.activeElement, rootEl, 'focus falls back to main when switching to Original from mobile menu on Library');
+    assert.equal(doc.activeElement?.getAttribute?.('id'), 'page-title', 'focus moves to page title when switching to Original from mobile menu on Library');
   } finally {
     f.db.close();
     delete globalThis.document;
@@ -903,6 +902,7 @@ test('startup applies validated sb_layout cookie with fallback a before /api/me 
       } finally {
         releaseMe();
         await started;
+        await app.idle();
       }
       assert.equal(doc.documentElement.getAttribute('data-layout'), tc.expectFinal, `after /api/me for dbLayout "${tc.dbLayout}"`);
       assert.equal(app.state.layout, tc.expectFinal);
@@ -970,15 +970,15 @@ test('startup applies validated sb_layout cookie with fallback a before /api/me 
       const res = await f.call(init.method || 'GET', path, 'owner', init.body ? JSON.parse(init.body) : undefined);
       return new Response(res.text, { status: res.status, headers: res.headers });
     };
+    let main;
     try {
-      await import('../public/assets/js/main.js');
+      main = await import('../public/assets/js/main.js');
       assert.equal(layoutBeforeCreateApp, 'c', 'main.js applies sb_layout via initLayout() before createApp/app.start runs');
       assert.equal(doc.documentElement.getAttribute('data-layout'), 'c', 'main.js applies sb_layout before /api/me resolves');
       assert.ok(findOne(headerEl, el => (el.getAttribute('class') || '').includes('theme-topbar')));
     } finally {
       releaseMainMe();
-      await settle();
-      await settle();
+      await main?.ready;
     }
     assert.equal(doc.documentElement.getAttribute('data-layout'), 'original', 'main.js overrides with /api/me account layout');
     assert.ok(findOne(headerEl, el => el.getAttribute('class') === 'header-inner'));
@@ -989,5 +989,76 @@ test('startup applies validated sb_layout cookie with fallback a before /api/me 
     if (origLocation === undefined) delete globalThis.location; else globalThis.location = origLocation;
     if (origStorage === undefined) delete globalThis.sessionStorage; else globalThis.sessionStorage = origStorage;
     if (origFetch === undefined) delete globalThis.fetch; else globalThis.fetch = origFetch;
+  }
+});
+
+test('side rail expands and collapses with a labelled toggle, remembers the choice, and the phone and other layouts are untouched', async () => {
+  const doc = installFakeDom();
+  const stored = new Map();
+  const realStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, String(value)) } });
+  try {
+    const { header } = await import('../public/assets/js/views/shell.js');
+    const render = layout => header({
+      state: { phase: 'ready', layout, account: { display_name: 'Rico Santos', email_normalized: 'rico@example.test' }, workspaces: [{ id: 'one', name: 'Sermon workspace', role: 'owner' }], workspaceId: 'one' },
+      route: { name: 'library' }, switchWorkspace() {}, newWorkspace() {}, signOut() {}, search() {}, changeLayout() {}
+    });
+    const toggleOf = shell => findAll(shell, node => node.getAttribute('data-action') === 'toggle-rail')[0];
+
+    let shell = render('a');
+    let toggle = toggleOf(shell);
+    const nav = findOne(shell, node => node.tag === 'nav');
+    const position = node => { const all = []; const walk = n => { all.push(n); (n.children || []).forEach(walk); }; walk(shell); return all.indexOf(node); };
+    assert.ok(position(toggle) > position(nav), 'the toggle sits below the nav items, not in the rail header');
+    assert.ok((toggle.parent.parent.getAttribute('class') || '').includes('theme-rail-footer'), 'pinned in the rail footer');
+    assert.equal(toggle.tag, 'button', 'a real button, so Enter and Space work');
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false', 'collapsed by default');
+    assert.equal(toggle.getAttribute('aria-label'), 'Expand navigation');
+    assert.equal(toggle.getAttribute('data-tip'), 'Expand navigation', 'its tooltip says what it does');
+    assert.equal(toggle.getAttribute('title'), null, 'no second, native tooltip');
+    assert.equal(findOne(shell, node => node.tag === 'nav').getAttribute('id'), toggle.getAttribute('aria-controls'), 'it controls the navigation');
+    const glyph = () => findAll(toggleOf(shell), node => node.tag === 'path').map(node => node.getAttribute('d'));
+    assert.deepEqual(glyph(), ['M9 3v18', 'm14 9 3 3-3 3'], 'collapsed: lucide PanelLeftOpen');
+    assert.deepEqual(findAll(shell, node => node.tag === 'a' && node.hasAttribute('data-nav')).map(link => findOne(link, node => node.hasClass?.('nav-label') || (node.getAttribute('class') || '').includes('nav-label')).textContent), ['Library', 'Search', 'Locations', 'Settings'], 'every item has a text label for the expanded rail');
+
+    const layoutSwitch = () => findOne(shell, node => node.hasAttribute('data-quick-layout'));
+    assert.equal(layoutSwitch().hasAttribute('hidden'), false, 'collapsed: the top-bar layout switch is available');
+    layoutSwitch().focus();
+    toggle.dispatch('click');
+    assert.equal(doc.activeElement, toggle, 'focus is not left on the control that just disappeared');
+    assert.equal(layoutSwitch().hasAttribute('hidden'), true, 'expanded: the layout switch is hidden from view and assistive tech');
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+    assert.equal(toggle.getAttribute('aria-label'), 'Collapse navigation');
+    assert.equal(stored.get('sb_rail'), 'expanded', 'the choice is remembered');
+    assert.equal(doc.documentElement.getAttribute('data-rail'), 'expanded');
+    assert.deepEqual(glyph(), ['M9 3v18', 'm16 15-3-3 3-3'], 'expanded: lucide PanelLeftClose');
+
+    shell = render('a'); // a reload or a re-render
+    assert.equal(toggleOf(shell).getAttribute('aria-expanded'), 'true', 'the expanded rail survives a reload');
+    assert.equal(layoutSwitch().hasAttribute('hidden'), true, 'and so does hiding the layout switch');
+    toggleOf(shell).dispatch('click');
+    assert.equal(toggleOf(shell).getAttribute('aria-expanded'), 'false');
+    assert.equal(layoutSwitch().hasAttribute('hidden'), false, 'collapsing brings the layout switch back');
+    assert.equal(stored.get('sb_rail'), 'collapsed');
+    assert.equal(doc.documentElement.getAttribute('data-rail'), 'collapsed');
+
+    for (const layout of ['c', 'original']) assert.equal(findAll(render(layout), node => node.getAttribute('data-action') === 'toggle-rail').length, 0, layout + ' has no rail toggle');
+
+    stored.set('sb_rail', 'sideways');
+    assert.equal(toggleOf(render('a')).getAttribute('aria-expanded'), 'false', 'an unknown stored value means collapsed');
+
+    const css = await readFile(join(themeDir, 'layout.css'), 'utf8');
+    const desktop = css.slice(css.indexOf('@media (min-width: 721px)'));
+    assert.match(desktop, /data-rail="expanded"\] \{ --rail-w: 220px; \}/, 'expanding widens the rail through one variable');
+    assert.match(css, /main \{[^}]*margin: 0 0 0 var\(--rail-w, 64px\)/, 'the canvas offset follows the rail width');
+    const phone = css.slice(css.lastIndexOf('@media (max-width: 720px)'));
+    assert.match(phone, /html\[data-layout="a"\] \.rail-toggle \{ display: none; \}/, 'a phone keeps its icon top bar: no expand toggle');
+    assert.match(phone, /html\[data-layout="c"\] \.theme-nav \{ min-width: 0; overflow-x: auto;/, 'the top bar scrolls within itself on a phone instead of widening the page');
+    assert.match(phone, /html\[data-layout="a"\] \.theme-nav, /, 'and so does the side-rail layout bar');
+    assert.ok(!/data-rail="expanded"/.test(phone), 'the persisted expanded state changes nothing on a phone');
+    assert.ok(!/data-rail="expanded"[^{]*\{[^}]*\}/.test(css.slice(0, css.indexOf('@media (min-width: 721px)'))), 'expanded styles live only inside the desktop media query');
+    assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{[^}]*transition: width/, 'the width change only animates when motion is allowed');
+  } finally {
+    if (realStorage) Object.defineProperty(globalThis, 'localStorage', realStorage); else delete globalThis.localStorage;
   }
 });

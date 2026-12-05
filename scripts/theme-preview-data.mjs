@@ -1,23 +1,31 @@
-// Local-only preview data, adapted from docs/prototypes/neon-redesign/data.js.
+// Local-only preview data with synthetic locations, cities, covers, and edge cases:
+// a sermon at two locations, repeated occasions at one location, an empty location,
+// a NULL-place event, an event-less sermon, and an archived sermon (hidden until "Include archived" is on).
+/** Storage key of the seeded PDF notes for Grace Enough for Today; the preview server stores a PDF under it. */
+export const PREVIEW_PDF_KEY = 'preview/grace-enough-for-today.pdf';
 export const PREVIEW_OWNER = { id: 'a1000000-0000-4000-8000-000000000001', email: 'preview@example.test', name: 'Preview Owner' };
+/** Locations the many fixture adds in front of Riverbend Chapel in name order. */
+export const MANY_FILLER_PLACES = 600;
 const uuid = n => `b1000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
 const SERMONS = [
-  ['Grace Enough for Today','Enough','2 Corinthians 12:7-10','2026-01-11','Riverbend Chapel','Grace is sufficient for today. Paul learns that weakness is not a disqualification.'],
-  ['Walking on Water','Enough','Matthew 14:22-33','2026-02-08','Riverbend Chapel','Faith responds to an invitation, not a stunt. Jesus catches Peter at once.'],
-  ['The Shepherd Who Stays','','Psalm 23; John 10:11','2026-03-15','Lakeside Hall','The shepherd stays with us through green pastures and the valley.'],
-  ['Love That Does Not Keep Score','Everyday Love','1 Corinthians 13:1-13','2026-04-12','Riverbend Chapel','Love is patient and kind; it does not keep a record of wrongs.'],
-  ['Mercy at the Well','','John 4:1-26','2026-05-10','Hilltop Community Center','Truth and mercy arrive in the same sentence at the well.'],
-  ['Hope in the Waiting','Enough','Romans 8:18-30','2026-06-14','Riverbend Chapel','Creation groans and so do we. Waiting is the posture of people who expect.'],
-  ['A Table in the Wilderness','Daily Bread','Exodus 16:1-18; John 6:35','2026-07-12','Lakeside Hall','Manna teaches trust by teaching rhythm: enough for today.'],
-  ['Seeds and Soil','Parables of the Kingdom','Mark 4:1-20','2026-08-09','Riverbend Chapel','The quiet patience required for a harvest begins with listening.'],
-  ['For God So Loved','','John 3:16-21','2026-09-13','Hilltop Community Center','God so loved the world; grace goes first to the person we planned to avoid.'],
-  ['When the Room Goes Quiet','Enough','Habakkuk 3:17-19','2026-10-11','Riverbend Chapel','Even when the fig tree does not blossom, we can rejoice in the Lord.'],
-  ['An Anchor That Holds','Unshaken','Hebrews 6:19-20','2026-11-06','BGC Loft','Hope is an anchor for the soul, firm and secure through every season.'],
-  ['Named Before You Achieved Anything','Unshaken','Matthew 3:16-17','2026-12-06','Tagaytay Camp Hall','The Father speaks delight before a single miracle is performed.']
+  ['Grace Enough for Today', 'Enough', '2 Corinthians 12:7-10', '2026-10-18', 'Riverbend Chapel', 'Grace is sufficient for today. Paul learns that weakness is not a disqualification.'],
+  ['Walking on Water', 'Enough', 'Matthew 14:22-33', '2026-09-20', 'Riverbend Chapel', 'Faith responds to an invitation, not a stunt. Jesus catches Peter at once.'],
+  ['The Shepherd Who Stays', '', 'Psalm 23; John 10:11', '2026-08-16', 'Lakeside Hall', 'The shepherd stays with us through green pastures and the valley.'],
+  ['Love That Does Not Keep Score', 'Everyday Love', '1 Corinthians 13:1-13', '2026-07-12', 'Riverbend Chapel', 'Love is patient and kind; it does not keep a record of wrongs.'],
+  ['Mercy at the Well', '', 'John 4:1-26', '2026-06-14', 'Hilltop Community Center', 'Truth and mercy arrive in the same sentence at the well.'],
+  ['Hope in the Waiting', 'Enough', 'Romans 8:18-30', '2026-05-10', 'Lakeside Hall', 'Creation groans and so do we. Waiting is the posture of people who expect.'],
+  ['A Table in the Wilderness', 'Daily Bread', 'Exodus 16:1-18; John 6:35', '2026-04-12', 'Lakeside Hall', 'Manna teaches trust by teaching rhythm: enough for today.'],
+  ['Seeds and Soil', 'Parables of the Kingdom', 'Mark 4:1-20', '2026-03-08', 'Riverbend Chapel', 'The quiet patience required for a harvest begins with listening.'],
+  ['For God So Loved', '', 'John 3:16-21', '2026-02-15', null, 'God so loved the world; grace goes first to the person we planned to avoid.'],
+  ['When the Room Goes Quiet', 'Enough', 'Habakkuk 3:17-19', null, null, 'Even when the fig tree does not blossom, we can rejoice in the Lord.'],
+  ['An Anchor That Holds', 'Unshaken', 'Hebrews 6:19-20', '2026-11-06', 'BGC Loft', 'Hope is an anchor for the soul, firm and secure through every season.'],
+  ['Named Before You Achieved Anything', 'Unshaken', 'Matthew 3:16-17', '2026-12-06', 'Tagaytay Camp Hall', 'The Father speaks delight before a single miracle is performed.']
 ];
 
-export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace = false } = {}) {
+export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace = false, blank = false, many = false, role = 'owner' } = {}) {
   if (!['a', 'c', 'original'].includes(layout)) throw new Error('Unsupported preview layout');
+  if (!['owner', 'viewer'].includes(role)) throw new Error('Unsupported preview role');
   const owner = PREVIEW_OWNER;
   db.execute('INSERT INTO user_accounts(id,email_normalized,display_name,layout_theme) VALUES (?,?,?,?)', [owner.id, owner.email, owner.name, layout]);
   if (noWorkspace) return;
@@ -27,26 +35,69 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
   ];
   workspaces.forEach(workspace => {
     db.execute('INSERT INTO workspaces(id,name,owner_account_id) VALUES (?,?,?)', [workspace.id, workspace.name, owner.id]);
-    db.execute("INSERT INTO workspace_memberships(workspace_id,account_id,role,accepted_at) VALUES (?,?,'owner',CURRENT_TIMESTAMP)", [workspace.id, owner.id]);
+    db.execute("INSERT INTO workspace_memberships(workspace_id,account_id,role,accepted_at) VALUES (?,?,?,CURRENT_TIMESTAMP)", [workspace.id, owner.id, role]);
   });
+  if (blank) return; // a workspace with no locations and no sermons
   const places = [
-    ['d1000000-0000-4000-8000-000000000001', workspaces[0].id, 'Riverbend Chapel'],
-    ['d1000000-0000-4000-8000-000000000002', workspaces[0].id, 'Lakeside Hall'],
-    ['d1000000-0000-4000-8000-000000000003', workspaces[0].id, 'Hilltop Community Center'],
-    ['d1000000-0000-4000-8000-000000000004', workspaces[1].id, 'BGC Loft'],
-    ['d1000000-0000-4000-8000-000000000005', workspaces[1].id, 'Tagaytay Camp Hall']
+    ['d1000000-0000-4000-8000-000000000001', workspaces[0].id, 'Riverbend Chapel', 'Manila', 'Philippines', 0],
+    ['d1000000-0000-4000-8000-000000000002', workspaces[0].id, 'Lakeside Hall', 'Brisbane', 'Australia', 1],
+    ['d1000000-0000-4000-8000-000000000003', workspaces[0].id, 'Hilltop Community Center', 'Seoul', 'South Korea', 2],
+    ['d1000000-0000-4000-8000-000000000006', workspaces[0].id, 'Harborview Hall', 'Cebu', 'Philippines', 3],
+    ['d1000000-0000-4000-8000-000000000004', workspaces[1].id, 'BGC Loft', 'Taguig', 'Philippines', 4],
+    ['d1000000-0000-4000-8000-000000000005', workspaces[1].id, 'Tagaytay Camp Hall', 'Tagaytay', 'Philippines', 5]
   ];
-  for (const [id, workspaceId, name] of places) db.execute('INSERT INTO places(id,workspace_id,display_name) VALUES (?,?,?)', [id, workspaceId, name]);
-  if (empty) return;
-  const placeId = name => places.find(place => place[2] === name)[0];
-  let sermonNo = 0;
-  for (const workspace of workspaces) for (const [title, series, passage, date, place, notes] of workspace.records) {
-    sermonNo++;
-    const sermonId = uuid(sermonNo), versionId = `e1000000-0000-4000-8000-${String(sermonNo).padStart(12, '0')}`;
-    db.execute('INSERT INTO sermons(id,workspace_id,title,scripture_passage,series_name,description) VALUES (?,?,?,?,?,?)', [sermonId, workspace.id, title, passage, series, notes]);
-    for (const [position, reference] of passage.split(';').map(ref => ref.trim()).entries()) db.execute('INSERT INTO sermon_scripture_refs(workspace_id,sermon_id,position,reference_text) VALUES (?,?,?,?)', [workspace.id, sermonId, position, reference]);
-    db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,google_document_id,index_consent_by,index_consent_at,indexing_state) VALUES (?,?,?,'Original manuscript','google_doc',?,?,CURRENT_TIMESTAMP,'indexed')", [versionId, workspace.id, sermonId, `preview-document-${sermonNo}`, owner.id]);
-    db.execute('INSERT INTO note_texts(workspace_id,sermon_id,version_id,body,consent_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)', [workspace.id, sermonId, versionId, notes]);
-    db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?,'exact')", [uuid(100 + sermonNo), workspace.id, sermonId, versionId, placeId(place), date]);
+  for (const [id, workspaceId, name, city, country, cover] of places) {
+    db.execute('INSERT INTO places(id,workspace_id,display_name,city,country,cover) VALUES (?,?,?,?,?,?)', [id, workspaceId, name, city, country, cover]);
   }
+  db.execute('INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES (?,?,?)', [workspaces[0].id, places[0][0], 'Riverbend Main']);
+  // The many fixture: 600 more empty locations in the first workspace, named so that they sort between Lakeside Hall and
+  // Riverbend Chapel. A name-ordered list is then 4 + 600 long before Riverbend Chapel, so it and the sermons preached
+  // there sit past the 500th location (the first page of the old, unpaged list).
+  if (many) {
+    for (let n = 1; n <= MANY_FILLER_PLACES; n++) {
+      db.execute('INSERT INTO places(id,workspace_id,display_name,city,country,cover) VALUES (?,?,?,?,?,?)',
+        [`d1000000-0000-4000-8000-${String(1000 + n).padStart(12, '0')}`, workspaces[0].id, `Mission Site ${String(n).padStart(3, '0')}`, 'Davao', 'Philippines', n % 6]);
+    }
+  }
+  if (empty) return;
+  const placeId = name => (name ? places.find(place => place[2] === name)[0] : null);
+  let sermonNo = 0;
+  let eventSeq = 100;
+  for (const workspace of workspaces) {
+    for (const [title, series, passage, date, place, notes] of workspace.records) {
+      sermonNo++;
+      const sermonId = uuid(sermonNo);
+      const versionId = `e1000000-0000-4000-8000-${String(sermonNo).padStart(12, '0')}`;
+      db.execute('INSERT INTO sermons(id,workspace_id,title,scripture_passage,series_name,description) VALUES (?,?,?,?,?,?)', [sermonId, workspace.id, title, passage, series, notes]);
+      for (const [position, reference] of passage.split(';').map(ref => ref.trim()).entries()) {
+        db.execute('INSERT INTO sermon_scripture_refs(workspace_id,sermon_id,position,reference_text) VALUES (?,?,?,?)', [workspace.id, sermonId, position, reference]);
+      }
+      db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,google_document_id,index_consent_by,index_consent_at,indexing_state) VALUES (?,?,?,'Original manuscript','google_doc',?,?,CURRENT_TIMESTAMP,'indexed')", [versionId, workspace.id, sermonId, `preview-document-${sermonNo}`, owner.id]);
+      db.execute('INSERT INTO note_texts(workspace_id,sermon_id,version_id,body,consent_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)', [workspace.id, sermonId, versionId, notes]);
+      // Sermon 10 is intentionally event-less; Sermon 9 intentionally has a NULL-place event.
+      if (date !== null) {
+        db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?,'exact')",
+          [uuid(++eventSeq), workspace.id, sermonId, versionId, placeId(place), date]);
+      }
+    }
+  }
+  // Repeated occasion of Sermon 1 at Riverbend Chapel, plus Sermon 1 preached at a second location (Lakeside Hall).
+  const firstSermon = uuid(1);
+  const firstVersion = 'e1000000-0000-4000-8000-000000000001';
+  db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision,occasion) VALUES (?,?,?,?,?,?,'exact',?)",
+    [uuid(++eventSeq), workspaces[0].id, firstSermon, firstVersion, placeId('Riverbend Chapel'), '2026-01-11', 'New Year Sunday']);
+  db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision,occasion) VALUES (?,?,?,?,?,?,'exact',?)",
+    [uuid(++eventSeq), workspaces[0].id, firstSermon, firstVersion, placeId('Lakeside Hall'), '2026-08-23', 'Guest Sunday']);
+  // Sermon 1 also has stored PDF notes, so its history rows show the PDF notes indicator.
+  db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,r2_object_key,indexing_state) VALUES (?,?,?,'PDF notes','pdf',?,'not_indexed')",
+    ['e1000000-0000-4000-8000-000000000101', workspaces[0].id, firstSermon, PREVIEW_PDF_KEY]);
+  // An archived sermon preached at Riverbend Chapel: counted and listed only with the Include archived switch on.
+  const archivedId = uuid(++sermonNo);
+  const archivedVersion = `e1000000-0000-4000-8000-${String(sermonNo).padStart(12, '0')}`;
+  db.execute("INSERT INTO sermons(id,workspace_id,title,scripture_passage,series_name,description,archived_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP)",
+    [archivedId, workspaces[0].id, 'The Old Well, Retired', 'Genesis 26:18-25', '', 'An older sermon kept for reference.']);
+  db.execute("INSERT INTO sermon_scripture_refs(workspace_id,sermon_id,position,reference_text) VALUES (?,?,0,'Genesis 26:18-25')", [workspaces[0].id, archivedId]);
+  db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,google_document_id,index_consent_by,index_consent_at,indexing_state) VALUES (?,?,?,'Original manuscript','google_doc',?,?,CURRENT_TIMESTAMP,'indexed')", [archivedVersion, workspaces[0].id, archivedId, 'preview-document-archived', owner.id]);
+  db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,'2025-11-23','exact')",
+    [uuid(++eventSeq), workspaces[0].id, archivedId, archivedVersion, placeId('Riverbend Chapel')]);
 }
