@@ -4,7 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request as httpRequest } from 'node:http';
-import { createPreviewServer, FOCUS_TARGETS, parseArgs } from '../scripts/theme-preview.mjs';
+import { createPreviewServer, FILTERS_STATES, FOCUS_TARGETS, parseArgs } from '../scripts/theme-preview.mjs';
 import * as previewModule from '../scripts/theme-preview.mjs';
 import { runInNewContext } from 'node:vm';
 import { validateThumbnailFile } from '../public/assets/js/locations-model.js';
@@ -79,6 +79,21 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
     assert.match(stub.headers.get('content-type'), /javascript/);
     assert.match(await stub.text(), /"\[data-nav=search\]"/);
     assert.equal((await fetch(base + '/?preview_focus=%5Bonclick%5D')).status, 400, 'only listed targets');
+    // preview_filters works the Library's Filters sheet on a phone; only listed values are served.
+    const withFilters = await (await fetch(base + '/?preview=default&preview_filters=archived')).text();
+    assert.match(withFilters, /<script src="\/__preview\/filters-archived\.js"><\/script>/);
+    for (const state of FILTERS_STATES) {
+      const filtersStub = await fetch(base + '/__preview/filters-' + state + '.js');
+      assert.equal(filtersStub.status, 200, state);
+      assert.match(filtersStub.headers.get('content-type'), /javascript/);
+      const code = await filtersStub.text();
+      assert.match(code, /data-action=open-filters/);
+      assert.match(code, /data-preview-filters/);
+      assert.match(code, /toggle\.click\(\)/);
+      assert.match(code, state === 'archived' ? /if \(true\) \{/ : /if \(false\) \{/, `${state} only turns the switch on in archived mode`);
+    }
+    assert.equal((await fetch(base + '/?preview_filters=%5Bonclick%5D')).status, 400, 'only listed filters states');
+    assert.doesNotMatch(await (await fetch(base + '/?preview=default')).text(), /__preview\/filters-/);
     assert.doesNotMatch(await (await fetch(base + '/?preview=default')).text(), /__preview\/focus-/);
 
     const pdf = db.query("SELECT r2_object_key FROM sermon_versions WHERE sermon_id = 'b1000000-0000-4000-8000-000000000001' AND source_type = 'pdf'");
@@ -275,6 +290,12 @@ test('docs/qa/visual-states.md: the stated count, unique names, known fixtures, 
     assert.equal(url.searchParams.get('state'), name, `${name}: &state= matches its name`);
     const focus = url.searchParams.get('preview_focus');
     if (focus !== null) assert.ok(Object.hasOwn(FOCUS_TARGETS, focus), `${name}: known focus target ${focus}`);
+    const filters = url.searchParams.get('preview_filters');
+    if (filters !== null) {
+      assert.ok(FILTERS_STATES.includes(filters), `${name}: known filters state ${filters}`);
+      // A modal sheet blocks typing behind it, so a state that turns Include archived on waits for the script to finish before it types.
+      if (filters === 'archived') assert.match(steps[1], /^wait html\[data-preview-filters=done\]$/, `${name}: waits for the filters script`);
+    }
     const file = url.searchParams.get('preview_file');
     if (file !== null) assert.ok(Object.hasOwn(FILE_KINDS, file), `${name}: known file kind ${file}`);
     const firstAction = steps.findIndex(step => /^(click|type|select) /.test(step));
