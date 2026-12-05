@@ -662,7 +662,7 @@ function realApi(f, actor) {
   return createApi({ fetchImpl });
 }
 
-async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = '2026-11-13', scrollToTop } = {}) {
+async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = '2026-11-13', scrollToTop, searchDelay = 0 } = {}) {
   const document = new FakeDocument();
   globalThis.document = document;
   const dom = { document, root: document.make('main'), header: document.make('header'), announcer: document.make('div'), toast: document.make('div') };
@@ -672,7 +672,7 @@ async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = 
     api, root: dom.root, headerRoot: dom.header, announcer: dom.announcer, toastRoot: dom.toast,
     getHash: () => current, setHash: next => { current = next; app.render(); },
     storage: { get: () => null, set() {} }, today: () => today,
-    navigate: url => { dom.navigated = url; }, scrollToTop
+    navigate: url => { dom.navigated = url; }, scrollToTop, searchDelay
   });
   dom.go = next => { current = next; app.render(); };
   dom.hash = () => current;
@@ -736,7 +736,8 @@ test('search narrows location directory and location history without rebuilding 
     search.value = 'zzzz';
     search.dispatch('input', { target: search });
     assert.equal(all(dom.root, e => e.hasAttribute('data-location-card')).length, 0);
-    assert.match(textOf(dom.root), /No locations match your search/);
+    await settle(); // the sermon stage answers: nothing matches either
+    assert.match(textOf(dom.root), /No locations or sermons match your search/);
     assert.ok(one(dom.root, e => e.getAttribute('id') === 'location-search') === search, 'toolbar input is the same element, so it keeps focus');
     buttons(dom.root, 'Clear search')[0].dispatch('click');
     assert.equal(all(dom.root, e => e.hasAttribute('data-location-card')).length, 1);

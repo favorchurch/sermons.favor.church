@@ -332,6 +332,15 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .view-switcher button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .results-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .results-meta .result-count { margin: 0; }
+.results-actions, .results-search-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+/* Library search: a Locations group over a Sermons group, the same look as Search's result groups. */
+.library-search-results { display: grid; gap: 6px; }
+.library-search-results > .result-group:first-child { margin-top: 0; }
+.library-search-group .result-item .muted { overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .results-meta { flex-wrap: wrap; }
+  .library-search-group .result-item { padding: 12px 14px; }
+}
 .locations-grid { grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 14px; }
 .location-cover { height: 155px; justify-content: flex-end; padding: 14px; }
 .location-cover.has-photo { background: #1e3326; color: #fff; }
