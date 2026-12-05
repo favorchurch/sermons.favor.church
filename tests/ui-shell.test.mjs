@@ -1974,6 +1974,92 @@ test('a rejected thumbnail or PDF centres its field, so the message is not hidde
   } finally { f.db.close(); }
 });
 
+test('Save stays off while a thumbnail or PDF is refused, and comes back when the file is replaced or cleared (U26)', async () => {
+  const f = await fixture();
+  try {
+    const dom = await mountApp(f, 'editor', { hash: '#/locations' });
+    one(dom.root, e => e.getAttribute('data-action') === 'new-location').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const submit = one(dialog, e => e.getAttribute('data-action') === 'submit');
+    const file = one(dialog, e => e.getAttribute('type') === 'file');
+    one(dialog, e => e.getAttribute('name') === 'display_name').value = 'Annex';
+    assert.ok(!submit.hasAttribute('disabled'));
+    file.files = [{ type: 'image/gif', size: 10, name: 'x.gif' }];
+    file.dispatch('change');
+    assert.ok(submit.hasAttribute('disabled'), 'a refused image turns Save off');
+    one(dialog, e => e.tag === 'form').dispatch('submit');
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.ok(dialog.open, 'a submit while the file is refused saves nothing');
+    assert.equal(f.db.query("SELECT COUNT(*) AS n FROM places WHERE display_name = 'Annex'")[0].n, 0);
+    file.files = [{ type: 'image/png', size: 10, name: 'ok.png' }];
+    file.dispatch('change');
+    assert.ok(!submit.hasAttribute('disabled'), 'a usable image turns Save back on');
+    file.files = [{ type: 'image/png', size: 2 * 1024 * 1024 + 1, name: 'big.png' }];
+    file.dispatch('change');
+    assert.ok(submit.hasAttribute('disabled'), 'a file that is too large turns Save off');
+    one(dialog, e => e.hasAttribute('data-cover-swatch')).dispatch('click');
+    assert.ok(!submit.hasAttribute('disabled'), 'choosing a cover style drops the refused file');
+    assert.equal(file.getAttribute('aria-invalid'), null);
+
+    const page = await mountApp(f, 'editor', { hash: '#/locations/' + ids.place1 });
+    one(page.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
+    const add = one(page.document.body, e => e.tag === 'dialog' && e.open);
+    const save = one(add, e => e.getAttribute('data-action') === 'submit');
+    const pdf = one(add, e => e.getAttribute('name') === 'pdf');
+    pdf.files = [{ type: 'text/plain', size: 10, name: 'notes.txt' }];
+    pdf.dispatch('change');
+    assert.ok(save.hasAttribute('disabled'), 'a refused PDF turns Save preaching off');
+    assert.match(textOf(add), /not a PDF/);
+    pdf.files = [{ type: 'application/pdf', size: 10, name: 'notes.pdf' }];
+    pdf.dispatch('change');
+    assert.ok(!save.hasAttribute('disabled'));
+    pdf.files = [{ type: 'application/pdf', size: 10 * 1024 * 1024 + 1, name: 'big.pdf' }];
+    pdf.dispatch('change');
+    assert.ok(save.hasAttribute('disabled'), 'a PDF that is too large turns Save preaching off');
+    pdf.files = [];
+    pdf.dispatch('change');
+    assert.ok(!save.hasAttribute('disabled'), 'clearing the field turns it back on');
+  } finally { f.db.close(); }
+});
+
+test('the thumbnail preview shows the chosen file under the card scrim and never a file that was replaced or refused (U25)', async () => {
+  const f = await fixture();
+  const readers = [];
+  const hadReader = Object.getOwnPropertyDescriptor(globalThis, 'FileReader');
+  globalThis.FileReader = class { readAsDataURL() { readers.push(this); } };
+  try {
+    const dom = await mountApp(f, 'editor', { hash: '#/locations' });
+    one(dom.root, e => e.getAttribute('data-action') === 'new-location').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const preview = one(dialog, e => e.hasAttribute('data-thumb-preview'));
+    const file = one(dialog, e => e.getAttribute('type') === 'file');
+    const photo = () => all(preview, e => e.tag === 'img');
+    file.files = [{ type: 'image/png', size: 10, name: 'a.png' }];
+    file.dispatch('change');
+    readers[0].result = 'data:image/png;base64,AAAA'; readers[0].onload();
+    assert.equal(photo().length, 1, 'the chosen file is previewed');
+    assert.equal(all(preview, e => e.hasClass('location-cover-scrim')).length, 1, 'under the same scrim the cards use');
+
+    // A slow read of file A must not repaint after file B was refused.
+    file.files = [{ type: 'image/png', size: 10, name: 'b.png' }];
+    file.dispatch('change');
+    file.files = [{ type: 'image/gif', size: 10, name: 'c.gif' }];
+    file.dispatch('change');
+    readers[1].result = 'data:image/png;base64,BBBB'; readers[1].onload();
+    assert.equal(photo().length, 0, 'a refused file leaves no stale photo behind');
+
+    // And not after the preview was cleared by choosing a cover style.
+    file.files = [{ type: 'image/png', size: 10, name: 'd.png' }];
+    file.dispatch('change');
+    one(dialog, e => e.hasAttribute('data-cover-swatch')).dispatch('click');
+    readers[2].result = 'data:image/png;base64,CCCC'; readers[2].onload();
+    assert.equal(photo().length, 0, 'a read that finishes after the choice changed is ignored');
+  } finally {
+    if (hadReader) Object.defineProperty(globalThis, 'FileReader', hadReader); else delete globalThis.FileReader;
+    f.db.close();
+  }
+});
+
 // ---------------------------------------------------------------- PDF notes availability comes from has_pdf
 
 const { sermonsForLocation } = await import(J('locations-model.js'));

@@ -159,8 +159,9 @@ async function settle() {
 const searchDone = dom =>
   all(dom.root, e => e.getAttribute('aria-busy') === 'true').length === 0 &&
   (all(dom.root, e => e.hasClass('result-group')).length > 0 || all(dom.root, e => e.hasClass('inline-error')).length > 0 || /0 results/.test(textOf(dom.root)));
-const sermonItems = node => all(node, e => e.hasClass('result-item') && e.getAttribute('data-result-kind') === 'metadata');
-const noteItems = node => all(node, e => e.hasClass('result-item') && e.getAttribute('data-result-kind') === 'notes');
+// One card per sermon: a card is a metadata card when the sermon matched by metadata, a notes card when its notes matched.
+const sermonItems = node => all(node, e => e.hasClass('result-item') && e.hasAttribute('data-has-metadata'));
+const noteItems = node => all(node, e => e.hasClass('result-item') && e.hasAttribute('data-has-notes'));
 const locationGroup = (node, placeId) => one(node, e => e.getAttribute('data-search-location') === placeId, `location group ${placeId}`);
 async function until(check, message) {
   for (let i = 0; i < 150; i++) { if (check()) return; await new Promise(resolve => setTimeout(resolve, 10)); }
@@ -517,10 +518,18 @@ test('search groups by location and separates Sermon metadata from Found in note
     const passages = sermonItems(dom.root);
     const notes = noteItems(dom.root);
     assert.deepEqual(passages.map(item => textOf(one(item, e => e.hasClass('result-title')))).sort(), ['Alpha Hope Sermon', 'Beta Light Sermon']);
-    for (const item of passages) {
+    for (const item of passages.filter(item => !item.hasAttribute('data-has-notes'))) {
       assert.match(textOf(item), /Its notes were not read/);
       assert.equal(all(item, e => e.tag === 'mark').length, 0, 'passage matches never show note text');
       assert.ok(!textOf(item).includes('God so loved'));
+    }
+    // A sermon that matched by passage and in its notes is one card, and the group counts sermons, not cards.
+    const alphaCards = all(dom.root, e => e.hasClass('result-item') && /Alpha Hope Sermon/.test(textOf(one(e, c => c.hasClass('result-title')))));
+    assert.equal(alphaCards.length, 1, 'one card for the sermon under its location');
+    assert.ok(alphaCards[0].hasAttribute('data-has-metadata') && alphaCards[0].hasAttribute('data-has-notes'));
+    for (const group of all(dom.root, e => e.hasClass('result-group'))) {
+      const cards = all(group, e => e.hasClass('result-item')).length;
+      assert.equal(textOf(one(group, e => e.hasClass('count'))), `(${cards})`, 'the group count is the number of sermon cards');
     }
     assert.match(textOf(harbor), /Matched in Scripture and passage/);
     assert.match(textOf(noLoc), /Matched in passage \(John 3:14-17\)/);
@@ -537,7 +546,7 @@ test('search groups by location and separates Sermon metadata from Found in note
     assert.match(textOf(dom.root), /2 sermons in 2 locations for Bible reference John 3:16/);
 
     // Context-specific links preserve location and search return parameters.
-    const noteLink = one(notes[0], e => e.tag === 'a' && e.hasClass('result-title')).getAttribute('href');
+    const noteLink = one(notes[0], e => e.tag === 'a' && e.hasAttribute('data-notes-link')).getAttribute('href');
     assert.ok(noteLink.startsWith(`#/sermons/${ids.sermon1}?`), noteLink);
     assert.match(noteLink, new RegExp(`loc=${ids.place1}`));
     assert.match(noteLink, /tab=notes/);

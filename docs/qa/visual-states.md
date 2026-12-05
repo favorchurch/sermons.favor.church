@@ -6,7 +6,7 @@ Every state the visual review needs for the location-first UI, in Office state-s
 
 ## How these were verified
 
-181 states, run against the theme preview at 1280x800 and 390x844:
+183 states, run against the theme preview at 1280x800 and 390x844:
 
 ```sh
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
@@ -20,7 +20,7 @@ Every `click`, `type` and `select` selector matched exactly one element, every `
 - **`&state=<name>`** is ignored by the app. It makes the address unique, so the browser loads a fresh document and a dialog left open by an earlier state cannot carry over. Keep it.
 - **`&preview_rail=<collapsed|expanded>`** sets the stored side rail choice before the app starts, so a navigation state does not depend on the state before it.
 - **`&preview_focus=<target>`** puts keyboard-style focus on one control (see below). Unknown targets are refused.
-- **`&preview_file=<kind>`** chooses a synthetic file for the next thumbnail or PDF notes field that opens in a dialog and fires its change event, so the app's own checks run (a thumbnail is checked and previewed at once, PDF notes are checked on Save). It fills the first matching field of the page load only: `thumb-bad-type` (a GIF), `thumb-too-large` (a PNG over 2 MB), `thumb-valid` (a 16x16 PNG), `pdf-bad-type` (a Word file), `pdf-too-large` (a PDF over 10 MB) and `pdf-valid` (a one-page PDF). Unknown kinds are refused.
+- **`&preview_file=<kind>`** chooses a synthetic file for the next thumbnail or PDF notes field that opens in a dialog and fires its change event, so the app's own checks run (a thumbnail or PDF is checked at once, a thumbnail is previewed at once, and Save stays off while the file is refused). It fills the first matching field of the page load only: `thumb-bad-type` (a GIF), `thumb-too-large` (a PNG over 2 MB), `thumb-valid` (a 16x16 PNG), `pdf-bad-type` (a Word file), `pdf-too-large` (a PDF over 10 MB) and `pdf-valid` (a one-page PDF). Unknown kinds are refused.
 - **`navigate`** takes a path with query and hash (`/?preview=...#/library`). A bare hash (`#/library`) works only when the fixture and layout are already right.
 - **`select`** picks a `<select>` option by its visible label: `select #location-sort label:Location A–Z` (also `[name=date_precision]` and `[name=target_place_id]`). `type` fills only a text or date input (dates as `YYYY-MM-DD`) and fails on a `<select>`.
 - **Not expressible in these steps:** pressing a key and using a file picker. Files come from `&preview_file=<kind>` (above). Keyboard focus comes from `&preview_focus=<nav-library|nav-search|nav-locations|nav-settings|rail-toggle|quick-layout|library-location|history-row|layout-card|layout-card-selected>`, which focuses that control by script once the app has rendered and keeps it focused for 3 s after it first appears; with no click before it, that focus matches `:focus-visible` exactly as Tab would. A dialog closed by a click returns focus to its opener with a `data-focus-return` ring, so the focus-return states show the same ring a keyboard close does.
@@ -99,9 +99,9 @@ search-grouped = navigate /?preview=default&preview_layout=a&state=search-groupe
 search-no-match = navigate /?preview=default&preview_layout=a&state=search-no-match#/search?q=zzzzqqq&scope=everything -> expect [data-state=no-match]
 search-typed = navigate /?preview=default&preview_layout=a&state=search-typed#/search ;; type #search-q grace ;; click button[type=submit] ;; wait [data-search-location] -> expect [data-search-location]
 search-include-archived = navigate /?preview=default&preview_layout=a&state=search-include-archived#/search?q=Old%20Well&scope=everything ;; click #search-archived ;; wait [data-search-location] -> expect [data-search-location]
-search-passage-metadata = navigate /?preview=default&preview_layout=a&state=search-passage-metadata#/search?q=John%204&scope=everything -> expect [data-result-kind=metadata]
-search-to-detail = navigate /?preview=default&preview_layout=a&state=search-to-detail#/search?q=grace&scope=everything ;; wait [data-search-location] ;; click [data-search-location="d1000000-0000-4000-8000-000000000001"] [data-result-kind=metadata] .result-title ;; wait [data-view=sermon-detail] -> expect .breadcrumb a[href^="#/search"]
-search-detail-return = navigate /?preview=default&preview_layout=a&state=search-detail-return#/search?q=grace&scope=everything ;; wait [data-search-location] ;; click [data-search-location="d1000000-0000-4000-8000-000000000001"] [data-result-kind=metadata] .result-title ;; wait [data-view=sermon-detail] ;; click .breadcrumb a[href^="#/search"] ;; wait [data-search-location] -> expect #search-q[value=grace]
+search-passage-metadata = navigate /?preview=default&preview_layout=a&state=search-passage-metadata#/search?q=John%204&scope=everything -> expect [data-has-metadata]
+search-to-detail = navigate /?preview=default&preview_layout=a&state=search-to-detail#/search?q=grace&scope=everything ;; wait [data-search-location] ;; click [data-search-location="d1000000-0000-4000-8000-000000000001"] [data-has-metadata] .result-title ;; wait [data-view=sermon-detail] -> expect .breadcrumb a[href^="#/search"]
+search-detail-return = navigate /?preview=default&preview_layout=a&state=search-detail-return#/search?q=grace&scope=everything ;; wait [data-search-location] ;; click [data-search-location="d1000000-0000-4000-8000-000000000001"] [data-has-metadata] .result-title ;; wait [data-view=sermon-detail] ;; click .breadcrumb a[href^="#/search"] ;; wait [data-search-location] -> expect #search-q[value=grace]
 
 # Navigation and layouts
 nav-side-rail = navigate /?preview=default&preview_layout=a&state=nav-side-rail#/library -> expect [data-nav=library][aria-current=page]
@@ -144,11 +144,13 @@ add-preaching-saved-existing-sermon = navigate /?preview=fresh&preview_layout=a&
 add-preaching-saved-no-location = navigate /?preview=fresh&preview_layout=a&state=add-preaching-saved-no-location#/locations/none ;; click [data-action=add-preaching] ;; type [name=title] Unplaced Sermon ;; select [name=place_id] label:No location ;; type [name=preached_on] 2026-11-15 ;; click [data-action=submit] ;; wait #toast:not(:empty) -> expect #toast:not(:empty)
 add-preaching-saved-with-pdf = navigate /?preview=fresh&preview_layout=a&preview_file=pdf-valid&state=add-preaching-saved-with-pdf#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=log] ;; type [name=preached_on] 2026-11-22 ;; click [data-action=submit] ;; wait #toast:not(:empty) -> expect #toast:not(:empty)
 add-preaching-pdf-chosen = navigate /?preview=default&preview_layout=a&preview_file=pdf-valid&state=add-preaching-pdf-chosen#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=log] ;; wait [data-dialog=add-preaching] input[name=pdf][data-preview-file] -> expect [data-dialog=add-preaching] input[name=pdf][data-preview-file]
-add-preaching-pdf-bad-type = navigate /?preview=default&preview_layout=a&preview_file=pdf-bad-type&state=add-preaching-pdf-bad-type#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=log] ;; type [name=preached_on] 2026-11-29 ;; click [data-action=submit] ;; wait [data-dialog=add-preaching] .field-error:not([hidden]) -> expect [data-dialog=add-preaching] .field-error:not([hidden])
-add-preaching-pdf-too-large = navigate /?preview=default&preview_layout=a&preview_file=pdf-too-large&state=add-preaching-pdf-too-large#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=log] ;; type [name=preached_on] 2026-11-29 ;; click [data-action=submit] ;; wait [data-dialog=add-preaching] .field-error:not([hidden]) -> expect [data-dialog=add-preaching] .field-error:not([hidden])
+add-preaching-create-new-footer = navigate /?preview=default&preview_layout=a&state=add-preaching-create-new-footer#/library ;; click [data-action=add-preaching] ;; select [name=place_id] label:Add a new location… -> expect [data-dialog=add-preaching] [data-action=submit]
+add-preaching-pdf-bad-type = navigate /?preview=default&preview_layout=a&preview_file=pdf-bad-type&state=add-preaching-pdf-bad-type#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=log] ;; type [name=preached_on] 2026-11-29 ;; wait [data-dialog=add-preaching] .field-error:not([hidden]) -> expect [data-dialog=add-preaching] [data-action=submit][disabled]
+add-preaching-pdf-too-large = navigate /?preview=default&preview_layout=a&preview_file=pdf-too-large&state=add-preaching-pdf-too-large#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=log] ;; type [name=preached_on] 2026-11-29 ;; wait [data-dialog=add-preaching] .field-error:not([hidden]) -> expect [data-dialog=add-preaching] [data-action=submit][disabled]
 add-preaching-save-error = navigate /?preview=save-error&preview_layout=a&state=add-preaching-save-error#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001 ;; click [data-action=log] ;; type [name=preached_on] 2026-11-29 ;; click [data-action=submit] ;; wait [data-dialog=add-preaching] .form-error:not([hidden]) -> expect [data-dialog=add-preaching] .form-error:not([hidden])
 
 # Location thumbnail upload
+location-edit-thumbnail-preview = navigate /?preview=default&preview_layout=a&state=location-edit-thumbnail-preview#/locations ;; click [data-action=edit-location][data-location-id=d1000000-0000-4000-8000-000000000002] -> expect [data-dialog=edit-location] [data-thumb-preview] .location-cover-scrim
 location-thumbnail-bad-type = navigate /?preview=default&preview_layout=a&preview_file=thumb-bad-type&state=location-thumbnail-bad-type#/locations ;; click [data-action=edit-location][data-location-id=d1000000-0000-4000-8000-000000000001] ;; wait [data-dialog=edit-location] .field-error:not([hidden]) -> expect [data-dialog=edit-location] .field-error:not([hidden])
 location-thumbnail-too-large = navigate /?preview=default&preview_layout=a&preview_file=thumb-too-large&state=location-thumbnail-too-large#/locations ;; click [data-action=edit-location][data-location-id=d1000000-0000-4000-8000-000000000001] ;; wait [data-dialog=edit-location] .field-error:not([hidden]) -> expect [data-dialog=edit-location] .field-error:not([hidden])
 location-thumbnail-valid-preview = navigate /?preview=default&preview_layout=a&preview_file=thumb-valid&state=location-thumbnail-valid-preview#/locations ;; click [data-action=edit-location][data-location-id=d1000000-0000-4000-8000-000000000001] ;; wait [data-thumb-preview].has-photo .thumb-preview-img -> expect [data-action=remove-thumbnail]:not([hidden])
@@ -320,6 +322,7 @@ no-location-counts-manage = navigate /?preview=default&preview_layout=a&state=no
 | `location-new-cover-pick` | Choosing an illustrated cover. |
 | `location-edit` | Edit name, city, country, cover; no thumbnail yet. |
 | `location-edit-thumbnail` | Lakeside Hall has a stored thumbnail: preview and Remove thumbnail. |
+| `location-edit-thumbnail-preview` | The same dialog: the preview shows the stored thumbnail under the same dark scrim as the Lakeside Hall row and card, so it matches the saved cover instead of the raw image. |
 | `location-merge-preview` | Merge with the impact preview shown before the merge button is enabled. Counts match the location rows and name archived preachings separately: Harborview Hall (0) into Riverbend Chapel reads "move 0 preachings … (5 in total afterwards, plus 1 archived)", and the Riverbend row shows 5. |
 | `location-new-pending-and-saved` | Pending save in the slow fixture: Create location disabled and "Saving…" shown (the next state shows the saved result). |
 | `location-saved` | The completed save: the dialog has closed, Saved Hall is listed, the toast "Location “Saved Hall” created." is shown (`#toast`, `role="status"`, announced politely) and focus is back on New location with its ring. The slow fixture starts fresh on each page load, so the desktop and phone captures each create Saved Hall once. |
@@ -337,11 +340,11 @@ no-location-counts-manage = navigate /?preview=default&preview_layout=a&state=no
 
 | State | What it shows |
 | --- | --- |
-| `search-grouped` | Results grouped by location; a sermon shows every location and date. |
+| `search-grouped` | Results grouped by location; a sermon shows every location and date. A sermon that matched by metadata and in its notes is one card with both parts, and each location's count is the number of sermon cards. |
 | `search-no-match` | No-match search state. |
 | `search-typed` | Typing into the search box. |
 | `search-include-archived` | Search for "Old Well" with the Include archived switch turned on: the archived sermon is found and flagged. Without the switch the same query finds nothing. |
-| `search-passage-metadata` | Search for "John 4": Mercy at the Well is a Sermon metadata result with the "Sermon passage" pill and "Its notes were not read for this result", kept apart from Found in notes results. |
+| `search-passage-metadata` | Search for "John 4": Mercy at the Well is one card with the "Sermon passage" pill and "Its notes were not read for this result"; a sermon that also matched in its notes shows its Found in notes part on the same card. |
 | `search-to-detail` | A Riverbend Chapel result opened from search: sermon detail with the breadcrumb Search > Riverbend Chapel > Sermon details. |
 | `search-detail-return` | Search, open a result, then the Search breadcrumb: back on the search page with the query "grace", the Everything scope and the grouped results kept. |
 
@@ -401,15 +404,16 @@ no-location-counts-manage = navigate /?preview=default&preview_layout=a&state=no
 | `add-preaching-saved-no-location` | Fresh fixture: a new sermon saved under No location (the location select set to No location). The toast shows and the new sermon's detail lists it under No location. |
 | `add-preaching-saved-with-pdf` | Fresh fixture: a preaching saved with a chosen PDF (`preview_file=pdf-valid`). The toast reads "Preaching saved." and the new date shows "Version: grace-notes", a new version beside the existing notes, which are not replaced. |
 | `add-preaching-pdf-chosen` | A valid PDF chosen in the PDF notes field before saving: the field shows the file name. |
-| `add-preaching-pdf-bad-type` | A Word file chosen as PDF notes: on Save the field shows "That file is not a PDF." and nothing is written. On a phone the field scrolls to the centre so the message shows above the sticky action row. |
-| `add-preaching-pdf-too-large` | A PDF over 10 MB: "PDF files must be 10 MB or smaller." and nothing is written. |
+| `add-preaching-create-new-footer` | Add preaching with Add a new location and Create a new sermon chosen, the tallest form. The Save preaching and Cancel row stays in view at the bottom of the dialog at 1440x900 and 390x844, the form scrolls under it, and on a phone the two buttons sit side by side. |
+| `add-preaching-pdf-bad-type` | A Word file chosen as PDF notes: the field shows "That file is not a PDF." at once and Save preaching is greyed out until the file is replaced or cleared. On a phone the field scrolls to the centre so the message shows above the sticky action row. |
+| `add-preaching-pdf-too-large` | A PDF over 10 MB: "PDF files must be 10 MB or smaller." and Save preaching is greyed out. |
 | `add-preaching-save-error` | Save-error fixture: the server refuses the write. The form keeps its values and shows "Something went wrong on our side. Try again in a moment." beside the buttons, and the dialog stays open to retry. |
 
 ### Location thumbnail upload
 
 | State | What it shows |
 | --- | --- |
-| `location-thumbnail-bad-type` | Edit Riverbend Chapel with a GIF chosen (`preview_file=thumb-bad-type`): "Choose a PNG, JPEG or WebP image." under the upload field. The cover preview is unchanged. |
+| `location-thumbnail-bad-type` | Edit Riverbend Chapel with a GIF chosen (`preview_file=thumb-bad-type`): "Choose a PNG, JPEG or WebP image." under the upload field. The cover preview is unchanged and Save location is greyed out until the file is replaced, a cover style is chosen or the field is cleared. |
 | `location-thumbnail-too-large` | The same with a PNG over 2 MB: "Image must be 2 MB or smaller." On a phone the field is centred so the message shows above the sticky action row. |
 | `location-thumbnail-valid-preview` | A valid PNG chosen: the cover preview shows the new image and Remove thumbnail appears. Nothing is saved until Save location. |
 | `location-new-thumbnail-valid-preview` | The same preview in New location. |
@@ -511,10 +515,10 @@ no-location-counts-manage = navigate /?preview=default&preview_layout=a&state=no
 
 | State | What it shows |
 | --- | --- |
-| `settings-layout-side-rail`, `settings-layout-top-bar`, `settings-layout-original` | Settings > Layout in each layout: all three cards are plain white with no tint. Only the chosen card has a heavier green border and ring plus a light-green "Selected" chip with a check and a green outline at the bottom of the card (in Original it is the solid green button, with the plain "Selected" label). The other two have a grey border and no chip. |
-| `settings-layout-focus-other` | Side rail chosen, keyboard focus on the Top bar card: a green ring around the focused card, which keeps its plain white fill, grey border and no chip. The chosen card keeps its heavier green border and "Selected" chip with no ring, so the two are told apart while focus is elsewhere. |
-| `settings-layout-focus-selected` | Keyboard focus on the chosen card: the ring sits outside its heavier border, still on a white fill, and the "Selected" chip stays visible inside the ring. On a phone the cards are stacked full width. |
-| `settings-layout-focus-top-bar` | The same ring in the Top bar layout, on a card that is not chosen. |
+| `settings-layout-side-rail`, `settings-layout-top-bar`, `settings-layout-original` | Settings > Layout in each layout: only the chosen card is tinted light green, with a heavier green border and ring and a white "Selected" chip with a check and green outline. The other two cards are plain white with a grey border and no chip. In Original the chosen card is the solid green button with the plain "Selected" label. |
+| `settings-layout-focus-other` | Side rail chosen, keyboard focus on the Top bar card: a green ring around the focused card, which stays plain white with a grey border and no chip. The chosen card keeps its tint, heavier border and "Selected" chip with no ring, so the two are told apart while focus is elsewhere. |
+| `settings-layout-focus-selected` | Keyboard focus on the chosen card: the ring sits outside its heavier border, around the tinted fill, and the "Selected" chip stays visible inside the ring. On a phone the cards are stacked full width. |
+| `settings-layout-focus-top-bar` | The same ring in the Top bar layout, on a card that is not chosen: plain white, no chip, while the chosen card keeps its tint and chip. |
 | `loading-side-rail-library`, `loading-side-rail-locations` | Side rail loading: the Library and Locations heading stays at the top and six skeleton rows fill the full width of the same column. The bars are visible on the white rows. |
 | `loading-top-bar-library` | Top bar loading: heading kept, rows as wide as the page column. |
 | `loading-original-library` | Original loading keeps its own loading skeleton under the original header. |
@@ -553,7 +557,7 @@ Every state below runs at 1280x800 and 390x844. Re-checked on 2026-12-04 with th
 
 | Area | States |
 | --- | --- |
-| Settings > Layout cards: chosen vs focused, green focus ring, Default card without tint | `settings-layout-side-rail`, `settings-layout-top-bar` (Default unchosen or chosen, plain white), `settings-layout-original`, `settings-layout-focus-other`, `settings-layout-focus-selected`, `settings-layout-focus-top-bar` |
+| Settings > Layout cards: chosen vs focused, green focus ring, chosen card tinted, others plain | `settings-layout-side-rail`, `settings-layout-top-bar` (only the chosen card is tinted), `settings-layout-original`, `settings-layout-focus-other`, `settings-layout-focus-selected`, `settings-layout-focus-top-bar` |
 | Loading skeleton, header kept, full-width rows | `loading-side-rail-library`, `loading-side-rail-locations`, `loading-top-bar-library`, `loading-original-library` |
 | C top padding, Original mobile header, Original scroll reset | `top-bar-library-top-padding`, `original-header-one-line`, `original-scroll-reset-on-navigation` (the page was at scrollY 1500 before Search was chosen and at 0 after, at both widths) |
 | More than 500 locations: picker and search to detail | `many-add-preaching-picker-501`, `many-add-preaching-picker-last`, `many-search-501-opens-detail`, `many-library-last-location`, `many-library-count-table`, `many-locations-manage-501` |
