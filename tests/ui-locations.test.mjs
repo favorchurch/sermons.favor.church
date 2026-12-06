@@ -226,7 +226,7 @@ test('detail: the location opened from keeps its Current location mark and goes 
 
 // ================================================================= location history: version per occasion
 
-test('location history: a Version used column shows the version of each occasion, in the same order as the dates', () => withFixture(async f => {
+test('location history: each occasion is one row holding its date and the version used that day', () => withFixture(async f => {
   // Two occasions at Lakeside Hall for sermon 1, each with its own version.
   f.db.execute('INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?,?)',
     [uuid('f', 20), ids.w1, ids.sermon1, ids.version1, x.lake, '2025-12-07', 'exact']);
@@ -234,14 +234,16 @@ test('location history: a Version used column shows the version of each occasion
   await until(() => dom.root.querySelector('.history-table'), 'the table is shown');
   const table = dom.root.querySelector('.history-table');
   const heads = all(table, e => e.tag === 'th' && e.getAttribute('scope') === 'col').map(textOf);
-  assert.deepEqual(heads, ['Sermon', 'Scripture', 'Dates preached here', 'Version used', 'Times here', 'Sermon notes', 'Actions']);
+  assert.deepEqual(heads, ['Sermon', 'Scripture', 'Dates and version used', 'Times here', 'Sermon notes', 'Actions']);
   const rows = all(table, e => e.tag === 'tr' && e.hasClass('clickable-row'));
   assert.equal(rows.length, 2, 'sermon 1 and the duplicate are preached at Lakeside Hall');
   const row = rows.find(r => /Alpha Hope Sermon$/.test(textOf(r.children[0])) || /^Alpha Hope Sermon(?! \()/.test(textOf(r.children[0])));
-  const dates = all(one(row, e => e.getAttribute('data-label') === 'Dates preached here'), e => e.hasClass('date-entry')).map(textOf);
-  const versions = all(one(row, e => e.getAttribute('data-label') === 'Version used'), e => e.hasAttribute('data-version-used')).map(textOf);
-  assert.deepEqual(dates, ['Dec 7, 2025', 'Jun 1, 2025']);
-  assert.deepEqual(versions, ['Original Alpha', 'Short edition']);
+  const cell = one(row, e => e.getAttribute('data-label') === 'Dates and version used');
+  const occasions = all(cell, e => e.hasClass('occasion'));
+  // The date and its version are children of the same occasion row, so a wrapped version name can never sit beside another date.
+  assert.deepEqual(occasions.map(o => [textOf(one(o, e => e.hasClass('date-entry'))), textOf(one(o, e => e.hasAttribute('data-version-used')))]),
+    [['Dec 7, 2025', 'Original Alpha'], ['Jun 1, 2025', 'Short edition']]);
+  assert.equal(all(cell, e => e.hasAttribute('data-version-used')).length, 2, 'one version per occasion and no separate version list');
   const dupRow = rows.find(r => /\(copy\)/.test(textOf(r.children[0])));
   assert.deepEqual(all(dupRow, e => e.hasAttribute('data-version-used')).map(textOf), ['Original Alpha']);
 }));
@@ -280,9 +282,9 @@ test('location history: the PDF chip says it is the sermon\'s notes, so it is no
   const chip = one(sermonRow, e => e.hasClass('notes-badge'));
   assert.match(textOf(chip), /^Sermon PDF notes$/);
   assert.match(chip.getAttribute('title'), /not necessarily the version used on each date/);
-  const versionCell = one(sermonRow, e => e.getAttribute('data-label') === 'Version used');
-  assert.equal(all(versionCell, e => e.hasClass('notes-badge')).length, 0, 'the chip is not in the Version used cell');
-  assert.deepEqual(all(versionCell, e => e.hasAttribute('data-version-used')).map(textOf), ['Short edition'], 'the version used is its own column');
+  const versionCell = one(sermonRow, e => e.getAttribute('data-label') === 'Dates and version used');
+  assert.equal(all(versionCell, e => e.hasClass('notes-badge')).length, 0, 'the chip is not in the occasions cell');
+  assert.deepEqual(all(versionCell, e => e.hasAttribute('data-version-used')).map(textOf), ['Short edition'], 'the version used sits with its date');
   assert.equal(one(sermonRow, e => e.getAttribute('data-label') === 'Sermon notes') === chip.parent, true, 'the chip sits in the Sermon notes cell');
   for (const [view, selector] of [['rows', '.history-quick-rows'], ['covers', '.history-cards-grid']]) {
     dom.go('#/locations/' + x.lake);
@@ -456,6 +458,29 @@ test('merge: confirming without a preview of the chosen target is refused and wr
   assert.equal(calls.filter(c => /\/merge/.test(c) && !/dry_run/.test(c)).length, 0, 'only the dry run was sent');
 }));
 
+test('merge: a disabled Merge sermons button says why, and the reason goes away once the preview is shown', () => withFixture(async f => {
+  const dom = await mountApp(f, 'owner', { hash: sermonHash(x.dup) });
+  await until(() => /copy/.test(detailTitle(dom)), 'the duplicate detail');
+  byAction(dom.root, 'merge-sermon')[0].dispatch('click');
+  const dialog = openDialog(dom);
+  const gate = one(dialog, e => e.hasAttribute('data-merge-gate'));
+  assert.ok(buttons(dialog, 'Merge sermons')[0].hasAttribute('disabled'));
+  assert.equal(gate.hasAttribute('hidden'), false, 'the reason is shown while the button is disabled');
+  assert.match(textOf(gate), /turns on after you choose a sermon and show what will change/);
+  const select = one(dialog, e => e.tag === 'select');
+  select.value = ids.sermon1;
+  select.dispatch('change');
+  assert.equal(gate.hasAttribute('hidden'), false, 'choosing a target alone does not enable the button');
+  buttons(dialog, 'Show what will change')[0].dispatch('click');
+  await until(() => all(dialog, e => e.hasClass('impact')).length === 1, 'preview shown');
+  assert.equal(buttons(dialog, 'Merge sermons')[0].hasAttribute('disabled'), false);
+  assert.equal(gate.hasAttribute('hidden'), true, 'the reason is hidden once the button is on');
+  select.value = '';
+  select.dispatch('change');
+  assert.ok(buttons(dialog, 'Merge sermons')[0].hasAttribute('disabled'));
+  assert.equal(gate.hasAttribute('hidden'), false, 'changing the choice brings the reason back');
+}));
+
 test('merge: sermons with the same title are told apart in the list, others keep their plain title', () => withFixture(async f => {
   f.db.execute('INSERT INTO sermons(id,workspace_id,title,scripture_passage) VALUES (?,?,?,?)', [uuid('c', 40), ids.w1, 'Alpha Hope Sermon', 'Romans 8']);
   f.db.execute('INSERT INTO sermon_scripture_refs(workspace_id,sermon_id,position,reference_text) VALUES (?,?,0,?)', [ids.w1, uuid('c', 40), 'Romans 8']);
@@ -593,28 +618,33 @@ test('visual states cover the merge flow, the Viewer, the merged address and a c
   const lines = doc.split('```text')[1].split('```')[0].split('\n').filter(line => line.includes(' = navigate '));
   const byName = new Map(lines.map(line => [line.split(' = ')[0], line]));
   for (const name of ['merge-sermon-dialog', 'merge-sermon-preview', 'merge-sermon-confirmed', 'merge-sermon-error', 'viewer-detail-no-merge', 'merged-address-opens-survivor', 'detail-locations',
-    'merge-then-old-address', 'editor-detail-merge-action', 'editor-merge-sermon-preview', 'editor-merge-sermon-confirmed']) {
+    'viewer-merged-address-opens-survivor', 'editor-detail-merge-action', 'editor-merge-sermon-preview', 'editor-merge-sermon-confirmed']) {
     assert.ok(byName.has(name), `${name} is a visual state`);
   }
   assert.match(byName.get('viewer-detail-no-merge'), /preview=viewer&/);
   for (const name of ['editor-detail-merge-action', 'editor-merge-sermon-preview', 'editor-merge-sermon-confirmed']) assert.match(byName.get(name), /preview=editor&/, name);
   // The merge states start from the live duplicate, never from the sermon that is already merged.
-  for (const name of ['merge-sermon-dialog', 'merge-sermon-preview', 'merge-sermon-confirmed', 'merge-sermon-error', 'viewer-detail-no-merge', 'merge-then-old-address', 'editor-detail-merge-action']) {
+  for (const name of ['merge-sermon-dialog', 'merge-sermon-preview', 'merge-sermon-confirmed', 'merge-sermon-error', 'viewer-detail-no-merge', 'editor-detail-merge-action']) {
     assert.match(byName.get(name), new RegExp(`#/sermons/${PREVIEW_DUPLICATE_SERMON_ID} `), `${name} starts on the unmerged duplicate`);
   }
   // A failed confirm must be reachable (the preview works) and must show the confirm button usable again.
   const error = byName.get('merge-sermon-error');
   assert.match(error, /preview=save-error&/);
   assert.match(error, /click \[data-action=preview\] ;; wait \[data-impact\] ;; click \[data-dialog=merge-sermon\] \[data-action=submit\] ;; wait \[data-dialog=merge-sermon\] \.form-error:not\(\[hidden\]\) ;; wait \[data-dialog=merge-sermon\] \[data-action=submit\]:not\(\[disabled\]\)/);
-  // The default data's merged address is the hidden duplicate; the same-page sequence merges, then opens the old address.
-  assert.ok(byName.get('merged-address-opens-survivor').includes(`#/sermons/${PREVIEW_MERGED_SERMON_ID} ;; wait #toast:not(:empty)`));
+  // The old address is opened directly (Office's capture follows only the first navigate), as an Owner and as a Viewer, and the capture
+  // waits for the toast and for the survivor's title, so the state shows the survivor, never the live draft.
+  const toastWait = /wait #toast:has-text\("That address belonged"\) ;; wait #sermon-title:text-is\("Grace Enough for Today"\) -> expect #toast:has-text\("That address belonged"\)$/;
+  for (const [name, fixture] of [['merged-address-opens-survivor', 'default'], ['viewer-merged-address-opens-survivor', 'viewer']]) {
+    const line = byName.get(name);
+    assert.ok(line.includes(`preview=${fixture}&`) && line.includes(`#/sermons/${PREVIEW_MERGED_SERMON_ID} ;; wait #toast`), `${name} opens the merged address as the ${fixture} fixture`);
+    assert.match(line, toastWait, name);
+    assert.ok(!line.includes(PREVIEW_DUPLICATE_SERMON_ID), `${name} never opens the live draft`);
+  }
   for (const name of ['library-sort-recent', 'search-merged-sermon-absent', 'search-live-duplicate-listed', 'search-merged-reference-survivor', 'merged-address-opens-survivor-notes']) assert.ok(byName.has(name), `${name} is a visual state`);
-  assert.ok(byName.get('merged-address-opens-survivor-notes').includes(`#/sermons/${PREVIEW_MERGED_SERMON_ID}?tab=notes&q=grace ;; wait #toast:not(:empty)`), 'the notes-tab redirect state opens the merged address, never the live draft');
-  const sequence = byName.get('merge-then-old-address');
-  assert.match(sequence, /preview=fresh&/);
-  assert.equal(sequence.split(' ;; navigate ').length, 2, 'one more navigation after the merge');
-  assert.ok(sequence.indexOf('data-action=submit') < sequence.indexOf(';; navigate'), 'the merge is confirmed before the old address is opened');
-  assert.match(sequence, /wait #sermon-title:text-is\("Grace Enough for Today"\) ;; navigate [^;]*state=merge-then-old-address#\/sermons\/[0-9a-f-]+ ;; wait #toast:has-text\("That address belonged"\)/, 'waits for the survivor, then reuses the same page address with only the hash changed');
+  assert.ok(byName.get('merged-address-opens-survivor-notes').includes(`#/sermons/${PREVIEW_MERGED_SERMON_ID}?tab=notes&q=grace ;; wait #toast:has-text("That address belonged")`), 'the notes-tab redirect state opens the merged address, never the live draft');
+  // Office's capture ignores every navigate after the first, so a state must not rely on a second one.
+  for (const [name, line] of byName) assert.equal(line.split(' ;; navigate ').length, 1, `${name} has one navigate`);
+  assert.ok(!byName.has('merge-then-old-address'), 'a state that needs a second navigation cannot be captured');
   for (const name of ['merge-sermon-confirmed', 'editor-merge-sermon-confirmed']) assert.match(byName.get(name), /wait #sermon-title:text-is\("Grace Enough for Today"\)/, `${name} waits for the survivor's address`);
   const placeIds = new Set();
   for (const place of ['riverbend', 'lakeside', 'hilltop']) {

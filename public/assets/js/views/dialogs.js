@@ -766,9 +766,11 @@ export function mergeSermonDialog({ client, sermon, others, places = [], onDone 
   const { submit, node } = actions(dialogApi, 'Merge sermons', { danger: true });
   submit.setAttribute('disabled', '');
   const previewButton = h('button', { type: 'button', class: 'btn', 'data-action': 'preview' }, 'Show what will change');
+  // Merge sermons stays off until the dry run of the chosen target is on screen: say so, so a disabled button is explained.
+  const gate = h('p', { class: 'hint', 'data-merge-gate': '' }, 'Merge sermons turns on after you choose a sermon and show what will change.');
   let previewed = null;
   let merged = null;
-  const reset = () => { previewed = null; preview.replaceChildren(); submit.setAttribute('disabled', ''); formError.setAttribute('hidden', ''); };
+  const reset = () => { previewed = null; preview.replaceChildren(); submit.setAttribute('disabled', ''); setHidden(gate, false); formError.setAttribute('hidden', ''); };
   target.control.addEventListener('change', reset);
   previewButton.addEventListener('click', async () => {
     const chosen = target.control.value;
@@ -782,6 +784,7 @@ export function mergeSermonDialog({ client, sermon, others, places = [], onDone 
       previewed = chosen;
       preview.replaceChildren(sermonImpactBox(impact, sermon, others.find(s => s.id === chosen), places));
       submit.removeAttribute('disabled');
+      setHidden(gate, true);
     } catch (error) {
       formError.textContent = describeError(error);
       setHidden(formError, false);
@@ -789,7 +792,7 @@ export function mergeSermonDialog({ client, sermon, others, places = [], onDone 
   });
   const form = h('form', { novalidate: true },
     h('p', null, `Merge “${sermon.title}” (${plural(sermon.preaching_events?.length || 0, 'preaching')}) into another sermon.`),
-    target.wrapper, h('div', null, previewButton), preview, dialogFooter(formError, node));
+    target.wrapper, h('div', null, previewButton), gate, preview, dialogFooter(formError, node));
   const opened = openDialog({ title: 'Merge into another sermon', body: form, name: 'merge-sermon' });
   dialogApi.close = opened.close;
   wireForm({

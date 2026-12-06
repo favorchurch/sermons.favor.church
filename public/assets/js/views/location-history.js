@@ -17,20 +17,19 @@ function notesIndicator(row) {
     lineIcon('file', 14), 'Sermon PDF notes');
 }
 
-function datesList(row) {
+/**
+ * One line per occasion: its date and the version used that day. The pair shares a grid row, so a version name that wraps
+ * stays beside its own date and never reads as the next date's version.
+ */
+function occasionsList(row) {
   if (!row.events.length) return h('span', { class: 'muted' }, 'No preaching date yet');
-  return h('div', { class: 'dates-stack' },
-    ...row.events.map(event => h('span', { class: 'date-entry' },
-      formatWhen(event.preached_on, event.date_precision),
-      event.date_precision === 'needs_review' ? [' ', h('span', { class: 'pill pill-warn' }, 'Needs review')] : null)));
-}
-
-/** The version each occasion used, in the same order as the dates beside it. */
-function versionsList(row) {
-  if (!row.events.length) return h('span', { class: 'muted' }, '—');
-  return h('div', { class: 'dates-stack' },
-    ...row.events.map(event => h('span', { class: 'date-entry', 'data-version-used': '' },
-      event.version_label || h('span', { class: 'muted' }, 'No version'))));
+  return h('div', { class: 'dates-stack occasions' },
+    ...row.events.map(event => h('div', { class: 'occasion' },
+      h('span', { class: 'date-entry' },
+        formatWhen(event.preached_on, event.date_precision),
+        event.date_precision === 'needs_review' ? [' ', h('span', { class: 'pill pill-warn' }, 'Needs review')] : null),
+      h('span', { class: 'version-entry', 'data-version-used': '' },
+        event.version_label || h('span', { class: 'muted' }, 'No version')))));
 }
 
 /** One line for rows and cards: the distinct versions used here, or nothing when no occasion names one. */
@@ -50,7 +49,7 @@ function editSermonButton(row, editSermon) {
 }
 
 function historyTable(rows, locId, { navigate, editSermon }) {
-  const head = ['Sermon', 'Scripture', 'Dates preached here', 'Version used', 'Times here', 'Sermon notes', ...(editSermon ? ['Actions'] : [])];
+  const head = ['Sermon', 'Scripture', 'Dates and version used', 'Times here', 'Sermon notes', ...(editSermon ? ['Actions'] : [])];
   return h('div', { class: 'table-wrap' },
     h('table', { class: 'sermon-table history-table' },
       h('caption', { class: 'sr-only' }, 'Preaching history'),
@@ -68,8 +67,7 @@ function historyTable(rows, locId, { navigate, editSermon }) {
           h('a', { class: 'row-title-link', href }, row.sermon.title),
           row.sermon.archived_at ? [' ', h('span', { class: 'pill pill-warn' }, 'Archived')] : null),
         h('td', { 'data-label': 'Scripture' }, row.sermon.scripture_references?.join('; ') || '—'),
-        h('td', { 'data-label': 'Dates preached here', class: 'tabular' }, datesList(row)),
-        h('td', { 'data-label': 'Version used' }, versionsList(row)),
+        h('td', { 'data-label': 'Dates and version used' }, occasionsList(row)),
         h('td', { 'data-label': 'Times here', class: 'num tabular' }, String(row.countHere)),
         h('td', { 'data-label': 'Sermon notes' }, notesIndicator(row)),
         editSermon ? h('td', { 'data-label': 'Actions', class: 'actions-cell' }, editSermonButton(row, editSermon)) : null);

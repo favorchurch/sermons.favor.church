@@ -361,6 +361,10 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .stat-item span { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; font-weight: 650; }
 .dates-stack { display: grid; gap: 4px; }
 .date-entry { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+/* Date and version used share one grid row per occasion, so a wrapped version name stays beside its own date. */
+.dates-stack.occasions { grid-template-columns: max-content minmax(0, 1fr); column-gap: 20px; align-items: baseline; }
+.occasion { display: contents; }
+.version-entry { min-width: 0; overflow-wrap: anywhere; }
 .notes-badge { display: inline-flex; align-items: center; gap: 4px; color: var(--accent-strong); font-weight: 650; white-space: nowrap; font-size: 13px; }
 .location-cell { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .location-cell-copy { min-width: 0; }
