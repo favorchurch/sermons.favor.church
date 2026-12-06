@@ -149,8 +149,9 @@ the same time and shows each answer as it arrives:
 
 The Library's search box (`#location-search`) uses `GET /search/quick` for its **Sermons** group (`sermonMatches` and their `occasions`). It
 sends `limit=50` and `include_archived` from the Include archived switch, only after typing pauses, never for an empty query or one over
-12 words, and drops an answer that is no longer the newest. Its **Locations** group is the directory filtered on the page, not the `locations`
-array of this response. Isolation, operator handling and archived rules are the ones above, and
+12 words, and drops an answer that is no longer the newest. Its **Locations** group is that response's `locations` array (mapped to the loaded directory by `place_id`, then
+narrowed and sorted by the page's place filters and sort). While the answer is pending, or if the request fails or the query is over 12
+words, the page filters the loaded directory instead so the box stays responsive. Isolation, operator handling and archived rules are the ones above, and
 `tests/library-search.test.mjs` checks them with two workspaces. See [ui.md](ui.md) (Library search).
 
 ## `GET /sermons/:sermonId/find-in-notes`
