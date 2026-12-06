@@ -95,6 +95,30 @@ test('a search of more than 12 words is never sent, and a failed one can be sent
   assert.equal(search.status(twelve, false).phase, 'loading');
 });
 
+test('words are counted as the server counts them: a search with no word is not sent, and apostrophes and hyphens split words', () => {
+  const { search, calls, tick } = harness();
+  for (const text of ['-', '&', '?', '...']) {
+    search.input(text, false);
+    search.ensure(text, false);
+    search.retry(text, false);
+    assert.equal(search.status(text, false).phase, 'idle', `"${text}" has no word to search for`);
+  }
+  tick();
+  assert.equal(calls.length, 0);
+  // Under 12 tokens, over 12 server words: the server would answer 400.
+  for (const text of [Array(7).fill("don't").join(' '), 'a-b-c-d-e-f-g-h-i-j-k-l-m']) {
+    search.input(text, false);
+    search.ensure(text, false);
+    assert.equal(search.status(text, false).phase, 'too-long', text);
+  }
+  tick();
+  assert.equal(calls.length, 0);
+  // Over 12 tokens, 12 server words: the server accepts it.
+  const accepted = [...Array(12).keys()].map(i => `w${i}`).join(' ') + ' - ?';
+  search.ensure(accepted, false);
+  assert.equal(calls.length, 1);
+});
+
 test('ensure sends at once, holds the answer for the same search, and reset makes the next page ask again', async () => {
   const { search, calls, timers } = harness();
   search.ensure('harbor', false);
@@ -299,8 +323,13 @@ test('the title of a sermon opens it under a location that is already listed abo
   });
 });
 
-test('opening a sermon from a hit, then going back, restores the search, the filters and the view; clearing restores the directory', async () => {
-  await withApp(async (f, { lights }, dom) => {
+test('opening a sermon from a hit, then going back, restores the search, the filters and the view without asking again; clearing restores the directory', async () => {
+  const f = await fixture();
+  const { lights } = seed(f);
+  try {
+    const log = [];
+    const dom = await mountApp(f, 'owner', { api: realApi(f, 'owner', { log }) });
+    const quick = () => log.filter(path => path.includes('/search/quick')).length;
     dom.go('#/library/rows?country=australia');
     await settle();
     assert.deepEqual(all(dom.root, e => e.hasClass('quick-row')).map(row => textOf(one(row, e => e.tag === 'strong'))), ['Lakeside Hall']);
@@ -316,10 +345,12 @@ test('opening a sermon from a hit, then going back, restores the search, the fil
       ['Library', '#/library?country=australia'], ['Lakeside Hall', `#/locations/${uuid('e', 3)}`]
     ]);
 
-    const before = dom.app.state.locationFilters;
+    const asked = quick();
+    assert.equal(asked, 1);
     dom.go('#/library/rows?country=australia');
     await settle();
-    assert.deepEqual(before, { continent: '', country: 'australia', city: '' });
+    assert.deepEqual(dom.app.state.locationFilters, { continent: '', country: 'australia', city: '' });
+    assert.equal(quick(), asked, 'Back is served from the held answer, not a new request');
     assert.equal(el(dom, 'location-search').value, 'harbor');
     assert.ok(one(dom.root, e => e.hasClass('library-rows')), 'the view is the one chosen');
     assert.deepEqual(groups(dom), ['sermons'], 'the Australia filter leaves the sermon, and Lakeside Hall does not match "harbor"');
@@ -329,7 +360,7 @@ test('opening a sermon from a hit, then going back, restores the search, the fil
     assert.deepEqual(groups(dom), []);
     assert.deepEqual(all(dom.root, e => e.hasClass('quick-row')).map(row => textOf(one(row, e => e.tag === 'strong'))), ['Lakeside Hall']);
     assert.equal(el(dom, 'location-filter-country').value, 'australia', 'the filter survives clearing the search');
-  });
+  } finally { f.db.close(); }
 });
 
 test('the sermon request waits for typing to pause: three keystrokes send one request, and an empty box sends none', async () => {
@@ -342,7 +373,9 @@ test('the sermon request waits for typing to pause: three keystrokes send one re
     const box = el(dom, 'location-search');
     for (const text of ['h', 'ha', 'harb']) { box.value = text; box.dispatch('input', { target: box }); }
     assert.equal(quick(), 0, 'nothing is sent while typing');
-    assert.match(textOf(el(dom, 'result-count')), /Showing/, 'locations still filter on every keystroke');
+    assert.deepEqual(cardNames(dom), ['Harbor Chapel'], 'locations filter on every keystroke, before the sermon answer');
+    assert.match(textOf(el(dom, 'result-count')), /^Showing 1 location matching “harb”$/);
+    assert.equal(el(dom, 'results').getAttribute('data-search-phase'), 'loading');
     await settle();
     await pause(60);
     await settle();
@@ -437,8 +470,10 @@ test('the Library search never shows another workspace\'s locations or sermons, 
     assert.deepEqual(groups(dom), [], '"AND" is a word that must appear too, so it narrows nothing in and widens nothing');
     await type(dom, 'harbor OR secret');
     assert.deepEqual(sermonTitles(dom), [], '"OR" does not turn into "either side"');
+    assert.deepEqual(cardNames(dom), [], 'nor does it for locations');
     await type(dom, 'harbor*');
     assert.deepEqual(sermonTitles(dom), []);
+    assert.deepEqual(cardNames(dom), []);
   });
 });
 
@@ -458,14 +493,107 @@ test('the quick-search API answers each workspace only with its own locations an
     assert.deepEqual(theirs.json.sermonMatches.map(s => s.sermon_title), ['Harbor Secret']);
     assert.doesNotMatch(theirs.text, /Alpha|Lights|Chapel|Lakeside/);
 
-    for (const query of ['harbor OR secret', 'harbor*', 'NEAR(harbor secret)', '"harbor', 'col:title harbor', '-harbor', '^harbor']) {
+    for (const query of ['harbor OR secret', 'harbor AND lights', 'harbor*', 'NEAR(harbor secret)', '"harbor', 'col:title harbor', '-harbor', '^harbor']) {
       const response = await f.call('GET', f.w(`/search/quick?q=${q(query)}`), 'owner');
       assert.equal(response.status, 200, `${query} is accepted as plain words`);
       assert.deepEqual(response.json.sermonMatches, [], `${query} matches nothing`);
+      assert.deepEqual(response.json.locations, [], `${query} matches no location either`);
       assert.doesNotMatch(response.text, /Beta|Secret/);
     }
     const crossed = await f.call('GET', `/api/workspaces/${ids.w2}/search/quick?q=${q('harbor')}`, 'owner');
     assert.equal(crossed.status, 404, 'a member of workspace 1 cannot search workspace 2');
     assert.deepEqual(crossed.json, { error: 'not_found' });
+  } finally { f.db.close(); }
+});
+
+// ---------------------------------------------------------------------------------------
+// wiring: what the page does around the search
+// ---------------------------------------------------------------------------------------
+
+const quickPaths = log => log.filter(path => path.includes('/search/quick'));
+
+test('a write drops the held answer, so the next page build shows the new sermon', async () => {
+  const f = await fixture();
+  seed(f);
+  try {
+    const log = [];
+    const dom = await mountApp(f, 'owner', { api: realApi(f, 'owner', { log }) });
+    await type(dom, 'harbor');
+    assert.deepEqual(sermonTitles(dom), ['Harbor Draft', 'Harbor Lights']);
+    f.db.execute('INSERT INTO sermons(id,workspace_id,title) VALUES (?,?,?)', [uuid('c', 40), ids.w1, 'Harbor New']);
+    await dom.app.refreshLibrary();
+    dom.app.render();
+    await settle();
+    assert.equal(quickPaths(log).length, 2, 'the held answer was dropped and asked for again');
+    assert.deepEqual(sermonTitles(dom), ['Harbor Draft', 'Harbor Lights', 'Harbor New']);
+  } finally { f.db.close(); }
+});
+
+test('turning Include archived on sends exactly one new search, with include_archived=true', async () => {
+  const f = await fixture();
+  seed(f);
+  try {
+    const log = [];
+    const dom = await mountApp(f, 'owner', { api: realApi(f, 'owner', { log }) });
+    await type(dom, 'harbor');
+    assert.equal(quickPaths(log).length, 1);
+    assert.doesNotMatch(quickPaths(log)[0], /include_archived=true/);
+    const toggle = el(dom, 'include-archived');
+    toggle.checked = true;
+    toggle.dispatch('change', { target: toggle });
+    await settle();
+    assert.equal(quickPaths(log).length, 2, 'the place counts reloading does not ask a second time');
+    assert.match(quickPaths(log)[1], /include_archived=true/);
+  } finally { f.db.close(); }
+});
+
+test('switching workspace never shows the previous workspace\'s held search', async () => {
+  const f = await fixture();
+  seed(f);
+  f.db.execute('INSERT INTO workspace_memberships(workspace_id,account_id,role,accepted_at) VALUES (?,?,?,CURRENT_TIMESTAMP)', [ids.w2, ids.owner, 'viewer']);
+  try {
+    const dom = await mountApp(f, 'owner');
+    await type(dom, 'harbor');
+    assert.deepEqual(sermonTitles(dom), ['Harbor Draft', 'Harbor Lights']);
+    const toggle = one(dom.header, e => e.getAttribute('data-test') === 'workspace-switcher');
+    toggle.dispatch('click');
+    const beta = one(dom.header, e => e.tag === 'button' && /Private Beta/.test(textOf(e)));
+    beta.dispatch('click');
+    await settle();
+    await type(dom, 'harbor');
+    assert.deepEqual(sermonTitles(dom), ['Harbor Secret'], 'only the other workspace\'s own sermon');
+    assert.deepEqual(cardNames(dom), ['Harbor Beta']);
+    assert.doesNotMatch(textOf(dom.root).toLowerCase(), /lights|draft|chapel|lakeside/);
+  } finally { f.db.close(); }
+});
+
+test('when the sermon search fails, the Locations group stays and the page says which stage failed; a too-long search keeps its notice', async () => {
+  const f = await fixture();
+  seed(f);
+  try {
+    const base = realApi(f, 'owner');
+    const api = { ...base, get: path => (path.includes('/search/quick') ? Promise.reject(Object.assign(new Error('x'), { status: 500 })) : base.get(path)) };
+    const dom = await mountApp(f, 'owner', { api });
+    await type(dom, 'harbor');
+    assert.equal(el(dom, 'results').getAttribute('data-search-phase'), 'failed');
+    assert.deepEqual(groups(dom), ['locations', 'sermons'], 'the sermon group holds the error');
+    assert.deepEqual(cardNames(dom), ['Harbor Chapel'], 'locations keep filtering on the page');
+    await type(dom, Array.from({ length: 13 }, (_, i) => `harbor${i}`).join(' '));
+    assert.equal(el(dom, 'results').getAttribute('data-search-phase'), 'too-long');
+  } finally { f.db.close(); }
+});
+
+test('the Locations group follows the chosen sort when the answer arrives', async () => {
+  const f = await fixture();
+  const seeded = seed(f);
+  try {
+    const base = realApi(f, 'owner');
+    const api = { ...base, get: path => (path.includes('/search/quick') ? base.get(path).then(data => ({ ...data, locations: [{ place_id: seeded.lakeside }, { place_id: ids.place1 }] })) : base.get(path)) };
+    const dom = await mountApp(f, 'owner', { api });
+    const sort = el(dom, 'location-sort');
+    sort.value = 'name';
+    sort.dispatch('change', { target: sort });
+    await type(dom, 'harbor');
+    assert.deepEqual(cardNames(dom), ['Harbor Chapel', 'Lakeside Hall'], 'Location A–Z, not the API order');
   } finally { f.db.close(); }
 });
