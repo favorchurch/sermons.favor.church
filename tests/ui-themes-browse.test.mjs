@@ -590,12 +590,17 @@ test('F25, F27, F29: one centred column for every page, a sticky phone dialog fo
     }
   }
 
-  // F27: on a phone the form message and the actions stick to the bottom of the dialog; on desktop they do not.
+  // F27 / U15: the form message and the actions stick to the bottom of the dialog's scroll area at every width, so
+  // Save is never below the fold of a tall form, and a phone's action row sits side by side to leave room for fields.
   const phone = extractMediaBlock(app, '@media (max-width: 720px)');
-  assert.match(phone, /\.dialog-footer\s*\{[^}]*position:\s*sticky;[^}]*bottom:/);
-  const desktopFooter = app.match(/(?:^|\n)\.dialog-footer\s*\{([^}]*)\}/);
-  assert.ok(desktopFooter, 'base footer rule');
-  assert.doesNotMatch(desktopFooter[1], /sticky/);
+  const footerRule = app.match(/(?:^|\n)\.dialog-footer\s*\{([^}]*)\}/);
+  assert.ok(footerRule, 'base footer rule');
+  assert.match(footerRule[1], /position:\s*sticky;[^}]*bottom:/);
+  assert.doesNotMatch(phone, /\.dialog-footer\s*\{[^}]*position:\s*static/);
+  const dialogRule = app.match(/(?:^|\n)\.dialog\s*\{([^}]*)\}/)[1];
+  assert.match(dialogRule, /max-height:\s*calc\(100dvh/);
+  assert.match(dialogRule, /overflow-y:\s*auto/);
+  assert.doesNotMatch(extractMediaBlock(await readFile(join(root, 'public/assets/themes/other.css'), 'utf8'), '@media (max-width: 720px)'), /\.dialog-actions\s*\{[^}]*flex-direction:\s*column/);
 
   // F29: the rail is full viewport height, its panel is painted down the whole page on desktop,
   // and the phone top bar does not inherit the full height.
@@ -640,10 +645,22 @@ test('#35 item 6: the themed loading page keeps its heading, the rows stay in th
       assert.equal(findAll(bare, n => n.tag === 'h1').length, 0);
     } finally { delete globalThis.document; }
   }
+});
+
+test('#35 U32: the Original loading screen keeps the page heading above its skeleton cards', async () => {
+  const { loadingState } = await import('../public/assets/js/views/states.js');
   installFakeDom('original');
   try {
-    const original = loadingState('Loading library…', 'Library');
-    assert.ok(original.hasClass('state-loading'));
-    assert.equal(findAll(original, n => n.tag === 'h1').length, 0, 'Original keeps its own loading screen');
+    const page = loadingState('Loading library…', 'Library');
+    const heading = findOne(page, n => n.tag === 'h1', 'the Original loading screen keeps the page heading');
+    assert.ok(heading.hasClass('page-title'));
+    assert.equal(heading.textContent, 'Library');
+    assert.equal(heading.getAttribute('id'), null, 'no id, so focus is not pulled to it');
+    const screen = findOne(page, n => n.hasClass('state-loading'), 'the skeleton screen under the heading');
+    assert.equal(screen.getAttribute('aria-busy'), 'true');
+    assert.equal(findAll(screen, n => n.hasClass('skeleton-card')).length, 8);
+    const bare = loadingState('Loading sermon…');
+    assert.ok(bare.hasClass('state-loading'), 'a page with no heading of its own gets the screen alone');
+    assert.equal(findAll(bare, n => n.tag === 'h1').length, 0);
   } finally { delete globalThis.document; }
 });

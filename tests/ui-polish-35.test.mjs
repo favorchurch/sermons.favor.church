@@ -54,14 +54,34 @@ test('#35 item 1: a Layout card shows hover only where a pointer can hover, and 
 
   const [base] = withSelector(css.layout, both('\\.layout-option'));
   assert.equal(decl(base.body, 'background'), 'var(--theme-paper)', 'an unselected card has no tint');
+  // Only the chosen card is filled. Hover (chosen or not) and focus never set a fill, so they cannot pass for selection.
+  const hoverStates = withSelector(css.layout, /\.layout-option(?:\[aria-pressed="true"\])?:hover/);
+  assert.ok(hoverStates.length >= 2);
+  for (const r of hoverStates) assert.equal(decl(r.body, 'background'), undefined, r.selector + ' sets no fill');
   const [pressed] = withSelector(css.layout, both('\\.layout-option\\[aria-pressed="true"\\]'));
-  assert.ok(pressed && decl(pressed.body, 'background') && decl(pressed.body, 'box-shadow'), 'the selected card keeps its own fill and ring');
+  const pressedFill = decl(pressed.body, 'background');
+  assert.ok(pressedFill && pressedFill !== decl(base.body, 'background'), 'the chosen card has its own tint');
+  assert.notEqual(decl(pressed.body, 'border-color'), decl(base.body, 'border').split(' ').pop(), 'the chosen card has its own border colour');
+  assert.ok(decl(pressed.body, 'box-shadow'), 'and an inset ring');
+});
+
+test('#35 item 1: the chosen Layout card has a tint and a visible mark that are not focus', () => {
+  const [mark] = withSelector(css.layout, both('\\.layout-option-mark'));
+  assert.ok(mark, 'a style for the selected mark');
+  assert.notEqual(decl(mark.body, 'display'), 'none', 'the mark is shown');
+  assert.ok(decl(mark.body, 'background'), 'the mark is a filled chip');
+  const [focus] = withSelector(css.layout, both('\\.layout-option:focus-visible'));
+  assert.equal(decl(focus.body, 'box-shadow'), undefined, 'focus stays a ring and never reuses the selected inset ring');
+  const [pressed] = withSelector(css.layout, both('\\.layout-option\\[aria-pressed="true"\\]'));
+  assert.equal(decl(pressed.body, 'outline'), undefined, 'selection is a border and mark, not an outline that focus also draws');
+  assert.ok(contrast(hex(variable(css.layout, '--theme-accent-strong')), hex(variable(css.layout, '--theme-paper'))) >= 4.5, 'mark text is readable on its chip');
 });
 
 test('#35 item 2: the focus ring in layouts A and C is the theme green, with enough contrast on every surface', () => {
   assert.equal(variable(css.layout, '--focus'), 'var(--theme-accent-strong)');
   assert.equal(variable(css.other, '--o-focus'), 'var(--focus)');
-  for (const [name, source] of Object.entries(css)) if (name !== 'app') assert.doesNotMatch(source, /#1d5fa8/i, name + ' has no blue ring left');
+  assert.equal(variable(css.app, '--focus'), 'var(--accent-strong)', 'Original shares the green ring');
+  for (const [name, source] of Object.entries(css)) assert.doesNotMatch(source, /#1d5fa8/i, name + ' has no blue ring left');
   const green = hex(variable(css.layout, '--theme-accent-strong'));
   assert.ok(green[1] > green[0] && green[1] > green[2], 'the ring colour is a green');
   for (const surface of ['--theme-paper', '--theme-rail', '--theme-ground', '--theme-active']) {
@@ -121,9 +141,14 @@ test('#35 item 10, 11: stacked phone tables left-align their values and always s
   assert.equal(decl(buttons.body, 'width'), '100%');
 });
 
-test('#35 item 14: the Original header wordmark never wraps to a second line', () => {
+test('#35 item 14: the Original header wordmark never wraps to a second line and stays visible on phones', () => {
   const [brand] = rules(css.app).filter(r => r.selector === '.brand-name' && !r.media);
   assert.equal(decl(brand.body, 'white-space'), 'nowrap');
+  for (const r of rules(css.app).filter(r => /max-width/.test(r.media))) {
+    for (const selector of r.selector.split(',').map(s => s.trim())) {
+      if (selector === '.brand-text' || selector === '.brand-name') assert.notEqual(decl(r.body, 'display'), 'none', selector + ' is shown on a phone');
+    }
+  }
 });
 
 test('#35 items 8, 13: in C a browse page and the state cards share the column and top spacing of the toolbar', () => {
@@ -137,6 +162,48 @@ test('#35 items 8, 13: in C a browse page and the state cards share the column a
   assert.equal(decl(cards[0].body, 'max-width'), width, 'state cards are as wide as the toolbar');
   const source = css.browse;
   assert.ok(source.indexOf(cards[0].selector) > source.indexOf('html[data-layout="a"] .state-panel, html[data-layout="c"] .state-panel {'), 'it comes after the base rule, so it wins');
+});
+
+/** Whether a rule's media query applies at a viewport width (rules with no width query always apply). */
+const widthApplies = (media, width) => {
+  const max = /max-width:\s*(\d+)px/.exec(media), min = /min-width:\s*(\d+)px/.exec(media);
+  return (!max || width <= Number(max[1])) && (!min || width >= Number(min[1]));
+};
+/** Specificity as [classes and attributes, elements], enough to order the selectors this test meets. */
+const specificity = selector => [(selector.match(/\.[\w-]+|\[[^\]]*\]/g) || []).length, (selector.match(/(^|[\s>])(html|td|th)\b/g) || []).length];
+/** The text-align a cell gets at a width: the matching rule with the highest specificity, the later one on a tie, as the browser picks. */
+function cascadedAlign(width, pattern) {
+  let winner = null;
+  for (const source of Object.values(css)) {
+    for (const r of rules(source)) {
+      const value = decl(r.body, 'text-align');
+      if (!value || !widthApplies(r.media, width)) continue;
+      for (const selector of r.selector.split(/,\s*(?![^(]*\))/).map(s => s.trim())) {
+        if (!pattern.test(selector)) continue;
+        const spec = specificity(selector);
+        // Later rules come later in the loop, so an equal specificity replaces the earlier winner.
+        const beats = !winner || spec[0] > winner.spec[0] || (spec[0] === winner.spec[0] && spec[1] >= winner.spec[1]);
+        if (beats) winner = { spec, value, selector };
+      }
+    }
+  }
+  return winner;
+}
+
+test('#35 U31: a Settings role matrix value is left-aligned at phone width in every layout, and stays centred on the desktop table', () => {
+  const value = /\.(sermon-table|abilities)\s+td$/;
+  for (const width of [390, 640]) {
+    const won = cascadedAlign(width, value);
+    assert.equal(won?.value, 'left', `at ${width}px the rule that wins for a value is ${won?.selector}: ${won?.value}`);
+  }
+  assert.equal(cascadedAlign(1280, value)?.value, 'center', 'the desktop table keeps its centred values');
+});
+
+test('#35 U32: the Original loading skeleton has the fill and pulse of the side-rail and top-bar bars, and shows on the Original page', () => {
+  const [card] = withSelector(css.app, /^\.skeleton-card$/);
+  assert.equal(decl(card.body, 'background'), variable(css.browse, '--browse-skeleton'), 'the same flat fill, not a gradient that lightens to white');
+  assert.match(decl(card.body, 'animation'), /^skelPulse\b/, 'the same pulse as the bars, not a shimmer');
+  assert.ok(contrast(hex(variable(css.browse, '--browse-skeleton')), hex(variable(css.app, '--background'))) >= 1.25, 'visible on the Original page background');
 });
 
 const J = name => new URL('../public/assets/js/' + name, import.meta.url).href;
