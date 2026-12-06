@@ -6,13 +6,15 @@ Every state the visual review needs for the location-first UI, in Office state-s
 
 ## How these were verified
 
-191 states, run against the theme preview at 1280x800 and 390x844:
+193 states, run against the theme preview at 1280x800 and 390x844:
 
 ```sh
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
 ```
 
 The Library states that use the sort, Include archived or place controls (`library-sort-*`, `library-filters-*`, `library-include-archived`, `library-search-include-archived`) were changed for the Filters sheet and re-run alone at 390x844 and 1280x800 with the same Playwright calls (a throwaway driver, not Office's own parser): every one passed at both widths, with no sideways scroll. They use `&preview=fresh` where they relied on clicking Covers first (a click is blocked by the open sheet), `&preview_filters=` (see Conventions) and, for `library-filters-no-match`, the filter in the address. The ten `library-search-*` states were added later and have not had that full run: `library-search-both` was driven by hand at 1280px and 390px (both groups drawn, no sideways scroll), and the rest rely on the page tests in `tests/library-search.test.mjs`. Every `click`, `type` and `select` selector matched exactly one element, every `wait` and `expect` selector became visible, and no state made the page scroll sideways, at those widths. Each state waits for its first control (or, with no control, its expected element) before acting, so a slow first render on a loaded machine does not fail it; all 310 captures passed at a load average above 400. The check parses the states with Office's own `office.visual.states` and runs each step with the same Playwright calls Office uses. The rail toggle is not offered on a phone, so its click behavior (expand, collapse, persistence across reload) is covered by the unit test in tests/ui-shell.test.mjs and not by a captured state.
+
+The Locations to complete link (an editor-only link added by a later task) folds under the page title at 640px and narrower, so the first location card still starts at 199px of a 390x844 screen with the link present (checked on the stacked tree, default fixture). The two `library-filters-*-mobile` states above were run at 390x844 with a throwaway Chrome driver (not Office's own parser): both pass, the badge reads `2`, and after Clear search the query is empty with both cards back.
 
 ## Conventions
 
@@ -45,6 +47,8 @@ library-filters-continent = navigate /?preview=fresh&preview_layout=a&preview_fi
 library-filters-all-three = navigate /?preview=fresh&preview_layout=a&preview_filters=open&state=library-filters-all-three#/library ;; wait #location-filter-continent ;; select #location-filter-continent label:Asia ;; select #location-filter-country label:Philippines ;; select #location-filter-city label:Manila -> expect [data-location-card]
 library-filters-no-match = navigate /?preview=default&preview_layout=a&state=library-filters-no-match#/library?continent=oceania ;; wait #location-search ;; type #location-search Riverbend -> expect .state-empty
 library-filters-mobile = navigate /?preview=default&preview_layout=a&preview_filters=open&state=library-filters-mobile#/library/rows ;; wait #location-filter-continent ;; select #location-filter-continent label:Asia ;; select #location-filter-country label:Philippines -> expect .location-quick-row
+library-filters-applied-mobile = navigate /?preview=default&preview_layout=a&state=library-filters-applied-mobile#/library?continent=asia&country=philippines ;; wait #library-filters-count -> expect [data-location-card]
+library-filters-after-search-clear-mobile = navigate /?preview=default&preview_layout=a&state=library-filters-after-search-clear-mobile#/library?continent=asia&country=philippines ;; wait #location-search ;; type #location-search manila ;; wait [data-action=clear-search] ;; click [data-action=clear-search] -> expect #library-filters-count
 library-include-archived = navigate /?preview=default&preview_layout=a&preview_filters=open&state=library-include-archived#/library ;; wait #include-archived ;; click #include-archived -> expect #include-archived:checked
 library-search-both = navigate /?preview=default&preview_layout=a&state=library-search-both#/library ;; wait #location-search ;; type #location-search riverbend -> expect [data-search-group=sermons]
 library-search-location-only = navigate /?preview=default&preview_layout=a&state=library-search-location-only#/library ;; wait #location-search ;; type #location-search lakeside -> expect [data-search-group=locations]
@@ -279,6 +283,8 @@ no-location-counts-manage = navigate /?preview=default&preview_layout=a&state=no
 | `library-sort-count` | Sort by preaching count, strictly by count: No location (1 preaching) sorts ahead of the empty Harborview Hall (0). Recent and name sorts keep No location last. |
 | `library-filter-alias` | Filter matches an alias (Riverbend Main finds Riverbend Chapel). |
 | `library-filter-no-match` | No-match state for the location filter. |
+| `library-filters-applied-mobile` | **Phone only** (the Filters button, and so its count badge, is hidden above 640px). Two place filters in the address (Asia, Philippines): the Filters button shows the count badge `2` (aria-label "Filters, 2 active") and the list is Riverbend Chapel and Mountain View Fellowship. |
+| `library-filters-after-search-clear-mobile` | **Phone only.** The same two filters, a search for `manila`, then **Clear search**: the full filtered list returns and the badge still reads `2`. |
 | `library-include-archived` | The Include archived switch turned on in the Library header (in the Filters sheet on a phone, opened by `preview_filters=open`; the sheet reopens after the page redraws, with the Filters button showing 1). It is off by default, labelled, a native checkbox with `role="switch"`, and the place counts are fetched again with `include_archived=true`. |
 | `library-search-both` | Typing `riverbend` in the Library search box: a **Locations** group (Riverbend Chapel, in the chosen view) over a **Sermons** group (Seeds and Soil, found by its Riverbend tag), each with a count. The count line reads "Showing 1 location and 1 sermon matching “riverbend”". The sermon lists where it was preached, each location a link. |
 | `library-search-location-only` | `lakeside` matches a location and no sermon, so only the Locations group shows. |

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { NO_FILTERS } from '../public/assets/js/locations-model.js';
 import { COMPACT_QUERY, libraryPage } from '../public/assets/js/views/library.js';
 import { FakeDocument, all, one, textOf } from './helpers/fake-dom.mjs';
@@ -403,4 +404,15 @@ test('a Library page that has left the document stops listening for width change
     mq.set(false);
     assert.equal(mq.listeners.size, 0, 'the first change after the page is gone drops the listener');
   } finally { cleanup(); }
+});
+
+test('phone CSS folds the Locations to complete link under the title, out of the flow, so it adds no row above the first card', () => {
+  const css = readFileSync(new URL('../public/assets/themes/browse.css', import.meta.url), 'utf8');
+  const phone = css.split('@media (max-width: 640px) {').slice(1).map(part => part.slice(0, part.indexOf('\n}\n'))).find(part => part.includes('.complete-row'));
+  assert.ok(phone, 'a 640px block styles .complete-row');
+  assert.match(phone, /\.library \.complete-row[^{]*\{[^}]*position: absolute/, 'the link row leaves the flow');
+  assert.match(phone, /\.library \.complete-link[^{]*\{[^}]*height: 18px/, 'the link is one slim line');
+  assert.match(phone, /\.complete-link::before[^{]*\{[^}]*content: "To complete"/, 'the short label');
+  assert.match(phone, /\.complete-link \.ic[^{]*\{[^}]*display: none/, 'no pin, so the label and badge fit left of the actions');
+  assert.ok(!phone.replace(/:not\(\.complete-count\)/g, '').includes('.complete-count'), 'no rule targets the count badge, so it stays');
 });
