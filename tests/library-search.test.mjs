@@ -378,6 +378,37 @@ test('loading and failure are announced through the live region and the failure 
   } finally { f.db.close(); }
 });
 
+test('F3: once the search answers, the Locations group is the API\'s locations, not the page\'s own filter', async () => {
+  const f = await fixture();
+  const seeded = seed(f);
+  try {
+    let answer;
+    const base = realApi(f, 'owner');
+    const api = { ...base, get: path => (path.includes('/search/quick') ? base.get(path).then(data => ({ ...data, locations: answer(data.locations) })) : base.get(path)) };
+    const dom = await mountApp(f, 'owner', { api });
+    // The API names only Lakeside Hall; the directory filter alone would show Harbor Chapel for "harbor".
+    answer = () => [{ place_id: seeded.lakeside }];
+    await type(dom, 'harbor');
+    assert.deepEqual(cardNames(dom), ['Lakeside Hall']);
+    assert.match(textOf(groupOf(dom, 'locations')), /^Locations \(1\)/);
+
+    // No locations in the answer: no Locations group, even though the page's own filter matches a place.
+    answer = () => [];
+    await type(dom, 'harbo');
+    assert.deepEqual(groups(dom), ['sermons']);
+    assert.deepEqual(cardNames(dom), []);
+
+    // A place the directory does not hold is skipped, and the place filters still narrow the answer.
+    answer = () => [{ place_id: uuid('e', 99) }, { place_id: seeded.lakeside }, { place_id: ids.place1 }];
+    await type(dom, 'harbor');
+    assert.deepEqual(cardNames(dom).sort(), ['Harbor Chapel', 'Lakeside Hall']);
+    const country = el(dom, 'location-filter-country');
+    country.value = 'australia';
+    country.dispatch('change', { target: country });
+    assert.deepEqual(cardNames(dom), ['Lakeside Hall']);
+  } finally { f.db.close(); }
+});
+
 test('a long search says sermons are searched with up to 12 words instead of sending it', async () => {
   const f = await fixture();
   seed(f);
