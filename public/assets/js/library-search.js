@@ -1,5 +1,6 @@
-// The Library search box's sermon stage. The location list is filtered on the page (instant and local);
-// sermons come from GET /search/quick, which the server limits to the workspace. This controller owns the
+// The Library search box's server stage. Locations are filtered on the page while this waits (instant and local);
+// the answer of GET /search/quick, which the server limits to the workspace, then supplies both the Locations
+// and Sermons groups. This controller owns the
 // request: it waits for typing to pause, runs one request at a time, and drops an answer that is no longer
 // the one asked for. It holds no DOM, so the page can be rebuilt (Back, a switch toggle) without losing it.
 import { cleanQuery } from './router.js';
