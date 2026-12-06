@@ -27,7 +27,10 @@ import {
   mergeLocationDialog, newDraftDialog, newWorkspaceDialog, workspaceNameError, workspaceNameField
 } from './views/dialogs.js';
 
-export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, today, navigate, initialLayout, prefs = createPrefs({ api }) }) {
+// Pages whose heading stays on screen while their data loads.
+const LOADING_TITLES = { library: 'Library', locations: 'Locations' };
+
+export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, today, navigate, initialLayout, scrollToTop, prefs = createPrefs({ api }) }) {
   const savedLayout = prefs.get('layout');
   const bootLayout = isLayout(savedLayout) ? savedLayout : isLayout(initialLayout) ? initialLayout : readLayoutCookie();
   const state = {
@@ -65,10 +68,10 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   // QA12: announce a loading screen once when it appears, not again on each re-render while it stays up.
   let loadingShown = null;
   let loadingNext = null;
-  const loading = label => {
+  const loading = (label, title) => {
     if (loadingShown !== label) announce(label);
     loadingNext = label;
-    return loadingState(label);
+    return loadingState(label, title);
   };
   function toast(message) {
     if (!toastRoot) return;
@@ -634,7 +637,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     const focused = rememberFocus();
     let view;
     loadingNext = null;
-    if (state.phase === 'boot' || state.phase === 'loading') view = loading('Loading your library…');
+    if (state.phase === 'boot' || state.phase === 'loading') view = loading('Loading your library…', LOADING_TITLES[route.name]);
     else if (state.phase === 'signedout') {
       view = deniedState({
         title: 'Your session has ended', body: 'Sign in again to keep working. Nothing you have saved is lost.',
@@ -659,7 +662,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     const bar = state.phase === 'ready' ? workspaceBar({ state, switchWorkspace, newWorkspace }) : null;
     mount(root, bar, view);
 
-    if (lastSignature !== null && signature !== lastSignature) needsFocus = true;
+    if (lastSignature !== null && signature !== lastSignature) { needsFocus = true; scrollToTop?.(); }
     lastSignature = signature;
     const target = focusKey && root.querySelector(`[data-focus-key="${focusKey}"]`);
     if (target) target.focus();

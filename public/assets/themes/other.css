@@ -9,7 +9,7 @@ html[data-layout="c"] {
   --o-rule2: #eaf0e8;
   --o-accent-border: #c5d9c5;
   --o-mark: #f6e3a1;
-  --o-focus: #1d5fa8;
+  --o-focus: var(--focus);
   --o-good-bg: #e3f1e3;
   --o-good-edge: #c3dfc5;
   --o-good-text: #25552f;
@@ -252,8 +252,9 @@ html[data-layout="c"] .pref-copy { display: grid; gap: 2px; }
 
 html[data-layout="a"] .dialog,
 html[data-layout="c"] .dialog {
+  --dialog-pad: 24px;
   width: min(520px, calc(100vw - 24px));
-  padding: 24px;
+  padding: var(--dialog-pad);
   border: 1px solid var(--theme-line);
   border-radius: 10px;
   background: var(--theme-paper);
@@ -445,7 +446,7 @@ html[data-layout="c"] .search-results .result-item { padding: 16px; }
   html[data-layout="a"] .dialog,
 html[data-layout="c"] .dialog { width: calc(100vw - 16px); max-width: none; --dialog-pad: 20px; }
   html[data-layout="a"] .dialog-actions,
-html[data-layout="c"] .dialog-actions { flex-direction: column; }
+html[data-layout="c"] .dialog-actions { flex-wrap: nowrap; }
   html[data-layout="a"] .dialog-actions .btn,
-html[data-layout="c"] .dialog-actions .btn { width: 100%; }
+html[data-layout="c"] .dialog-actions .btn { flex: 1 1 0; min-width: 0; }
 }

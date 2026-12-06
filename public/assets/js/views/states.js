@@ -4,9 +4,11 @@ import { emptyBooksArt, isThemed } from './covers.js';
 
 // Not a live region (QA12): a status node inserted with its text is not reliably announced, so the app
 // announces the label through the persistent #announcer when the loading screen first appears.
-export function loadingState(label = 'Loading…') {
+// `title` is the heading of the page being loaded (Library, Locations). The themed layouts keep it on screen above the
+// full-width rows, so the page does not lose its header while the data arrives. It carries no id, so focus is not pulled to it.
+export function loadingState(label = 'Loading…', title = null) {
   if (isThemed()) {
-    return h('section', { class: 'state state-loading skeleton-list edge-list-mobile', 'aria-busy': 'true' },
+    const rows = h('section', { class: 'state state-loading skeleton-list edge-list-mobile', 'aria-busy': 'true' },
       h('p', { class: 'sr-only' }, label),
       ...Array.from({ length: 6 }, () => h('div', { class: 'skeleton-row', 'aria-hidden': 'true' },
         h('div', { class: 'skel-stack' },
@@ -14,6 +16,11 @@ export function loadingState(label = 'Loading…') {
           h('div', { class: 'skel-bar skel-sub' })),
         h('div', { class: 'skel-bar skel-meta' }),
         h('div', { class: 'skel-bar skel-meta' }))));
+    if (!title) return rows;
+    return h('div', { class: 'browse-page loading-page' },
+      h('header', { class: 'page-head' }, h('div', { class: 'page-head-left' },
+        h('div', { class: 'page-head-copy' }, h('h1', { class: 'page-title' }, title)))),
+      rows);
   }
   return h('section', { class: 'state state-loading', 'aria-busy': 'true' },
     h('p', { class: 'sr-only' }, label),

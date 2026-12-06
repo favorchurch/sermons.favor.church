@@ -1,7 +1,7 @@
 // Pure helpers for location-first views: directory listing, sorting, filtering,
 // per-location sermon history grouping, cross-location grouping, and thumbnail validation.
 import { hash } from './covers.js';
-import { parseDay } from './format.js';
+import { parseDay, plural } from './format.js';
 
 export const NO_LOCATION_ID = 'none';
 export const LOCATION_VIEWS = ['covers', 'rows', 'table'];
@@ -55,10 +55,16 @@ export function fallbackLocation(fallback) {
   };
 }
 
-/** City and country line, or the fallback description when unassigned. */
+/**
+ * City and country line, or the fallback description when unassigned. The fallback's sermon count includes sermons with
+ * no preaching at all, so its subtitle says how many of them there are and the sermon and preaching counts add up.
+ */
 export function placeSubtitle(place) {
   if (!place) return '';
-  if (place.isFallback || place.id === NO_LOCATION_ID) return 'Unassigned preaching history';
+  if (place.isFallback || place.id === NO_LOCATION_ID) {
+    const unpreached = place.eventless_sermon_count || 0;
+    return unpreached > 0 ? `Unassigned preaching history · ${plural(unpreached, 'sermon')} not preached yet` : 'Unassigned preaching history';
+  }
   return [place.city, place.country].filter(Boolean).join(', ');
 }
 
