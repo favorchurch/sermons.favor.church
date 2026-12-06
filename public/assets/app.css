@@ -347,6 +347,11 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .location-mini-lg { width: 63px; height: 62px; }
 .location-mini-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .location-mini.has-photo { background: #1e3326; }
+/* The card cover's motif at thumbnail scale: zoom shrinks the art with its own offsets, so each motif keeps its card layout. */
+.location-mini .cover-art { zoom: .26; animation: none; }
+.location-mini-lg .cover-art { zoom: .36; }
+.location-mini .cover-edge { width: 3px; }
+.location-mini > svg { position: relative; z-index: 1; }
 .location-quick-row, .history-quick-row { grid-template-columns: 43px minmax(0, 1fr) auto auto auto; gap: 12px; align-items: center; }
 .row-metric { text-align: right; font-size: 12.5px; color: var(--muted); min-width: 58px; font-variant-numeric: tabular-nums; }
 .row-metric strong { display: block; font-size: 14px; color: var(--ink); }

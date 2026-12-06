@@ -4,46 +4,62 @@ import { emptyFallback } from './locations-model.js';
 
 const SERMON_PAGE = 100;
 const EVENT_PAGE = 1000;
-const MAX_PAGES = 60;
-const MAX_PLACE_PAGES = 200;
+// Far past any real workspace. Only a server that never ends its list reaches these, and that is an error.
+const PAGE_LIMIT = 10000; // cursor pages of places
+const MAX_OFFSET = 100000; // the highest offset the list endpoints accept
 
-async function listAll(api, path, key, limit) {
-  const items = [];
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const sep = path.includes('?') ? '&' : '?';
-    const data = await api.get(`${path}${sep}limit=${limit}&offset=${page * limit}`);
-    const batch = Array.isArray(data?.[key]) ? data[key] : [];
-    items.push(...batch);
-    if (batch.length < limit) break;
+/** A list that could not be read to its end. Callers show it as a load error, never as a shorter list. */
+export class IncompleteListError extends Error {
+  constructor(what) {
+    super(`The ${what} list could not be loaded completely. Reload the page to try again.`);
+    this.name = 'IncompleteListError';
   }
-  return items;
 }
 
-const unique = items => [...new Map(items.map(item => [item.id, item])).values()];
+/**
+ * Every row of an offset-paged list. A page shorter than `limit` is the server saying it is done, so there is no page cap:
+ * a 6,001st sermon is loaded like the first. A response without the list, or a list still full at the server's highest
+ * offset, is an error.
+ */
+export async function listAll(api, path, key, limit) {
+  const items = [];
+  for (let offset = 0; offset <= MAX_OFFSET; offset += limit) {
+    const sep = path.includes('?') ? '&' : '?';
+    const data = await api.get(`${path}${sep}limit=${limit}&offset=${offset}`);
+    if (!Array.isArray(data?.[key])) throw new IncompleteListError(key);
+    items.push(...data[key]);
+    if (data[key].length < limit) return items;
+  }
+  throw new IncompleteListError(key);
+}
 
 /**
- * Every place of the workspace. GET /places answers one page at a time with a top-level next_cursor (a string, or
- * null/absent on the last page); a cursor goes back as ?cursor=. The No location summary comes from the first page.
- * A cursor that repeats or a runaway chain throws rather than returning a short list that looks complete.
+ * Every place in the workspace: GET /places returns at most 500 per page, so follow next_cursor until it is null.
+ * A response without next_cursor is one complete page. The fallback comes from the first page.
+ * A missing list, a repeated cursor or a chain that never ends means the end cannot be reached: an error, not a partial result.
  */
-export async function listAllPlaces(api, base, { includeArchived = false } = {}) {
-  const flag = `include_archived=${includeArchived ? 'true' : 'false'}`;
+export async function listAllPlaces(api, path) {
   const places = [];
   const seen = new Set();
-  let fallback = null;
+  let fallback;
   let cursor = null;
-  for (let page = 0; page < MAX_PLACE_PAGES; page++) {
-    const data = await api.get(`${base}/places?${flag}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
-    if (page === 0) fallback = data?.fallback || null;
-    if (Array.isArray(data?.places)) places.push(...data.places);
-    const next = typeof data?.next_cursor === 'string' && data.next_cursor ? data.next_cursor : null;
-    if (!next) return { places: unique(places), fallback: fallback || emptyFallback() };
-    if (seen.has(next)) break;
+  for (let page = 0; ; page++) {
+    if (page === PAGE_LIMIT) throw new IncompleteListError('places');
+    const sep = path.includes('?') ? '&' : '?';
+    const data = await api.get(cursor === null ? path : `${path}${sep}cursor=${encodeURIComponent(cursor)}`);
+    if (!Array.isArray(data?.places)) throw new IncompleteListError('places');
+    places.push(...data.places);
+    fallback ??= data.fallback;
+    const next = data.next_cursor;
+    if (typeof next !== 'string' || !next) break;
+    if (seen.has(next)) throw new IncompleteListError('places');
     seen.add(next);
     cursor = next;
   }
-  throw new Error('The places list did not end.');
+  return { places: unique(places), fallback: fallback || emptyFallback() };
 }
+
+const unique = items => [...new Map(items.map(item => [item.id, item])).values()];
 
 export function createLibraryClient(api, workspaceId) {
   const base = `/api/workspaces/${workspaceId}`;
@@ -54,9 +70,14 @@ export function createLibraryClient(api, workspaceId) {
       const [sermons, events, placeData] = await Promise.all([
         listAll(api, `${base}/sermons?archived=include`, 'sermons', SERMON_PAGE),
         listAll(api, `${base}/events?${flag}`, 'events', EVENT_PAGE),
-        listAllPlaces(api, base, { includeArchived })
+        listAllPlaces(api, `${base}/places?${flag}`)
       ]);
-      return { sermons: unique(sermons), events: unique(events), ...placeData };
+      return {
+        sermons: unique(sermons),
+        events: unique(events),
+        places: placeData.places,
+        fallback: placeData.fallback
+      };
     },
     getSermon: id => api.get(`${base}/sermons/${id}`),
     createSermon: input => api.post(`${base}/sermons`, typeof input === 'string' ? { title: input } : input),
@@ -66,8 +87,8 @@ export function createLibraryClient(api, workspaceId) {
     logPreaching: (id, fields) => api.post(`${base}/sermons/${id}/events`, fields),
     updateEvent: (id, fields) => api.patch(`${base}/events/${id}`, fields),
     deleteEvent: id => api.delete(`${base}/events/${id}`),
-    loadPlaces: ({ includeArchived = false } = {}) => listAllPlaces(api, base, { includeArchived }),
-    async listPlaces() { return (await listAllPlaces(api, base)).places; },
+    loadPlaces: ({ includeArchived = false } = {}) => listAllPlaces(api, `${base}/places?include_archived=${includeArchived ? 'true' : 'false'}`),
+    async listPlaces() { return (await listAllPlaces(api, `${base}/places`)).places; },
     createPlace: input => api.post(`${base}/places`, typeof input === 'string' ? { display_name: input } : input),
     updatePlace: (id, fields) => api.patch(`${base}/places/${id}`, fields),
     renamePlace: (id, displayName) => api.patch(`${base}/places/${id}`, { display_name: displayName }),

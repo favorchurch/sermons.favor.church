@@ -285,7 +285,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
 
   /** Reload lists after a write without a loading screen. A failed refresh is reported, not fatal. */
   let refreshSeq = 0;
-  async function refreshLibrary() {
+  async function refreshLibrary(failure = 'Saved, but the list could not be refreshed. Reload the page to see the latest.') {
     const seq = ++refreshSeq;
     const workspaceId = state.workspaceId;
     try {
@@ -293,7 +293,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       // A newer refresh, or a switch to another workspace, makes this answer stale.
       if (seq === refreshSeq && workspaceId === state.workspaceId) setLibrary(library);
     } catch {
-      toast('Saved, but the list could not be refreshed. Reload the page to see the latest.');
+      toast(failure);
     }
   }
 
@@ -304,7 +304,8 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     state.includeArchived = on;
     announce(on ? 'Archived sermons included.' : 'Archived sermons hidden.');
     render();
-    await refreshLibrary();
+    // Nothing was saved here, so a failed reload says what could not be fetched.
+    await refreshLibrary('The counts could not be reloaded. Reload the page to see the latest.');
     if (state.includeArchived === on) render();
   }
 

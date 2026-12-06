@@ -644,7 +644,7 @@ test('error messages are fixed text and never echo the server', async () => {
 // ---------------------------------------------------------------- app under a fake DOM, real API
 
 const { createApp } = await import(J('app.js'));
-const { createLibraryClient } = await import(J('data.js'));
+const { createLibraryClient, IncompleteListError } = await import(J('data.js'));
 
 /** An api object whose requests run through the real Worker handler as `actor`. */
 let requestsInFlight = 0;
@@ -675,6 +675,7 @@ async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = 
     navigate: url => { dom.navigated = url; }, scrollToTop
   });
   dom.go = next => { current = next; app.render(); };
+  dom.hash = () => current;
   dom.app = app;
   document.body.append(dom.root);
   await app.start();
@@ -1836,6 +1837,38 @@ test('Add preaching: a failed log after creating a sermon locks the draft, and c
   } finally { f.db.close(); }
 });
 
+test('Add preaching: Cancel, Close and Escape wait for a running save; a route change mid-save refreshes the lists and does not navigate away', async () => {
+  const f = await fixture();
+  try {
+    const real = realApi(f, 'editor');
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const api = { ...real, post: async (path, ...rest) => { if (/\/events$/.test(path)) await gate; return real.post(path, ...rest); } };
+    const dom = await mountApp(f, 'editor', { hash: '#/library', api });
+    const before = dom.app.state.items.length;
+    one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const named = name => one(dialog, e => e.getAttribute('name') === name);
+    named('title').value = 'Saved Mid Route';
+    named('preached_on').value = '2026-03-01';
+    one(dialog, e => e.tag === 'form').dispatch('submit');
+    await until(() => f.db.query("SELECT COUNT(*) AS n FROM sermons WHERE title = 'Saved Mid Route'")[0].n === 1, 'the sermon was created');
+    one(dialog, e => e.tag === 'button' && textOf(e) === 'Cancel').dispatch('click');
+    one(dialog, e => e.getAttribute('data-action') === 'close-dialog').dispatch('click');
+    let prevented = false;
+    dialog.dispatch('cancel', { preventDefault() { prevented = true; } });
+    assert.ok(dialog.open, 'Cancel and Close wait for the save');
+    assert.ok(prevented, 'Escape waits for the save');
+    dom.go('#/locations');
+    await settle();
+    assert.equal(dialog.open, false, 'a route change still closes the dialog');
+    release();
+    await until(() => dom.app.state.items.length === before + 1, 'the new sermon is listed once the save settles');
+    await settle();
+    assert.match(dom.hash(), /^#\/locations$/, 'the finished save does not navigate away from the page the person moved to');
+  } finally { f.db.close(); }
+});
+
 test('a location whose thumbnail upload failed is still listed after the dialog is closed', async () => {
   const f = await fixture();
   try {
@@ -2182,6 +2215,19 @@ const recording = (f, actor) => {
 };
 const flipArchived = (dom, on) => { const box = archivedSwitchOf(dom); box.checked = on; box.dispatch('change'); };
 
+test('Include archived: a failed reload of the counts says so, without claiming anything was saved', async () => {
+  const f = await fixture();
+  try {
+    const real = realApi(f, 'editor');
+    const api = { ...real, get: path => (/include_archived=true/.test(path) ? Promise.reject(new ApiError(500, 'server_error')) : real.get(path)) };
+    const dom = await mountApp(f, 'editor', { hash: '#/library', api });
+    flipArchived(dom, true);
+    await until(() => textOf(dom.toast).length > 0, 'a message appears');
+    assert.match(textOf(dom.toast), /counts could not be reloaded/);
+    assert.doesNotMatch(textOf(dom.toast), /Saved/);
+  } finally { f.db.close(); }
+});
+
 test('Include archived: a labelled switch, off by default, drives Library counts and history through include_archived', async () => {
   const f = await fixture();
   try {
@@ -2296,7 +2342,7 @@ function pagedPlaces(real, { total, pageSize = 250, field = true } = {}) {
 }
 const fakeApi = (pages, extra = {}) => ({
   get: async path => {
-    if (/\/places\?/.test(path)) return pages(path);
+    if (/\/places(\?|$)/.test(path)) return pages(path);
     return /\/sermons/.test(path) ? { sermons: [] } : /\/events/.test(path) ? { events: [] } : extra;
   }
 });
@@ -2331,12 +2377,20 @@ test('a places answer without next_cursor, or with null, is the whole list in on
   }
 });
 
-test('a repeating cursor, an endless chain or a failing page is an error, never a short list that looks complete', async () => {
-  const stuck = createLibraryClient(fakeApi(() => ({ places: [syntheticPlace(1)], next_cursor: 'same' })), 'w');
-  await assert.rejects(() => stuck.loadPlaces(), /did not end/);
+test('a repeating cursor or an endless chain is an error after a bounded number of requests, never a short list', async () => {
+  let stuckAsked = 0;
+  const stuck = createLibraryClient(fakeApi(() => { stuckAsked++; return { places: [syntheticPlace(stuckAsked)], next_cursor: 'same' }; }), 'w');
+  await assert.rejects(() => stuck.loadPlaces(), IncompleteListError);
+  assert.equal(stuckAsked, 2, 'the repeated cursor is asked once more, then the loop stops');
   let n = 0;
   const endless = createLibraryClient(fakeApi(() => ({ places: [syntheticPlace(++n)], next_cursor: 'c' + n })), 'w');
-  await assert.rejects(() => endless.loadPlaces(), /did not end/);
+  await assert.rejects(() => endless.loadPlaces(), IncompleteListError);
+  assert.equal(n, 10000, 'an endless chain is cut off at the page limit, far past 60');
+  let sermonPages = 0;
+  const fullPage = Array(100).fill({ id: 's' }); // a server that answers every offset with a full page never ends the list
+  const endlessRows = createLibraryClient({ get: async path => /\/places/.test(path) ? { places: [] } : /\/sermons/.test(path) ? (sermonPages++, { sermons: fullPage }) : { events: [] } }, 'w');
+  await assert.rejects(() => endlessRows.loadLibrary(), IncompleteListError);
+  assert.equal(sermonPages, 1001, 'offsets 0 to 100000, the highest the server accepts, then an error rather than a 400');
   let page = 0;
   const failing = createLibraryClient(fakeApi(() => { if (++page === 2) throw new ApiError(500, 'server_error'); return { places: [syntheticPlace(1)], next_cursor: 'next' }; }), 'w');
   await assert.rejects(() => failing.listPlaces(), ApiError);

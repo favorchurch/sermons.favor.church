@@ -230,14 +230,34 @@ test('filtered to no match, the page says so and offers Clear filters (and Clear
   controls.search.dispatch('input', { target: controls.search });
   assert.equal(names(page).length, 0);
   assert.match(textOf(page), /No locations match your filters/);
-  const buttons = all(page, e => e.tag === 'button').map(e => textOf(e).trim());
-  assert.ok(buttons.includes('Clear filters') && buttons.includes('Clear search'));
-  all(page, e => e.tag === 'button' && textOf(e).trim() === 'Clear search').at(0).dispatch('click');
+  // The buttons inside the empty state itself, not the toolbar's Clear filters.
+  const emptyButtons = () => all(one(page, e => e.hasClass('state-empty')), e => e.tag === 'button');
+  assert.deepEqual(emptyButtons().map(e => textOf(e).trim()), ['Clear search', 'Clear filters']);
+  emptyButtons().find(e => textOf(e).trim() === 'Clear search').dispatch('click');
   assert.deepEqual(names(page), ['Lakeside Hall']);
   choose(controls.continent, '');
   assert.equal(names(page).length, 6);
   assert.deepEqual(calls.at(-1), NO_FILTERS);
 });
+
+test('the empty state\'s own Clear filters resets every filter and keeps the search', () => {
+  const { page, calls } = mountPage();
+  const controls = filterControls(page);
+  choose(controls.continent, 'oceania');
+  controls.search.value = 'riverbend';
+  controls.search.dispatch('input', { target: controls.search });
+  assert.equal(names(page).length, 0);
+  const clear = all(one(page, e => e.hasClass('state-empty')), e => e.tag === 'button').find(e => textOf(e).trim() === 'Clear filters');
+  clear.dispatch('click');
+  assert.deepEqual(names(page), ['Riverbend Chapel'], 'every filter is cleared, the search still applies');
+  assert.equal(controls.search.value, 'riverbend');
+  assert.deepEqual(calls.at(-1), NO_FILTERS);
+});
+
+// The sermon page loads its sermon after the route renders: wait until its back navigation is drawn.
+const sermonNavDrawn = async dom => {
+  for (let i = 0; i < 200 && !all(dom.root, e => e.hasClass('crumb-link') || e.hasClass('back-link')).some(e => /Library/.test(textOf(e))); i++) await new Promise(r => setTimeout(r, 10));
+};
 
 // The whole app, against the real API handler and an in-memory database.
 async function mountApp(f, { hash }) {
@@ -261,6 +281,7 @@ async function mountApp(f, { hash }) {
   });
   dom.go = next => { current = next; app.render(); };
   dom.hash = () => current;
+  dom.app = app;
   document.body.append(dom.root);
   await app.start();
   await app.idle();
@@ -289,6 +310,14 @@ test('the app keeps the filters in the address without redrawing, and Back from 
     dom.go('#/locations/' + ids.place1);
     const back = one(dom.root, e => e.hasClass('back-link'));
     assert.equal(back.getAttribute('href'), filtered, 'the location page links back to the filtered list');
+    // The sermon page links back to the same filtered list, from its location crumb and from its plain back link.
+    dom.go(`#/sermons/${ids.sermon1}?loc=${ids.place1}`);
+    await sermonNavDrawn(dom);
+    const libraryCrumb = one(dom.root, e => e.hasClass('crumb-link') && /Library/.test(textOf(e)));
+    assert.equal(libraryCrumb.getAttribute('href'), filtered, 'the sermon crumb links back to the filtered list');
+    dom.go(`#/sermons/${ids.sermon1}`);
+    await sermonNavDrawn(dom);
+    assert.equal(one(dom.root, e => e.hasClass('back-link')).getAttribute('href'), filtered, 'the sermon back link keeps the filters');
     dom.go(filtered);
     controls = filterControls(dom.root);
     assert.deepEqual(names(dom.root), ['Harbor Chapel']);
