@@ -67,6 +67,7 @@ function realApi(f, actor, calls = [], { intercept = null } = {}) {
 }
 
 async function mountApp(f, actor, { hash = '', layout = 'original', api = realApi(f, actor) } = {}) {
+  f.db.execute('UPDATE user_accounts SET layout_theme = ?', [layout]);
   const document = new FakeDocument();
   document.documentElement = new FakeElement(document, 'html');
   document.documentElement.setAttribute('data-layout', layout);
@@ -205,9 +206,12 @@ test('detail reads the API\'s locations[] (place, dates, version_label), not the
   assert.deepEqual(groups.map(g => g.getAttribute('data-history-place')), [x.hill]);
   const text = textOf(groups[0]);
   assert.match(text, /Renamed Hall/);
-  assert.match(text, /Feb 3, 2031/);
-  assert.match(text, /Jan 2, 2030/);
-  assert.match(text, /Version: Label From Locations/);
+  const items = all(groups[0], e => e.hasClass('timeline-item'));
+  assert.equal(items.length, 2);
+  assert.match(textOf(items[0]), /Feb 3, 2031/);
+  assert.match(textOf(items[0]), /Version: Label From Locations/);
+  assert.match(textOf(items[1]), /Jan 2, 2030/);
+  assert.doesNotMatch(textOf(items[1]), /Version:|null|undefined/);
   assert.match(text, /2 preachings/);
   assert.match(textOf(dom.root), /Preaching history \(2\)/);
   assert.match(textOf(dom.root), /1 location\b/);
@@ -267,6 +271,9 @@ test('location history: an occasion with no version says so, and rows and covers
     switcher.dispatch('click');
     await until(() => dom.root.querySelector(selector), view + ' shown');
     assert.match(textOf(dom.root.querySelector(selector)), /Version: Guest notes/);
+    const archivedItem = all(dom.root.querySelector(selector), e => /Archived Hope/.test(textOf(e)) && (e.tag === 'article' || e.tag === 'li'))[0];
+    assert.ok(archivedItem, view + ' includes the archived sermon');
+    assert.doesNotMatch(textOf(archivedItem), /Version:|null|undefined/, view + ' omits Version: when an occasion has none');
   }
 }));
 
@@ -310,10 +317,17 @@ test('merge: Owner, Admin and Editor see Merge into…, a Viewer does not and th
   assert.match(textOf(viewer.root), /View-only access/);
   const refused = await f.call('POST', f.w(`/sermons/${x.dup}/merge`), 'viewer', { target_sermon_id: ids.sermon1, dry_run: true });
   assert.equal(refused.status, 403);
-  // The themed layout shows the same action to Editors only.
-  const themed = await mountApp(f, 'editor', { hash: sermonHash(x.dup), layout: 'a' });
-  await until(() => /copy/.test(detailTitle(themed)), 'themed detail');
-  assert.equal(byAction(themed.root, 'merge-sermon').length, 1);
+  for (const layout of ['a', 'c']) {
+    const themed = await mountApp(f, 'editor', { hash: sermonHash(x.dup), layout });
+    await until(() => /copy/.test(detailTitle(themed)), 'themed editor detail ' + layout);
+    assert.equal(themed.document.documentElement.getAttribute('data-layout'), layout);
+    assert.equal(byAction(themed.root, 'merge-sermon').length, 1, 'editor sees merge in layout ' + layout);
+    const themedViewer = await mountApp(f, 'viewer', { hash: sermonHash(x.dup), layout });
+    await until(() => /copy/.test(detailTitle(themedViewer)), 'themed viewer detail ' + layout);
+    assert.equal(themedViewer.document.documentElement.getAttribute('data-layout'), layout);
+    assert.equal(byAction(themedViewer.root, 'merge-sermon').length, 0, 'viewer sees no merge in layout ' + layout);
+    assert.match(textOf(themedViewer.root), /View-only access/);
+  }
 }));
 
 test('merge: the preview lists what moves, nothing is written until confirm, and confirm lands on the survivor with every location', () => withFixture(async f => {
@@ -421,6 +435,9 @@ test('merge: a refused merge shows the plain message, keeps the dialog open and 
   one(dialog, e => e.tag === 'form').dispatch('submit');
   await until(() => /changed while you were working/.test(textOf(dialog)), 'the error is shown');
   assert.match(textOf(one(dialog, e => e.hasClass('form-error'))), /Show what will change again, then confirm/);
+  assert.ok(buttons(dialog, 'Merge sermons')[0].hasAttribute('disabled'), 'sermon_changed disables Merge sermons until a fresh preview');
+  assert.equal(all(dialog, e => e.hasClass('impact')).length, 0, 'stale preview is cleared');
+  assert.equal(one(dialog, e => e.hasAttribute('data-merge-gate')).hasAttribute('hidden'), false, 'gate hint returns');
   assert.ok(!noDialog(dom), 'the dialog stays open');
   assert.equal(dom.hash(), sermonHash(x.dup), 'still on the duplicate');
   assert.equal(f.db.query('SELECT COUNT(*) AS n FROM sermon_merges')[0].n, 0);
@@ -446,6 +463,7 @@ test('merge: confirming without a preview of the chosen target is refused and wr
   // Enter in the form submits it even though the button is disabled.
   one(dialog, e => e.tag === 'form').dispatch('submit');
   await until(() => /Show what will change first/.test(textOf(dialog)), 'asked to preview first');
+  assert.ok(buttons(dialog, 'Merge sermons')[0].hasAttribute('disabled'), 'submitting without a preview leaves Merge sermons disabled');
   assert.ok(!noDialog(dom));
   assert.equal(calls.filter(c => /\/merge/.test(c)).length, 0, 'no merge request, not even a dry run');
   assert.equal(f.db.query('SELECT COUNT(*) AS n FROM sermon_merges')[0].n, 0);
@@ -516,6 +534,124 @@ test('merge: a target that vanished is a plain not-found message in the dialog',
   buttons(dialog, 'Show what will change')[0].dispatch('click');
   await until(() => /no longer exists/.test(textOf(dialog)), 'the not-found message');
   assert.ok(buttons(dialog, 'Merge sermons')[0].hasAttribute('disabled'));
+}));
+
+test('merge: stale preview is cleared on preview failure or target_archived/sermon_merged, and in-flight target changes do not leave stale state', () => withFixture(async f => {
+  let rejectNextPreview = false;
+  let rejectPreviewResolve = null;
+  let mergeRefusal = null;
+  let holdMerge = null;
+  const intercept = (path, init) => {
+    if (init.method === 'POST' && /\/merge$/.test(path) && /"dry_run":true/.test(init.body || '')) {
+      if (rejectNextPreview) {
+        rejectNextPreview = false;
+        return new Response(JSON.stringify({ error: 'preview_error' }), { status: 500, headers: { 'content-type': 'application/json' } });
+      }
+      if (rejectPreviewResolve) {
+        const wait = rejectPreviewResolve;
+        rejectPreviewResolve = null;
+        return wait;
+      }
+    }
+    if (init.method === 'POST' && /\/merge$/.test(path) && !/"dry_run":true/.test(init.body || '')) {
+      if (holdMerge) {
+        const wait = holdMerge;
+        holdMerge = null;
+        return wait;
+      }
+      if (mergeRefusal) {
+        const code = mergeRefusal;
+        mergeRefusal = null;
+        return new Response(JSON.stringify({ error: code }), { status: 409, headers: { 'content-type': 'application/json' } });
+      }
+    }
+    return null;
+  };
+  const dom = await mountApp(f, 'owner', { hash: sermonHash(x.dup), api: realApi(f, 'owner', [], { intercept }) });
+  await until(() => /copy/.test(detailTitle(dom)), 'the duplicate detail');
+  const dialog = await previewMerge(dom);
+  const submit = buttons(dialog, 'Merge sermons')[0];
+  const gate = one(dialog, e => e.hasAttribute('data-merge-gate'));
+  const select = one(dialog, e => e.tag === 'select');
+
+  // 1. Failing a second dry-run on an already-previewed target clears the stale preview and disables Merge sermons.
+  rejectNextPreview = true;
+  buttons(dialog, 'Show what will change')[0].dispatch('click');
+  await until(() => /Something went wrong/.test(textOf(dialog)), 'preview error shown');
+  assert.ok(submit.hasAttribute('disabled'), 'submit disabled after failed re-preview');
+  assert.equal(all(dialog, e => e.hasClass('impact')).length, 0, 'prior impact box cleared');
+  assert.equal(gate.hasAttribute('hidden'), false, 'gate hint shown again');
+
+  // 2. target_archived or sermon_merged on confirm also clears the preview and disables Merge sermons.
+  for (const code of ['target_archived', 'sermon_merged']) {
+    buttons(dialog, 'Show what will change')[0].dispatch('click');
+    await until(() => all(dialog, e => e.hasClass('impact')).length === 1, 're-previewed before ' + code);
+    mergeRefusal = code;
+    one(dialog, e => e.tag === 'form').dispatch('submit');
+    await until(() => !one(dialog, e => e.hasClass('form-error')).hasAttribute('hidden'), code + ' error shown');
+    assert.ok(submit.hasAttribute('disabled'), code + ' disables Merge sermons');
+    assert.equal(all(dialog, e => e.hasClass('impact')).length, 0, code + ' clears preview');
+    assert.equal(gate.hasAttribute('hidden'), false, code + ' brings gate hint back');
+  }
+
+  // 3. Changing selection while preview is in flight suppresses its late rejection.
+  let finishPreview;
+  rejectPreviewResolve = new Promise(resolve => { finishPreview = resolve; });
+  select.value = ids.sermon1;
+  select.dispatch('change');
+  buttons(dialog, 'Show what will change')[0].dispatch('click');
+  select.value = '';
+  select.dispatch('change');
+  finishPreview(new Response(JSON.stringify({ error: 'preview_error' }), { status: 500, headers: { 'content-type': 'application/json' } }));
+  await settle();
+  assert.equal(one(dialog, e => e.hasClass('form-error')).hasAttribute('hidden'), true, 'stale preview error is ignored after selection changed');
+
+  // 4. While merge confirm is in flight, target select and preview button are disabled, and even a programmatic change keeps submit disabled on failure.
+  select.value = ids.sermon1;
+  select.dispatch('change');
+  buttons(dialog, 'Show what will change')[0].dispatch('click');
+  await until(() => all(dialog, e => e.hasClass('impact')).length === 1, 'preview ready before in-flight confirm');
+  let finishMerge;
+  holdMerge = new Promise(resolve => { finishMerge = resolve; });
+  one(dialog, e => e.tag === 'form').dispatch('submit');
+  assert.ok(select.hasAttribute('disabled'), 'select disabled while confirm is in flight');
+  assert.ok(buttons(dialog, 'Show what will change')[0].hasAttribute('disabled'), 'preview button disabled while confirm is in flight');
+  select.value = '';
+  select.dispatch('change');
+  finishMerge(new Response(JSON.stringify({ error: 'preview_error' }), { status: 500, headers: { 'content-type': 'application/json' } }));
+  await until(() => !select.hasAttribute('disabled'), 'controls re-enabled after confirm settles');
+  assert.ok(submit.hasAttribute('disabled'), 'submit stays disabled when selection changed mid-flight');
+}));
+
+test('detail: missing event in preaching_events is ignored safely, and merge impact marks an unknown non-null place_id as Unknown location', () => withFixture(async f => {
+  const rewrite = async (path) => {
+    const real = await handleRequest(new Request(origin + path, { method: 'GET', headers: { cookie: SESSION_COOKIE + '=' + f.tokens.owner } }), f.env);
+    const body = await real.json();
+    body.preaching_events = [];
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const intercept = path => new RegExp(`/sermons/${ids.sermon1}$`).test(path) ? rewrite(path) : null;
+  const dom = await mountApp(f, 'owner', { hash: sermonHash(ids.sermon1), api: realApi(f, 'owner', [], { intercept }) });
+  await until(() => detailTitle(dom) === 'Alpha Hope Sermon', 'detail rendered');
+  byAction(dom.root, 'edit-event')[0].dispatch('click');
+  await settle();
+  assert.ok(noDialog(dom), 'missing preaching_event does not open or crash edit dialog');
+
+  // Unknown non-null place_id in merge preview says Unknown location, while null place_id says No location.
+  const previewStub = (path, init) => {
+    if (init.method === 'POST' && /\/merge$/.test(path) && /"dry_run":true/.test(init.body || '')) {
+      return new Response(JSON.stringify({
+        events_to_move: [{ id: 'e1', place_id: uuid('a', 99) }, { id: 'e2', place_id: null }],
+        versions_to_move: [], references_to_move: [], references_kept_on_source: []
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return null;
+  };
+  const dom2 = await mountApp(f, 'owner', { hash: sermonHash(x.dup), api: realApi(f, 'owner', [], { intercept: previewStub }) });
+  await until(() => /copy/.test(detailTitle(dom2)), 'dup rendered');
+  const dialog2 = await previewMerge(dom2);
+  const impactText = textOf(one(dialog2, e => e.hasClass('impact')));
+  assert.match(impactText, /Unknown location, No location/);
 }));
 
 

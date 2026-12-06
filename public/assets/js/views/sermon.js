@@ -115,7 +115,7 @@ function preachingSummary({ sermon, route = {}, editEvent }) {
   return {
     groups,
     total: groups.reduce((sum, group) => sum + group.dates.length, 0),
-    editEvent: editEvent && (id => editEvent(events.get(id)))
+    editEvent: editEvent && (id => { const event = events.get(id); if (event) editEvent(event); })
   };
 }
 

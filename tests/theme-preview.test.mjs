@@ -312,6 +312,12 @@ test('the save-error fixture lets the merge dry run through and fails the confir
       assert.equal(confirm.status, 500, `confirm refused: ${body}`);
       assert.deepEqual(await confirm.json(), { error: 'preview_error' });
     }
+    const graceAfter = await (await apiGet(base, `/sermons/${GRACE}`, 'save-error')).json();
+    assert.equal(graceAfter.preaching_events.length, 5, 'no preaching moved on failed confirm');
+    const draftAfter = await apiGet(base, `/sermons/${DRAFT}`, 'save-error');
+    assert.equal(draftAfter.status, 200);
+    assert.equal(draftAfter.redirected, false, 'draft was not hidden/redirected');
+    assert.equal((await draftAfter.json()).id, DRAFT);
     const other = await fetch(`${base}/api/workspaces/${W1}/sermons/${DRAFT}`, { method: 'PATCH', headers: { 'content-type': 'application/json', cookie: 'sb_preview=save-error' }, body: JSON.stringify({ title: 'X' }) });
     assert.equal(other.status, 500, 'other writes are still refused');
     assert.equal(previewModule.isSermonMergePreview('POST', `/api/workspaces/${W1}/sermons/${DRAFT}/merge`, Buffer.from('{"dry_run":"true"}')), false, 'only a boolean true');

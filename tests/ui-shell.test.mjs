@@ -65,7 +65,7 @@ class FakeElement {
   querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
 }
 class FakeDocument {
-  constructor() { this.body = new FakeElement(this, 'body'); this.activeElement = this.body; this.title = ''; }
+  constructor() { this.body = new FakeElement(this, 'body'); this.documentElement = new FakeElement(this, 'html'); this.activeElement = this.body; this.title = ''; }
   createElement(tag) { return new FakeElement(this, tag); }
   createTextNode(text) { return new FakeText(text); }
   make(tag) { return this.createElement(tag); }
@@ -656,8 +656,10 @@ function realApi(f, actor) {
   return createApi({ fetchImpl });
 }
 
-async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = '2026-11-13' } = {}) {
+async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = '2026-11-13', layout = 'original', storage = { get: () => null, set() {} } } = {}) {
+  if (layout !== 'original') f.db.execute('UPDATE user_accounts SET layout_theme = ?', [layout]);
   const document = new FakeDocument();
+  document.documentElement.setAttribute('data-layout', layout);
   globalThis.document = document;
   const dom = { document, root: document.make('main'), header: document.make('header'), announcer: document.make('div'), toast: document.make('div') };
   let current = hash;
@@ -665,7 +667,7 @@ async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = 
   app = createApp({
     api, root: dom.root, headerRoot: dom.header, announcer: dom.announcer, toastRoot: dom.toast,
     getHash: () => current, setHash: next => { current = next; app.render(); },
-    storage: { get: () => null, set() {} }, today: () => today,
+    storage, today: () => today, initialLayout: layout,
     navigate: url => { dom.navigated = url; }
   });
   dom.go = next => { current = next; app.render(); };
@@ -2197,21 +2199,47 @@ test('Include archived: search shows the same switch and sends include_archived,
   } finally { f.db.close(); }
 });
 
-test('U23, U25, U26: Edit never wraps in the history table, the rail only animates after a toggle, and dialog buttons stay pinned at every width', () => {
+test('U23, U25, U26: Edit never wraps in the history table, the rail only animates after a toggle, and dialog buttons stay pinned at every width', async () => {
   const strip = text => text.replace(/\/\*[\s\S]*?\*\//g, '');
   const read = path => strip(readFileSync(join(root, 'public/assets', path), 'utf8'));
   const app = read('app.css');
   const layout = read('themes/layout.css');
-  const shell = readFileSync(join(root, 'public/assets/js/views/shell.js'), 'utf8');
+  const extractMedia = (css, query) => {
+    const start = css.indexOf(query);
+    assert.notEqual(start, -1, query + ' exists');
+    const open = css.indexOf('{', start);
+    let depth = 1;
+    let i = open + 1;
+    for (; i < css.length && depth > 0; i++) {
+      if (css[i] === '{') depth++;
+      else if (css[i] === '}') depth--;
+    }
+    return css.slice(open + 1, i - 1);
+  };
   // U23: the Edit label in the Actions column stays on one line.
   assert.match(app, /\.history-table \.sermon-edit-btn\s*\{[^}]*white-space:\s*nowrap/);
   // U25: a stored "expanded" choice is applied at start-up without a slide; only the person's own toggle opts in to the motion.
   assert.match(layout, /html\[data-layout="a"\]\[data-rail-motion\] \.theme-rail[^{]*\{[^}]*transition:/);
-  assert.doesNotMatch(layout, /html\[data-layout="a"\] \.theme-rail,[^{]*\{[^}]*transition:/);
-  assert.match(shell, /setAttribute\('data-rail-motion', ''\);\s*applyRail\(next\)/);
-  assert.doesNotMatch(readFileSync(join(root, 'public/assets/js/main.js'), 'utf8'), /data-rail-motion/);
+  assert.doesNotMatch(layout, /html\[data-layout="a"\](?!\[data-rail-motion\])[^}]*\.theme-rail[^{]*\{[^}]*transition:/);
+  const realStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const stored = new Map([['sb_rail', 'expanded']]);
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: k => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, String(v)) } });
+  const f = await fixture();
+  try {
+    const dom = await mountApp(f, 'owner', { hash: '#/library', layout: 'a' });
+    assert.equal(dom.document.documentElement.getAttribute('data-rail'), 'expanded', 'stored expanded state is restored on startup');
+    assert.equal(dom.document.documentElement.hasAttribute('data-rail-motion'), false, 'startup restore does not enable rail transition motion');
+    const toggle = one(dom.header, e => e.getAttribute('data-action') === 'toggle-rail');
+    toggle.dispatch('click');
+    assert.equal(dom.document.documentElement.hasAttribute('data-rail-motion'), true, 'clicking toggle opts into rail transition motion');
+    assert.equal(dom.document.documentElement.getAttribute('data-rail'), 'collapsed');
+  } finally {
+    f.db.close();
+    if (realStorage) Object.defineProperty(globalThis, 'localStorage', realStorage);
+    else delete globalThis.localStorage;
+  }
   // U26: the form message and the Cancel and Save buttons are sticky on a phone (the 720px block) and on desktop (min-width 721px).
   const pinned = /\.dialog-footer\s*\{[^}]*position:\s*sticky;[^}]*bottom:/;
-  assert.match(app, new RegExp('@media \\(min-width: 721px\\)\\s*\\{\\s*' + pinned.source));
-  assert.match(app.slice(app.indexOf('@media (max-width: 720px)')), pinned);
+  assert.match(extractMedia(app, '@media (min-width: 721px)'), pinned);
+  assert.match(extractMedia(app, '@media (max-width: 720px)'), pinned);
 });

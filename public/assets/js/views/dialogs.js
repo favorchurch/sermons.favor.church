@@ -27,7 +27,7 @@ export function actions(dialogApi, submitLabel, { danger = false, cancelFirst = 
 }
 
 /** Wire a form: run `save`, map failures to inline messages, close on success. */
-export function wireForm({ form, submit, formError, fields, save, dialog, onDone }) {
+export function wireForm({ form, submit, formError, fields, save, dialog, onDone, onError }) {
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (form.getAttribute('aria-busy') === 'true') return; // a save is already running: Enter must not send it twice
@@ -47,6 +47,7 @@ export function wireForm({ form, submit, formError, fields, save, dialog, onDone
       if (status) status.textContent = '';
       submit.removeAttribute('disabled');
       form.removeAttribute('aria-busy');
+      onError?.(error);
       if (error instanceof Handled) return;
       const named = error instanceof ApiError && error.field && fields[error.field];
       if (named) { named.setError(describeError(error)); named.control.focus(); }
@@ -725,7 +726,7 @@ function sermonImpactBox(impact, source, target, places) {
   const versions = impact.versions_to_move || [];
   const references = impact.references_to_move || [];
   const kept = impact.references_kept_on_source || [];
-  const placeNames = [...new Set(events.map(e => places.find(p => p.id === e.place_id)?.display_name || 'No location'))];
+  const placeNames = [...new Set(events.map(e => e.place_id ? (places.find(p => p.id === e.place_id)?.display_name || 'Unknown location') : 'No location'))];
   const renamed = versions.filter(v => v.renamed);
   // The summary comes first so it is on screen without scrolling inside a short phone dialog; the detailed list follows.
   return h('div', { class: 'impact', role: 'status', 'data-impact': '' },
@@ -770,8 +771,14 @@ export function mergeSermonDialog({ client, sermon, others, places = [], onDone 
   const gate = h('p', { class: 'hint', 'data-merge-gate': '' }, 'Merge sermons turns on after you choose a sermon and show what will change.');
   let previewed = null;
   let merged = null;
-  const reset = () => { previewed = null; preview.replaceChildren(); submit.setAttribute('disabled', ''); setHidden(gate, false); formError.setAttribute('hidden', ''); };
-  target.control.addEventListener('change', reset);
+  const clearPreview = ({ keepError = false } = {}) => {
+    previewed = null;
+    preview.replaceChildren();
+    submit.setAttribute('disabled', '');
+    setHidden(gate, false);
+    if (!keepError) formError.setAttribute('hidden', '');
+  };
+  target.control.addEventListener('change', () => clearPreview());
   previewButton.addEventListener('click', async () => {
     const chosen = target.control.value;
     target.setError('');
@@ -786,6 +793,8 @@ export function mergeSermonDialog({ client, sermon, others, places = [], onDone 
       submit.removeAttribute('disabled');
       setHidden(gate, true);
     } catch (error) {
+      if (target.control.value !== chosen) return;
+      clearPreview({ keepError: true });
       formError.textContent = describeError(error);
       setHidden(formError, false);
     } finally { previewButton.removeAttribute('disabled'); }
@@ -799,7 +808,19 @@ export function mergeSermonDialog({ client, sermon, others, places = [], onDone 
     form, submit, formError, dialog: opened, onDone: () => onDone?.(merged), fields: { target_sermon_id: target },
     save: async () => {
       if (!previewed || previewed !== target.control.value) { target.setError('Show what will change first.'); throw new Handled(); }
-      merged = await client.mergeSermon(sermon.id, previewed);
+      target.control.setAttribute('disabled', '');
+      previewButton.setAttribute('disabled', '');
+      try {
+        merged = await client.mergeSermon(sermon.id, previewed);
+      } finally {
+        target.control.removeAttribute('disabled');
+        previewButton.removeAttribute('disabled');
+      }
+    },
+    onError: error => {
+      // Only a transient failure keeps the preview ready for one-click retry; a changed target or stale state requires a fresh dry run.
+      const stale = error instanceof ApiError && ['sermon_changed', 'target_archived', 'sermon_merged'].includes(error.code);
+      if (stale || !previewed || previewed !== target.control.value) clearPreview({ keepError: true });
     }
   });
   return opened;
