@@ -415,18 +415,21 @@ export function libraryPage(ctx) {
   function refresh() {
     const filterLabels = syncFilters();
     const query = state.locationQuery || '';
-    const shown = filterAndSortLocations(allLocations, {
-      query,
-      sort: state.locationSort || DEFAULT_LOCATION_SORT,
-      filters
-    });
+    // The sermon stage runs only with a typed search, and not in a workspace with nothing in it.
+    const stage = sermons && cleanQuery(query) && allLocations.length ? sermons.status(query, state.includeArchived) : { phase: 'idle' };
+    const sort = state.locationSort || DEFAULT_LOCATION_SORT;
+    // Once the workspace-scoped search has answered, its `locations` are the Locations group (the page's place
+    // filters and sort still apply). Until then, and when it cannot run, the page filters the loaded directory.
+    const answered = stage.phase === 'ready' && Array.isArray(stage.data?.locations);
+    const byId = new Map(allLocations.map(loc => [loc.id, loc]));
+    const shown = answered
+      ? filterAndSortLocations(stage.data.locations.map(hit => byId.get(hit.place_id)).filter(Boolean), { sort, filters })
+      : filterAndSortLocations(allLocations, { query, sort, filters });
     const active = activeFilterCount();
     filtersCount.textContent = String(active);
     if (active) filtersCount.removeAttribute('hidden'); else filtersCount.setAttribute('hidden', '');
     filtersButton.setAttribute('aria-label', active ? `Filters, ${active} active` : 'Filters');
     sheetDone.textContent = `Show ${plural(shown.length, 'location')}`;
-    // The sermon stage runs only with a typed search, and not in a workspace with nothing in it.
-    const stage = sermons && cleanQuery(query) && allLocations.length ? sermons.status(query, state.includeArchived) : { phase: 'idle' };
     const withSermons = stage.phase !== 'idle';
     const sermonPart = withSermons ? sermonsGroup(stage, shown, query) : { node: null, hits: [], note: '' };
 
