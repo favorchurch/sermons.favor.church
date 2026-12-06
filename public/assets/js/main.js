@@ -22,6 +22,8 @@ const app = createApp({
   toastRoot: document.getElementById('toast'),
   getHash: () => location.hash,
   setHash: hash => { location.hash = hash; },
+  // Rewrites the address without a hashchange, so the page does not re-render under the person typing.
+  replaceHash: hash => { history.replaceState(history.state, '', hash); },
   today: () => localToday(),
   navigate: url => location.assign(url),
   scrollToTop: () => window.scrollTo(0, 0),

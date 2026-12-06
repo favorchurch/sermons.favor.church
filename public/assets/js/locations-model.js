@@ -2,14 +2,18 @@
 // per-location sermon history grouping, cross-location grouping, and thumbnail validation.
 import { hash } from './covers.js';
 import { parseDay, plural } from './format.js';
+import { countryInfo } from './countries.js';
+import { foldText } from './text.js';
 
 export const NO_LOCATION_ID = 'none';
 export const LOCATION_VIEWS = ['covers', 'rows', 'table'];
 export const LOCATION_SORTS = [
+  ['sermons', 'Most unique sermons'],
   ['recent', 'Recently preached'],
   ['name', 'Location A–Z'],
   ['count', 'Most preachings']
 ];
+export const DEFAULT_LOCATION_SORT = 'sermons';
 
 // Six preset cover palettes matching migration 0010 cover 0..5. All meet WCAG AA contrast.
 export const COVER_PALETTES = ['linen', 'moss', 'sage', 'clay', 'night', 'paper'];
@@ -19,7 +23,7 @@ export const MAX_THUMBNAIL_BYTES = 2 * 1024 * 1024;
 export const THUMBNAIL_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
 const PRECISION_RANK = { exact: 3, needs_review: 3, month: 2, year: 1 };
-const fold = text => String(text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const fold = foldText;
 
 export function emptyFallback() {
   return {
@@ -103,6 +107,66 @@ export function matchesLocationQuery(place, query) {
   return terms.every(term => haystack.includes(term));
 }
 
+// Continent, Country and City filters. A location's continent comes from its country, so a location with
+// no country or an unrecognised one is Unknown at every level, as is a location with no city. Values are
+// the folded text (case, accents and spacing ignored) so one place spelled two ways is one option.
+export const FILTER_LEVELS = ['continent', 'country', 'city'];
+export const UNKNOWN_FILTER = 'unknown';
+export const NO_FILTERS = Object.freeze({ continent: '', country: '', city: '' });
+
+const UNKNOWN_FACET = { value: UNKNOWN_FILTER, label: 'Unknown' };
+const facet = label => (label ? { value: foldText(label), label } : UNKNOWN_FACET);
+
+/** The continent, country and city options a location sits under, each { value, label }. */
+export function locationFacets(place) {
+  const { name, continent } = countryInfo(place?.country);
+  const city = String(place?.city ?? '').replace(/\s+/g, ' ').trim();
+  return { continent: facet(continent), country: facet(name), city: facet(city) };
+}
+
+export function hasLocationFilters(filters) {
+  return FILTER_LEVELS.some(level => Boolean(filters?.[level]));
+}
+
+export function matchesLocationFilters(place, filters) {
+  if (!hasLocationFilters(filters)) return true;
+  const facets = locationFacets(place);
+  return FILTER_LEVELS.every(level => !filters[level] || facets[level].value === filters[level]);
+}
+
+function levelOptions(list, level) {
+  const found = new Map();
+  for (const place of list) {
+    const { value, label } = locationFacets(place)[level];
+    const option = found.get(value);
+    if (option) option.count += 1;
+    else found.set(value, { value, label, count: 1 });
+  }
+  const byLabel = (a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }) || a.value.localeCompare(b.value);
+  const unknown = found.get(UNKNOWN_FILTER);
+  found.delete(UNKNOWN_FILTER);
+  return [...found.values()].sort(byLabel).concat(unknown ? [unknown] : []);
+}
+
+/**
+ * The options each filter offers: every continent present, then only the countries inside the chosen
+ * continent, then only the cities inside the chosen continent and country. Unknown is listed last.
+ * Selections that no longer fit (a country outside the chosen continent, a stale address) are dropped
+ * from `filters`, so the returned selection is always valid.
+ */
+export function locationFilterOptions(list, filters) {
+  const places = list || [];
+  const continent = levelOptions(places, 'continent');
+  const picked = { continent: '', country: '', city: '' };
+  picked.continent = continent.some(option => option.value === filters?.continent) ? filters.continent : '';
+  const country = levelOptions(places.filter(place => matchesLocationFilters(place, picked)), 'country');
+  picked.country = country.some(option => option.value === filters?.country) ? filters.country : '';
+  const inCountry = places.filter(place => matchesLocationFilters(place, picked));
+  const city = levelOptions(inCountry, 'city');
+  picked.city = city.some(option => option.value === filters?.city) ? filters.city : '';
+  return { options: { continent, country, city }, filters: picked };
+}
+
 function compareDatedDesc(aDate, aPrec, bDate, bPrec) {
   const aValid = Boolean(parseDay(aDate) && aPrec !== 'unknown');
   const bValid = Boolean(parseDay(bDate) && bPrec !== 'unknown');
@@ -115,14 +179,19 @@ function compareDatedDesc(aDate, aPrec, bDate, bPrec) {
 }
 
 /**
- * Filter and sort locations. Most preachings is strictly by count, the No location fallback included;
- * the recent and name sorts keep the fallback at the end.
+ * Filter and sort locations. The count sorts (Most unique sermons, the default, and Most preachings) are
+ * strictly by count, the No location fallback included; the recent and name sorts keep the fallback at the end.
  */
-export function filterAndSortLocations(list, { query = '', sort = 'recent' } = {}) {
-  const shown = (list || []).filter(place => matchesLocationQuery(place, query));
+export function filterAndSortLocations(list, { query = '', sort = DEFAULT_LOCATION_SORT, filters } = {}) {
+  const shown = (list || []).filter(place => matchesLocationQuery(place, query) && matchesLocationFilters(place, filters));
   const byName = (a, b) => a.display_name.localeCompare(b.display_name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id);
   const fallbackLast = (a, b) => Number(Boolean(a.isFallback)) - Number(Boolean(b.isFallback));
   return shown.sort((a, b) => {
+    if (sort === 'sermons') {
+      return (b.sermon_count - a.sermon_count) || (b.event_count - a.event_count) ||
+        compareDatedDesc(a.last_preached_on, a.last_date_precision, b.last_preached_on, b.last_date_precision) ||
+        fallbackLast(a, b) || byName(a, b);
+    }
     if (sort === 'count') {
       return (b.event_count - a.event_count) || (b.sermon_count - a.sermon_count) ||
         compareDatedDesc(a.last_preached_on, a.last_date_precision, b.last_preached_on, b.last_date_precision) ||

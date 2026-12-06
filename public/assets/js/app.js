@@ -6,11 +6,11 @@ import { ApiError, describeError } from './api.js';
 import { applyLayout, isLayout, LAYOUT_LABELS, readLayoutCookie } from './layout.js';
 import { createLibraryClient } from './data.js';
 import {
-  LIBRARY_HREF, parseRoute, hrefFor, locationHref, sermonHref, notesHref, cleanQuery, hasLibraryView, hasSearchScope
+  LIBRARY_HREF, libraryHref, parseRoute, hrefFor, locationHref, sermonHref, notesHref, cleanQuery, hasLibraryView, hasSearchScope
 } from './router.js';
 import { createPrefs } from './prefs.js';
 import { summarise } from './library-model.js';
-import { NO_LOCATION_ID, emptyFallback, fallbackLocation } from './locations-model.js';
+import { DEFAULT_LOCATION_SORT, NO_FILTERS, NO_LOCATION_ID, emptyFallback, fallbackLocation } from './locations-model.js';
 import { header, workspaceBar } from './views/shell.js';
 import { hideTip } from './tooltip.js';
 import { libraryPage } from './views/library.js';
@@ -30,14 +30,14 @@ import {
 // Pages whose heading stays on screen while their data loads.
 const LOADING_TITLES = { library: 'Library', locations: 'Locations' };
 
-export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, today, navigate, initialLayout, scrollToTop, prefs = createPrefs({ api }) }) {
+export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, replaceHash = setHash, today, navigate, initialLayout, scrollToTop, prefs = createPrefs({ api }) }) {
   const savedLayout = prefs.get('layout');
   const bootLayout = isLayout(savedLayout) ? savedLayout : isLayout(initialLayout) ? initialLayout : readLayoutCookie();
   const state = {
     phase: 'boot', account: null, workspaces: [], workspaceId: null, role: null,
     layout: bootLayout, layoutSaving: false, layoutError: null,
     items: [], events: [], places: [], fallback: emptyFallback(),
-    locationQuery: '', locationSort: 'recent', manageLocationQuery: '',
+    locationQuery: '', locationSort: DEFAULT_LOCATION_SORT, locationFilters: { ...NO_FILTERS }, manageLocationQuery: '',
     locationView: 'covers', historyView: 'table', historyQueries: {},
     query: '', archive: 'active', sort: 'recent', series: 'all', error: null,
     includeArchived: false // the "Include archived" switch; off until someone turns it on, and not saved
@@ -220,8 +220,18 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     if (!['covers', 'rows', 'table'].includes(next)) return;
     state.locationView = next;
     prefs.set({ locationView: next });
-    if (hasLibraryView(getHash())) setHash(LIBRARY_HREF);
+    if (hasLibraryView(getHash())) setHash(libraryHref(state.locationFilters));
     else render();
+  }
+
+  /**
+   * Keep the Library's continent, country and city filters in the address, so Back from a location (or a
+   * reload) returns to the same list. The address is replaced in place, not pushed, and no render follows:
+   * the page already shows the new filters and keeps its focus.
+   */
+  function setLocationFilters(next) {
+    state.locationFilters = { ...NO_FILTERS, ...next };
+    replaceHash(hrefFor({ name: 'library', view: hasLibraryView(getHash()) ? state.locationView : null, filters: state.locationFilters }));
   }
 
   function setHistoryView(next) {
@@ -244,6 +254,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     if (id === state.workspaceId) return;
     state.workspaceId = id;
     state.locationQuery = '';
+    state.locationFilters = { ...NO_FILTERS };
     state.manageLocationQuery = '';
     state.historyQueries = {};
     state.query = '';
@@ -502,7 +513,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     document.title = `${sermon.title} · Sermon Bank`;
     const done = message => afterWrite(message, sermon.id);
     return sermonPage({
-      sermon, role: state.role, route, places: state.places,
+      sermon, role: state.role, route, places: state.places, libraryHref: libraryHref(state.locationFilters),
       tab: route.tab || 'details', q: route.q,
       notes: route.tab === 'notes' ? notesView(route, sermon) : null,
       edit: () => editSermonDialog({ client, sermon, onSaved: done('Changes saved.') }),
@@ -609,9 +620,10 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       state.locationView = route.view;
       prefs.set({ locationView: route.view });
     }
+    state.locationFilters = { ...NO_FILTERS, ...route.filters };
     return libraryPage({
       state, client, view: route.view, announce, setHash,
-      setLocationView, setIncludeArchived,
+      setLocationView, setLocationFilters, setIncludeArchived,
       addPreaching: () => openAddPreaching(),
       newSermon: () => openNewSermon(),
       newLocation: () => openLocationDialog(null, { openOnCreate: true }),
