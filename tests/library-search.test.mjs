@@ -208,6 +208,7 @@ async function withApp(run, options) {
 test('a query that matches both a location and a sermon shows a Locations group and a Sermons group', async () => {
   await withApp(async (f, seeded, dom) => {
     await type(dom, 'harbor');
+    assert.equal(el(dom, 'results').getAttribute('data-search-phase'), 'ready', 'the capture hook says the answer landed');
     assert.deepEqual(groups(dom), ['locations', 'sermons']);
     assert.deepEqual(cardNames(dom), ['Harbor Chapel']);
     assert.deepEqual(sermonTitles(dom), ['Harbor Draft', 'Harbor Lights'], 'archived is left out by default');
