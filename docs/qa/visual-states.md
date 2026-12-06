@@ -521,7 +521,7 @@ no-location-counts-manage = navigate /?preview=default&preview_layout=a&state=no
 | `settings-layout-focus-top-bar` | The same ring in the Top bar layout, on a card that is not chosen: plain white, no chip, while the chosen card keeps its tint and chip. |
 | `loading-side-rail-library`, `loading-side-rail-locations` | Side rail loading: the Library and Locations heading stays at the top and six skeleton rows fill the full width of the same column. The bars are visible on the white rows. |
 | `loading-top-bar-library` | Top bar loading: heading kept, rows as wide as the page column. |
-| `loading-original-library` | Original loading keeps its own loading skeleton under the original header. |
+| `loading-original-library` | Original loading: the Library heading stays at the top and eight skeleton cards fill the page below it, in the same colour as the side-rail and top-bar bars. |
 | `original-header-one-line` | Original header, Library: on a phone the mark, the Sermon Bank wordmark and the navigation icons share one row and the wordmark never wraps. The Original navigation icons show the same green keyboard focus ring as the other layouts (see `nav-focus-original-*`). |
 | `original-scroll-reset-on-navigation` | Original layout, a long filtered table scrolled down, then Search chosen: Search opens. A full-page capture cannot show the scroll position, so the reset to the top is asserted by `tests/ui-shell.test.mjs` (moving to another page scrolls to the top once) and was measured at both widths (scrollY 1500 before, 0 after). |
 | `top-bar-library-top-padding` | Top bar Library: the heading clears the bar with the same top spacing as the toolbar below it. |
@@ -539,11 +539,12 @@ Screens changed by the places pager and the #35 polish pass. Check each in Origi
 
 - **Library, Locations, Add preaching and a location opened from Search with more than 500 locations.** [Every location is listed, in name order, and the count matches the number of locations in the workspace. The Add preaching location list offers a location past the 500th. Opening a location found by Search shows its history, never Location not found.]
 - **Places list when the server does not page.** [A workspace with a short list loads from one request and looks the same as before.]
-- **Library or Locations while loading (A and C).** [The page heading stays at the top and the loading rows fill the same column below it. The bars are clearly visible on the white rows. Original keeps its own loading screen.]
+- **Library or Locations while loading (A and C).** [The page heading stays at the top and the loading rows fill the same column below it. The bars are clearly visible on the white rows. Original keeps its heading too, with skeleton cards in the same colour as the A and C bars.]
 - **Library toolbar on a phone and at a narrow desktop width.** [The search box shows its whole placeholder and the sort select shows its whole selected option. The sort select is full width on a phone.]
 - **Dates in Quick rows and tables.** [Each date is on one line, at every width.]
 - **Locations table on a phone.** [Each value sits left-aligned under its label, and Edit and Merge are always stacked, one per line, on every row.]
 - **Settings, Layout on a phone.** [Only the chosen card looks selected. Tapping another card does not leave the first one looking selected or hovered. The card with keyboard focus has a green ring.]
+- **Settings, Workspace on a phone.** [The role matrix stacks one ability per block, and each Yes or — sits left-aligned under its role label in every layout. The desktop table keeps its values centred.]
 - **Keyboard focus in A and C.** [The focus ring is green on every page, including Library rows.]
 - **Sermon detail, Details and Find in notes tabs.** [The same three actions in the same places, with Add preaching as the primary button on both.]
 - **Layout C, any Library page.** [The heading clears the top bar, and state cards are as wide as the toolbar.]
@@ -553,11 +554,12 @@ Left as they are: the Calendar switcher and Calendar day cells (the Calendar vie
 
 ### Where each review finding is captured
 
-Every state below runs at 1280x800 and 390x844. Re-checked on 2026-12-04 with the same Playwright calls as the check above: all of them ran at both widths with no sideways scroll.
+Every state below runs at 1280x800 and 390x844. Re-checked on 2026-12-04 with the same Playwright calls as the check above: all of them ran at both widths with no sideways scroll. Recaptured on 2026-12-06 for U31 and U32 (`layout-settings-column` and `loading-original-library`) at 390x844 and 1280x800, with a headless Chromium screenshot of the theme preview; the Office state run has not repeated them.
 
 | Area | States |
 | --- | --- |
 | Settings > Layout cards: chosen vs focused, green focus ring, chosen card tinted, others plain | `settings-layout-side-rail`, `settings-layout-top-bar` (only the chosen card is tinted), `settings-layout-original`, `settings-layout-focus-other`, `settings-layout-focus-selected`, `settings-layout-focus-top-bar` |
 | Loading skeleton, header kept, full-width rows | `loading-side-rail-library`, `loading-side-rail-locations`, `loading-top-bar-library`, `loading-original-library` |
+| Settings > Workspace role matrix on a phone: values left-aligned under their labels | `layout-settings-column` |
 | C top padding, Original mobile header, Original scroll reset | `top-bar-library-top-padding`, `original-header-one-line`, `original-scroll-reset-on-navigation` (the page was at scrollY 1500 before Search was chosen and at 0 after, at both widths) |
 | More than 500 locations: picker and search to detail | `many-add-preaching-picker-501`, `many-add-preaching-picker-last`, `many-search-501-opens-detail`, `many-library-last-location`, `many-library-count-table`, `many-locations-manage-501` |

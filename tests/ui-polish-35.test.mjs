@@ -163,6 +163,48 @@ test('#35 items 8, 13: in C a browse page and the state cards share the column a
   assert.ok(source.indexOf(cards[0].selector) > source.indexOf('html[data-layout="a"] .state-panel, html[data-layout="c"] .state-panel {'), 'it comes after the base rule, so it wins');
 });
 
+/** Whether a rule's media query applies at a viewport width (rules with no width query always apply). */
+const widthApplies = (media, width) => {
+  const max = /max-width:\s*(\d+)px/.exec(media), min = /min-width:\s*(\d+)px/.exec(media);
+  return (!max || width <= Number(max[1])) && (!min || width >= Number(min[1]));
+};
+/** Specificity as [classes and attributes, elements], enough to order the selectors this test meets. */
+const specificity = selector => [(selector.match(/\.[\w-]+|\[[^\]]*\]/g) || []).length, (selector.match(/(^|[\s>])(html|td|th)\b/g) || []).length];
+/** The text-align a cell gets at a width: the matching rule with the highest specificity, the later one on a tie, as the browser picks. */
+function cascadedAlign(width, pattern) {
+  let winner = null;
+  for (const source of Object.values(css)) {
+    for (const r of rules(source)) {
+      const value = decl(r.body, 'text-align');
+      if (!value || !widthApplies(r.media, width)) continue;
+      for (const selector of r.selector.split(/,\s*(?![^(]*\))/).map(s => s.trim())) {
+        if (!pattern.test(selector)) continue;
+        const spec = specificity(selector);
+        // Later rules come later in the loop, so an equal specificity replaces the earlier winner.
+        const beats = !winner || spec[0] > winner.spec[0] || (spec[0] === winner.spec[0] && spec[1] >= winner.spec[1]);
+        if (beats) winner = { spec, value, selector };
+      }
+    }
+  }
+  return winner;
+}
+
+test('#35 U31: a Settings role matrix value is left-aligned at phone width in every layout, and stays centred on the desktop table', () => {
+  const value = /\.(sermon-table|abilities)\s+td$/;
+  for (const width of [390, 640]) {
+    const won = cascadedAlign(width, value);
+    assert.equal(won?.value, 'left', `at ${width}px the rule that wins for a value is ${won?.selector}: ${won?.value}`);
+  }
+  assert.equal(cascadedAlign(1280, value)?.value, 'center', 'the desktop table keeps its centred values');
+});
+
+test('#35 U32: the Original loading skeleton has the fill and pulse of the side-rail and top-bar bars, and shows on the Original page', () => {
+  const [card] = withSelector(css.app, /^\.skeleton-card$/);
+  assert.equal(decl(card.body, 'background'), variable(css.browse, '--browse-skeleton'), 'the same flat fill, not a gradient that lightens to white');
+  assert.match(decl(card.body, 'animation'), /^skelPulse\b/, 'the same pulse as the bars, not a shimmer');
+  assert.ok(contrast(hex(variable(css.browse, '--browse-skeleton')), hex(variable(css.app, '--background'))) >= 1.25, 'visible on the Original page background');
+});
+
 const J = name => new URL('../public/assets/js/' + name, import.meta.url).href;
 
 test('the No location card says how many of its sermons were never preached, so its sermon and preaching counts can differ', async () => {

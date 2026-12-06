@@ -220,7 +220,9 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .state-form { display: grid; gap: 12px; width: min(380px, 100%); text-align: left; }
 .state-loading { max-width: none; padding: 20px 0; }
 .skeleton-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 18px; width: 100%; }
-.skeleton-card { height: 250px; border-radius: var(--radius); background: linear-gradient(90deg, #eaf0e7 25%, #f6f9f4 50%, #eaf0e7 75%) 0 0 / 200% 100%; animation: shimmer 1.4s linear infinite; }
+/* The fill and pulse of the side-rail and top-bar skeleton bars (--browse-skeleton and skelPulse in themes/browse.css).
+   --browse-skeleton is scoped to layouts A and C, so its value is repeated here for Original. */
+.skeleton-card { height: 250px; border-radius: var(--radius); background: #cbd8c7; animation: skelPulse 1.5s ease-in-out infinite; }
 
 /* Dialogs and forms */
 .dialog { --dialog-pad: 24px; width: min(600px, calc(100vw - 24px)); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); border: 0; border-radius: 18px; padding: var(--dialog-pad); box-shadow: 0 25px 90px #101e1844; color: var(--ink); background: #fff; overflow-y: auto; scroll-padding-bottom: 120px; animation: dialogIn .2s ease-out; }
@@ -246,7 +248,6 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 @keyframes dialogIn { from { opacity: 0; transform: translateY(14px) scale(.98); } to { opacity: 1; transform: none; } }
 @keyframes shelfSway { from { transform: rotateY(-8deg) rotateX(3deg) translateX(0); } to { transform: rotateY(-5deg) rotateX(2deg) translateX(6px); } }
 @keyframes slowTurn { to { transform: rotate(10deg) scale(1.06); } }
-@keyframes shimmer { to { background-position: -200% 0; } }
 
 @media (max-width: 1250px) {
   .cards-grid, .skeleton-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -473,7 +474,10 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 .flag-list { display: flex; gap: 4px; flex-wrap: wrap; }
 .import-table td, .import-table th { font-size: 13.5px; }
 .pager { display: flex; gap: 12px; align-items: center; justify-content: center; margin-top: 12px; }
-.abilities td, .abilities th { text-align: center; }
+/* Centred values are the desktop table. At phone width the shared stacked rule (max-width: 720px) left-aligns them under their labels. */
+@media (min-width: 721px) {
+  .abilities td, .abilities th { text-align: center; }
+}
 .abilities th[scope='row'] { text-align: left; }
 .abilities caption { text-align: left; padding: 12px 14px; font-weight: 700; }
 .switch-list { display: grid; gap: 8px; }
