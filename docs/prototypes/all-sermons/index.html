@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PROTOTYPE: All Sermons (#56) - throwaway</title>
+<style>
+:root{--background:#f8f9f5;--paper:#fff;--panel:#f1f5ed;--ink:#26392c;--muted:#5a6b5e;--accent:#476b51;--accent-strong:#335a3e;--accent-soft:#e9f1e7;--line:#dce5db;--control-edge:#7a8d7c;--radius:14px;--serif:Georgia,'Times New Roman',serif;--sans:ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--background);color:var(--ink);font:15px/1.45 var(--sans)}
+.proto{background:#faf4e7;color:#7a5410;font-size:12px;padding:6px 16px;text-align:center;border-bottom:1px solid #e6d7b0}
+header.top{display:flex;gap:18px;align-items:center;padding:12px 24px;background:var(--paper);border-bottom:1px solid var(--line)}
+header.top b{font-family:var(--serif);font-size:18px}header.top nav{display:flex;gap:4px;overflow-x:auto}
+header.top nav a{padding:6px 12px;border-radius:999px;color:var(--muted);text-decoration:none;white-space:nowrap}
+header.top nav a.on{background:var(--accent-soft);color:var(--accent-strong);font-weight:600}
+main{max-width:1040px;margin:0 auto;padding:24px}
+h1{font:600 28px var(--serif);margin:0 0 4px}.sub{color:var(--muted);margin:0 0 16px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.search{flex:1;min-width:200px;padding:10px 12px;border:1px solid var(--control-edge);border-radius:10px;font:inherit;background:var(--paper)}
+.seg{display:inline-flex;border:1px solid var(--control-edge);border-radius:10px;overflow:hidden;background:var(--paper)}
+.seg button{border:0;background:none;padding:9px 14px;font:inherit;color:var(--muted);cursor:pointer}
+.seg button.on{background:var(--accent);color:#fff}
+.chips{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;min-height:34px}
+.chip{display:inline-flex;gap:6px;align-items:center;padding:4px 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent-strong);border:1px solid var(--line);font-size:13px;cursor:pointer;font-family:inherit}
+.chip.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.clear{background:none;border:0;color:var(--accent-strong);text-decoration:underline;cursor:pointer;font:inherit;font-size:13px}
+.hint{color:var(--muted);font-size:13px}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);text-align:left;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line);white-space:nowrap}
+th button{all:unset;cursor:pointer}th.s button::after{content:' \2191'}th.s.desc button::after{content:' \2193'}
+td{padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top}tr:last-child td{border-bottom:0}
+.t{font:600 16px var(--serif)}.scr{color:var(--muted);font-size:13px}.num{text-align:center;font-weight:600}
+.loc{font-size:13px}
+.tl{position:relative;padding:4px 0 4px 22px;border-left:2px solid var(--line);margin-left:8px}
+.mo{font:600 13px var(--sans);text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:22px 0 10px -22px}
+.ev{position:relative;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;margin-bottom:10px}
+.ev::before{content:'';position:absolute;left:-30px;top:18px;width:12px;height:12px;border-radius:50%;background:var(--accent);border:2px solid var(--background)}
+.ev .d{font-size:13px;color:var(--muted)}.ev .rep{font-size:12px;color:var(--warn,#7a5410)}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.cards{display:none}
+@media(max-width:640px){
+ header.top{padding:10px 12px;gap:10px}header.top b{display:none}
+ main{padding:12px 0}h1,.sub,.bar,.chips,.hint{margin-left:12px;margin-right:12px}h1{font-size:24px}
+ .card{border-radius:0;border-left:0;border-right:0}
+ table{display:none}.cards{display:block}
+ .row{padding:14px 12px;border-bottom:1px solid var(--line)}.row:last-child{border-bottom:0}
+ .row .meta{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--muted);margin-top:2px}
+ .tl{margin:0 12px 0 20px;padding-left:18px}.ev{padding:12px}
+ .seg{flex:1}.seg button{flex:1}
+}
+</style></head><body>
+<div class="proto">PROTOTYPE (#56): fake data, throwaway. Not the real feature.</div>
+<header class="top"><b>Sermon Bank</b><nav><a>Library</a><a class="on">All Sermons</a><a>Search</a><a>Settings</a></nav></header>
+<main>
+<h1>All Sermons</h1><p class="sub" id="sub"></p>
+<div class="bar"><input class="search" id="q" placeholder="Filter by title or scripture"><div class="seg" id="view"><button data-v="list" class="on">List</button><button data-v="timeline">Timeline</button></div></div>
+<div class="chips" id="active"></div>
+<div id="out"></div>
+</main>
+<script>
+// fake data: [title, scripture, tags, preachings [[date, place]]]
+const S=[
+["The Good Shepherd","John 10:1-18",["shepherding","trust","identity"],[["2026-11-23","Favor Church Main"],["2025-04-13","Favor Church Main"],["2023-05-07","Grace Fellowship"]]],
+["Anxious for Nothing","Philippians 4:4-9",["anxiety","peace","prayer"],[["2026-11-09","Favor Church Main"],["2024-10-20","Favor Church North"]]],
+["Build on the Rock","Matthew 7:24-29",["foundation","obedience"],[["2026-10-26","Favor Church North"]]],
+["Come Home","Luke 15:11-32",["grace","repentance","family"],[["2026-10-12","Favor Church Main"],["2025-09-14","Retreat Center"],["2024-03-10","Favor Church Main"],["2022-06-05","Grace Fellowship"]]],
+["Salt and Light","Matthew 5:13-16",["witness","identity"],[["2026-09-28","Favor Church Main"],["2025-01-26","Favor Church North"]]],
+["Wait on the Lord","Isaiah 40:27-31",["waiting","trust","prayer"],[["2026-08-31","Favor Church Main"]]],
+["The Table","1 Corinthians 11:23-26",["communion","grace"],[["2026-08-03","Favor Church Main"],["2025-12-07","Favor Church North"],["2024-04-14","Favor Church Main"]]],
+["Rooted","Psalm 1",["foundation","obedience","prayer"],[["2026-07-13","Retreat Center"]]],
+["Who Is My Neighbor","Luke 10:25-37",["witness","family","grace"],[["2026-06-22","Favor Church North"],["2023-11-19","Grace Fellowship"]]]
+];
+const P=[];S.forEach(s=>s[3].forEach(([d,pl])=>P.push({title:s[0],scr:s[1],tags:s[2],d,pl})));
+let view='list',sort={k:'last',dir:-1},tags=new Set(),q='';
+const rows=()=>S.map(s=>({title:s[0],scr:s[1],tags:s[2],n:s[3].length,locs:[...new Set(s[3].map(x=>x[1]))],last:s[3].map(x=>x[0]).sort().pop()}))
+ .filter(r=>[...tags].every(t=>r.tags.includes(t))&&(r.title+r.scr).toLowerCase().includes(q.toLowerCase()));
+const fmt=d=>new Date(d+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+const tg=a=>a.map(t=>'<button class="chip'+(tags.has(t)?' active':'')+'" data-t="'+t+'">'+t+'</button>').join('');
+function render(){
+ document.querySelectorAll('#view button').forEach(b=>b.classList.toggle('on',b.dataset.v==view));
+ document.getElementById('active').innerHTML=tags.size?'<span class="hint">Tags:</span>'+[...tags].map(t=>'<button class="chip active" data-t="'+t+'">'+t+' &times;</button>').join('')+'<button class="clear" id="clr">Clear all</button>':'<span class="hint">Click a tag to filter. Several tags narrow the list.</span>';
+ let h;
+ if(view=='list'){
+  const r=rows().sort((a,b)=>{const x=a[sort.k],y=b[sort.k];return (x>y?1:x<y?-1:0)*sort.dir});
+  document.getElementById('sub').textContent=r.length+' sermons, sortable. Locations are where each was preached.';
+  const th=(k,l)=>'<th class="'+(sort.k==k?'s'+(sort.dir<0?' desc':''):'')+'"><button data-s="'+k+'">'+l+'</button></th>';
+  h='<div class="card"><table><thead><tr>'+th('title','Title')+th('scr','Scripture')+th('n','Preached')+'<th>Locations</th><th>Tags</th>'+th('last','Last')+'</tr></thead><tbody>'+
+  r.map(x=>'<tr><td class="t">'+x.title+'</td><td class="scr">'+x.scr+'</td><td class="num">'+x.n+'&times;</td><td class="loc">'+x.locs.join('<br>')+'</td><td><div class="tags">'+tg(x.tags)+'</div></td><td class="scr">'+fmt(x.last)+'</td></tr>').join('')+'</tbody></table>'+
+  '<div class="cards">'+r.map(x=>'<div class="row"><div class="t">'+x.title+'</div><div class="meta"><span>'+x.scr+'</span><span>'+x.n+'&times; &middot; '+fmt(x.last)+'</span></div><div class="scr">'+x.locs.join(', ')+'</div><div class="tags">'+tg(x.tags)+'</div></div>').join('')+'</div></div>';
+ }else{
+  const e=P.filter(p=>[...tags].every(t=>p.tags.includes(t))&&(p.title+p.scr).toLowerCase().includes(q.toLowerCase())).sort((a,b)=>b.d.localeCompare(a.d));
+  document.getElementById('sub').textContent=e.length+' preachings, newest first.';
+  const cnt={};P.slice().sort((a,b)=>a.d.localeCompare(b.d)).forEach(p=>{cnt[p.title]=(cnt[p.title]||0)+1;p.nth=cnt[p.title]});
+  let cur='';h='<div class="tl">';
+  e.forEach(p=>{const m=p.d.slice(0,4);if(m!=cur){cur=m;h+='<div class="mo">'+m+'</div>'}
+   h+='<div class="ev"><div class="d">'+fmt(p.d)+' &middot; '+p.pl+'</div><div class="t">'+p.title+'</div><div class="scr">'+p.scr+(p.nth>1?' <span class="rep">&middot; preached again (#'+p.nth+')</span>':'')+'</div><div class="tags">'+tg(p.tags)+'</div></div>'});
+  h+='</div>';
+ }
+ document.getElementById('out').innerHTML=h;
+}
+document.addEventListener('click',e=>{const b=e.target.closest('button,th');if(!b)return;
+ if(b.dataset.t){tags.has(b.dataset.t)?tags.delete(b.dataset.t):tags.add(b.dataset.t)}
+ else if(b.id=='clr')tags.clear();
+ else if(b.dataset.v)view=b.dataset.v;
+ else if(b.dataset.s){sort={k:b.dataset.s,dir:sort.k==b.dataset.s?-sort.dir:1}}
+ else return;render()});
+document.getElementById('q').oninput=e=>{q=e.target.value;render()};
+const u=new URLSearchParams(location.search);if(u.get('view'))view=u.get('view');(u.get('tags')||'').split(',').filter(Boolean).forEach(t=>tags.add(t));
+render();
+</script></body></html>
