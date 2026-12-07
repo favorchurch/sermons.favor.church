@@ -1217,12 +1217,12 @@ html[data-layout="a"] .panel-body > .muted[role="status"], html[data-layout="c"]
   }
   html[data-layout="a"] .filter-places, html[data-layout="c"] .filter-places {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
     margin-bottom: 12px;
   }
-  html[data-layout="a"] .filter-places .select, html[data-layout="c"] .filter-places .select,
-  html[data-layout="a"] .filter-places .btn, html[data-layout="c"] .filter-places .btn {
+  html[data-layout="a"] .filter-places .select, html[data-layout="c"] .filter-places .select {
     width: 100%;
+    min-width: 0;
   }
   html[data-layout="a"] .segmented, html[data-layout="c"] .segmented,
   html[data-layout="a"] .view-tabs, html[data-layout="c"] .view-tabs {

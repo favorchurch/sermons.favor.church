@@ -153,6 +153,38 @@ test('choosing Everything opens the Search page with the typed text', async () =
   });
 });
 
+test('A12: a query with no location hit offers "Search everything for \'<q>\'", which opens the Search page in Everything mode', async () => {
+  await withApp(async (f, seeded, dom) => {
+    await type(dom, '  zzzz   qqqq ');
+    const action = one(dom.root, e => e.getAttribute('data-action') === 'search-everything');
+    assert.equal(action.tag, 'button');
+    assert.equal(textOf(action), "Search everything for 'zzzz qqqq'", 'the query is shown tidied');
+    assert.ok(one(dom.root, e => e.getAttribute('data-action') === 'clear-search'), 'Clear search stays beside it');
+    action.dispatch('click');
+    await settle();
+    assert.equal(dom.hash(), '#/search?q=zzzz+qqqq&scope=everything');
+    assert.equal(el(dom, 'search-q').value, 'zzzz qqqq');
+    assert.equal(el(dom, 'search-q').getAttribute('placeholder'), 'Search sermons or locations', 'Everything view placeholder');
+    const everything = all(dom.root, e => e.getAttribute('data-scope') === 'everything')[0];
+    assert.equal(everything.getAttribute('aria-pressed'), 'true');
+  });
+});
+
+test('A12: the Search everything action is absent while a location matches, and carries Include archived', async () => {
+  await withApp(async (f, seeded, dom) => {
+    await type(dom, 'harbor');
+    assert.equal(all(dom.root, e => e.getAttribute('data-action') === 'search-everything').length, 0, 'a location matched');
+    await type(dom, 'Lights');
+    assert.equal(all(dom.root, e => e.getAttribute('data-action') === 'search-everything').length, 1, 'a sermon title is not a location hit');
+    one(dom.root, e => e.getAttribute('data-include-archived') !== null && e.getAttribute('id') === 'include-archived').dispatch('change', { target: { checked: true } });
+    await settle();
+    await type(dom, 'Lights');
+    one(dom.root, e => e.getAttribute('data-action') === 'search-everything').dispatch('click');
+    await settle();
+    assert.equal(dom.hash(), '#/search?q=Lights&scope=everything&archived=1');
+  });
+});
+
 test('Everything with nothing typed opens an empty Search page, and Include archived is carried along', async () => {
   await withApp(async (f, seeded, dom) => {
     modeButton(dom, 'everything').dispatch('click');

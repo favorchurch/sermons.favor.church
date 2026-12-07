@@ -161,12 +161,13 @@ export function libraryPage(ctx) {
   // Locations mode (the default) filters the locations on this page. Everything mode is the Search page: choosing it
   // opens #/search with what is typed, so the Library never lists sermons itself.
   // Beside the box on a wide screen; on a phone it moves inside the box, icon-only, so the search row stays one line.
+  const openEverything = () => ctx.setHash(hrefFor({ name: 'search', q: cleanQuery(state.locationQuery || ''), archived: state.includeArchived }));
   const modeButton = (mode, label, icon, onclick) => h('button', {
     type: 'button', 'data-search-mode': mode, 'aria-pressed': String(mode === 'locations'), 'aria-label': label, title: label, onclick
   }, lineIcon(icon, 16), h('span', { class: 'mode-label' }, label));
   const searchMode = h('div', { class: 'segmented search-mode', role: 'group', 'aria-label': 'Search in' },
     modeButton('locations', 'Locations', 'pin', () => {}),
-    modeButton('everything', 'Everything', 'book', () => ctx.setHash(hrefFor({ name: 'search', q: cleanQuery(state.locationQuery || ''), archived: state.includeArchived }))));
+    modeButton('everything', 'Everything', 'book', openEverything));
   const searchWrap = h('div', { class: 'search-input-wrap filter-search' },
     h('label', { class: 'sr-only', for: 'location-search' }, SEARCH_LABEL),
     lineIcon('search', 16),
@@ -398,6 +399,10 @@ export function libraryPage(ctx) {
           title: filterLabels.length ? 'No locations match your filters' : 'No locations match your search',
           body: 'Try other filters, or another location name, city, or alias.',
           actions: [
+            // No location answers the query: offer the wider search, which also covers sermons and notes.
+            cleanQuery(query) ? h('button', {
+              type: 'button', class: 'btn btn-primary btn-touch', 'data-action': 'search-everything', onclick: openEverything
+            }, lineIcon('book', 16), `Search everything for '${cleanQuery(query)}'`) : null,
             query ? h('button', { type: 'button', class: 'btn', onclick: clearSearch }, 'Clear search') : null,
             filterLabels.length ? h('button', {
               type: 'button', class: 'btn',
