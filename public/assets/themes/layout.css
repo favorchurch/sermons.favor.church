@@ -286,50 +286,11 @@ html[data-layout="a"] .theme-switcher .menu, html[data-layout="c"] .theme-switch
   box-shadow: 0 14px 40px var(--theme-shadow);
 }
 
-/* Quick layout toggle inside menu */
-html[data-layout="a"] .theme-layout-toggle, html[data-layout="c"] .theme-layout-toggle {
-  display: grid;
-  gap: 8px;
-}
+/* Section caption inside the account menu */
 html[data-layout="a"] .theme-layout-caption, html[data-layout="c"] .theme-layout-caption {
   color: var(--theme-muted);
   font-size: 13px;
   font-weight: 650;
-}
-html[data-layout="a"] .theme-layout-buttons, html[data-layout="c"] .theme-layout-buttons {
-  display: flex;
-  border: 1px solid var(--theme-line);
-  border-radius: 8px;
-  background: var(--theme-paper);
-}
-html[data-layout="a"] .theme-layout-buttons button, html[data-layout="c"] .theme-layout-buttons button {
-  flex: 1;
-  min-height: 36px;
-  padding: 6px 8px;
-  color: var(--theme-muted);
-  background: var(--theme-paper);
-  border: 0;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-html[data-layout="a"] .theme-layout-buttons button:first-child, html[data-layout="c"] .theme-layout-buttons button:first-child {
-  border-radius: 7px 0 0 7px;
-}
-html[data-layout="a"] .theme-layout-buttons button:last-child, html[data-layout="c"] .theme-layout-buttons button:last-child {
-  border-radius: 0 7px 7px 0;
-}
-html[data-layout="a"] .theme-layout-buttons button:focus-visible, html[data-layout="c"] .theme-layout-buttons button:focus-visible {
-  outline-offset: -3px;
-}
-html[data-layout="a"] .theme-layout-buttons button + button, html[data-layout="c"] .theme-layout-buttons button + button {
-  border-left: 1px solid var(--theme-line);
-}
-html[data-layout="a"] .theme-layout-buttons button[aria-pressed="true"], html[data-layout="c"] .theme-layout-buttons button[aria-pressed="true"] {
-  color: var(--theme-accent-strong);
-  background: var(--theme-active);
-  font-weight: 700;
-  box-shadow: inset 0 -2px 0 var(--theme-accent);
 }
 html[data-layout="a"] .theme-person, html[data-layout="c"] .theme-person {
   display: grid;

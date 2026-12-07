@@ -1,6 +1,6 @@
 // Import Review (Owner only): stage the canonical history CSV, review each row's flags, then
 // attest, ignore, approve or roll back. Attesting and approving are separate, explicit steps.
-import { h, mount } from '../dom.js';
+import { h, mount, filePicker } from '../dom.js';
 import { describeError, ApiError } from '../api.js';
 import { hrefFor } from '../router.js';
 import { formatDay, plural } from '../format.js';
@@ -34,7 +34,7 @@ function uploadCard(ctx) {
   });
   return h('div', { class: 'upload-card' },
     h('div', { class: 'field' },
-      h('label', { for: 'import-file' }, 'History CSV'), input,
+      h('label', { for: 'import-file' }, 'History CSV'), filePicker(input, { prompt: 'Choose the history CSV' }).node,
       h('p', { class: 'hint' }, 'Uploading only stages the rows for review. The same file uploaded twice opens the existing review.')),
     button, message);
 }

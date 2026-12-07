@@ -5,7 +5,6 @@ import { closeOpenDialogs, h, mount, rememberFocus, restoreFocus } from './dom.j
 import { ApiError, describeError } from './api.js';
 import { applyLayout, isLayout, LAYOUT_LABELS, readLayoutCookie } from './layout.js';
 import { createLibraryClient } from './data.js';
-import { createLibrarySearch } from './library-search.js';
 import {
   LIBRARY_HREF, libraryHref, parseRoute, hrefFor, locationHref, sermonHref, notesHref, cleanQuery, hasLibraryView, hasSearchScope
 } from './router.js';
@@ -17,6 +16,7 @@ import { hideTip } from './tooltip.js';
 import { libraryPage } from './views/library.js';
 import { locationHistoryPage } from './views/location-history.js';
 import { locationsManagePage } from './views/locations.js';
+import { locationsCompletePage } from './views/locations-complete.js';
 import { sermonPage } from './views/sermon.js';
 import { searchPage, notesPanel } from './views/search.js';
 import { shapeSearch, stagesFor } from './search-model.js';
@@ -29,9 +29,9 @@ import {
 } from './views/dialogs.js';
 
 // Pages whose heading stays on screen while their data loads.
-const LOADING_TITLES = { library: 'Library', locations: 'Locations' };
+const LOADING_TITLES = { library: 'Library', locations: 'Locations', 'locations-complete': 'Locations to complete' };
 
-export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, replaceHash = setHash, today, navigate, initialLayout, scrollToTop, prefs = createPrefs({ api }), searchDelay }) {
+export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, replaceHash = setHash, today, navigate, initialLayout, scrollToTop, prefs = createPrefs({ api }) }) {
   const savedLayout = prefs.get('layout');
   const bootLayout = isLayout(savedLayout) ? savedLayout : isLayout(initialLayout) ? initialLayout : readLayoutCookie();
   const state = {
@@ -53,7 +53,6 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   };
   loadViewPrefs();
   let client = null;
-  let sermonSearch = null; // the Library search box's sermon stage; one per workspace, kept while the page is rebuilt
   let detail = null;
   let search = null; // { key, scope, quick, deep } for the search page; each stage is { phase, data?, error? }
   let notes = null; // the same, for a sermon's Find in notes tab
@@ -129,7 +128,6 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     const current = state.workspaces.find(w => w.id === state.workspaceId);
     state.role = current ? current.role : null;
     client = createLibraryClient(api, state.workspaceId);
-    sermonSearch = createLibrarySearch({ client, delay: searchDelay });
     renderHeader();
     render();
     const requested = state.workspaceId;
@@ -184,11 +182,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   async function saveLayout(layout, source) {
     if (!state.account || state.phase === 'signedout' || !isLayout(layout) || layout === state.layout || state.layoutSaving) return;
     const active = document.activeElement;
-    const origin = source ?? (
-      active?.getAttribute?.('data-layout-option') ? 'settings'
-        : active?.getAttribute?.('data-mobile-layout') ? 'mobile-menu'
-          : active?.getAttribute?.('data-quick-layout') ? 'header' : null
-    );
+    const origin = source ?? (active?.getAttribute?.('data-layout-option') ? 'settings' : null);
     const previous = state.layout;
     state.layout = layout;
     state.layoutSaving = true;
@@ -214,8 +208,6 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       renderHeader();
       render();
       if (origin === 'settings') root.querySelector(`[data-layout-option="${state.layout}"]`)?.focus();
-      else if (origin === 'mobile-menu') (headerRoot.querySelector('[data-test="account-menu"]') || root.querySelector('#sermon-title') || root.querySelector('#page-title') || root)?.focus();
-      else if (origin === 'header') (headerRoot.querySelector('[data-quick-layout]') || root.querySelector('#sermon-title') || root.querySelector('#page-title') || root)?.focus();
     }
   }
 
@@ -288,7 +280,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
 
   /** Reload lists after a write without a loading screen. A failed refresh is reported, not fatal. */
   let refreshSeq = 0;
-  async function refreshLibrary(failure = 'Saved, but the list could not be refreshed. Reload the page to see the latest.', { keepSearch = false } = {}) {
+  async function refreshLibrary(failure = 'Saved, but the list could not be refreshed. Reload the page to see the latest.') {
     const seq = ++refreshSeq;
     const workspaceId = state.workspaceId;
     try {
@@ -296,7 +288,6 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       // A newer refresh, or a switch to another workspace, makes this answer stale.
       if (seq === refreshSeq && workspaceId === state.workspaceId) {
         setLibrary(library);
-        if (!keepSearch) sermonSearch?.reset(); // a write may have changed what a held sermon search found
       }
     } catch {
       toast(failure);
@@ -311,7 +302,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     announce(on ? 'Archived sermons included.' : 'Archived sermons hidden.');
     render();
     // Nothing was saved here, so a failed reload says what could not be fetched.
-    await refreshLibrary('The counts could not be reloaded. Reload the page to see the latest.', { keepSearch: true });
+    await refreshLibrary('The counts could not be reloaded. Reload the page to see the latest.');
     if (state.includeArchived === on) render();
   }
 
@@ -483,6 +474,20 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     });
   }
 
+  /**
+   * Save from the Locations to complete list. The location keeps its new country and city in memory at once, so the
+   * list, the Library badge and the Library filters agree without a reload, and the lists are fetched again behind it.
+   */
+  async function completeLocation(place, fields) {
+    const workspaceId = state.workspaceId;
+    const saved = await client.updatePlace(place.id, fields);
+    if (state.workspaceId !== workspaceId) return;
+    state.places = state.places.map(p => (p.id === place.id
+      ? { ...p, country: saved?.country ?? fields.country, city: saved?.city ?? fields.city, updated_at: saved?.updated_at ?? p.updated_at }
+      : p));
+    track(refreshLibrary());
+  }
+
   function openMergeLocationDialog(place, others) {
     return mergeLocationDialog({
       client,
@@ -597,6 +602,10 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     if (route.name === 'sermon') return sermonView(route);
     detail = null;
     if (route.name === 'location') return locationView(route);
+    if (route.name === 'locations-complete') {
+      document.title = 'Locations to complete · Sermon Bank';
+      return locationsCompletePage({ state, announce, save: completeLocation });
+    }
     if (route.name === 'locations') {
       document.title = 'Locations · Sermon Bank';
       return locationsManagePage({
@@ -629,7 +638,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     }
     state.locationFilters = { ...NO_FILTERS, ...route.filters };
     return libraryPage({
-      state, client, view: route.view, announce, setHash, sermonSearch,
+      state, client, view: route.view, announce, setHash,
       setLocationView, setLocationFilters, setIncludeArchived,
       addPreaching: () => openAddPreaching(),
       newSermon: () => openNewSermon(),

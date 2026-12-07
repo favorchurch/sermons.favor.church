@@ -81,7 +81,7 @@ function noteItem(hit, placeId, route) {
  */
 export function searchPage(ctx) {
   const { route } = ctx;
-  const input = h('input', { id: 'search-q', name: 'q', type: 'search', value: route.q, maxlength: 200, autocomplete: 'off', placeholder: 'A location, phrase, or reference like John 3:16' });
+  const input = h('input', { id: 'search-q', name: 'q', type: 'search', value: route.q, maxlength: 200, autocomplete: 'off', placeholder: route.scope === 'everything' ? 'Search sermons or locations' : 'A location, phrase, or reference like John 3:16' });
   const go = scope => ctx.search({ q: input.value, scope, archived: Boolean(archived.checked) });
   const archived = h('input', {
     id: 'search-archived', type: 'checkbox', role: 'switch', checked: route.archived || (!route.q && Boolean(ctx.includeArchived)), 'data-include-archived': '', 'data-focus-key': 'search-archived',

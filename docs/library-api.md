@@ -30,6 +30,7 @@ All routes live under `/api/workspaces/:workspaceId`. Ids are UUIDs.
 | GET | `/places/:id` | one place, same shape as a list entry; takes `include_archived` like the list |
 | PATCH | `/places/:id` | any of `display_name`, `city`, `country`, `cover` (`null` clears the last three); `400 empty_update` for an empty body. Changes metadata in place: the place id, its aliases and its events are untouched. A name that matches another place's name or alias (any case) is `409 name_in_use`. A name-only edit audits as `place.rename`, anything else as `place.update` |
 | POST | `/places/:id/thumbnail` | raw image body, Editor and above. See Place thumbnails |
+| | | The web app's Locations to complete list uses no endpoint of its own. It lists places whose `country` is empty (null or blank) from `GET /places` and fills them with `PATCH /places/:id` `{country, city}`, which a Viewer cannot call (`403`) and which cannot reach a place of another workspace (`404`) |
 | GET | `/places/:id/thumbnail` | any member; streams the image. `404` when the place has none |
 | DELETE | `/places/:id/thumbnail` | Editor and above; `404` when the place has none |
 | GET | `/places/:id/merge-preview?target=:id` | events and aliases that would move; changes nothing |

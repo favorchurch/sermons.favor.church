@@ -1,6 +1,6 @@
 // Docs & Privacy: per-sermon versions, PDF upload, Owner consent to index, and revoke.
 // Extracted PDF text stays private until an Owner consents, and revoke deletes it for good.
-import { h, field, uid, mount } from '../dom.js';
+import { h, field, uid, mount, filePicker } from '../dom.js';
 import { describeError } from '../api.js';
 import { hrefFor } from '../router.js';
 import { SOURCE_LABELS, indexingStatus } from '../format.js';
@@ -67,7 +67,7 @@ function uploader({ label, buttonLabel, send, onDone, toast }) {
       catch (error) { mount(message, notice(describeError(error))); }
     }
   }));
-  return h('div', { class: 'uploader' }, input, button, message);
+  return h('div', { class: 'uploader' }, filePicker(input, { prompt: 'Choose a PDF' }).node, button, message);
 }
 
 function consentDialog({ client, sermon, version, onDone }) {
@@ -141,7 +141,7 @@ function addPdfForm(ctx, sermon, reload) {
     }
   }));
   return h('div', { class: 'add-pdf' }, h('h3', null, 'Add a PDF version'), label.wrapper,
-    h('div', { class: 'field' }, h('label', { for: fileId }, 'PDF file (up to 10 MB)'), input), button, message);
+    h('div', { class: 'field' }, h('label', { for: fileId }, 'PDF file (up to 10 MB)'), filePicker(input, { prompt: 'Choose a PDF' }).node), button, message);
 }
 
 export function docsSection(ctx) {

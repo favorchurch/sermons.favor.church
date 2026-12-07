@@ -321,9 +321,10 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .filter-selects { display: flex; align-items: center; gap: 8px; }
 .filter-places { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 0 13px; }
 .filter-places .select { width: auto; min-width: 150px; max-width: 100%; text-overflow: ellipsis; }
+/* Continent, Country and City stay on one line at every width: the phone layout (640px and narrower) moves them into the Filters sheet. */
 @media (max-width: 720px) {
-  .filter-places { display: grid; grid-template-columns: minmax(0, 1fr); }
-  .filter-places .select, .filter-places .btn { width: 100%; }
+  .filter-places { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
+  .filter-places .select { width: 100%; min-width: 0; }
 }
 .search-input-wrap { position: relative; display: flex; align-items: center; flex: 1; min-width: 145px; }
 .search-input-wrap .ic { position: absolute; left: 11px; color: var(--muted); pointer-events: none; }
@@ -331,6 +332,9 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .search-input-wrap .input { width: 100%; padding-left: 36px; }
 /* Icon-only view switch: 44px touch targets, the name is the button's aria-label and title. */
 .view-switcher { flex: none; }
+.search-mode { flex: none; }
+.search-mode button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.search-mode .ic { flex: none; position: static; }
 .view-switcher button { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; }
 .view-switcher button:focus-visible { outline: 3px solid var(--accent-strong); outline-offset: -3px; }
 /* Filters button (phones only) and its bottom sheet. */
@@ -365,6 +369,11 @@ body:has(.filter-sheet[open]) { overflow: hidden; }
   .library .page-head-actions .btn-label { display: none; }
   .library .filter-bar { flex-wrap: nowrap; }
   .library .filter-left { flex-wrap: nowrap; width: 100%; }
+  /* The scope toggle sits inside the search box, icon-only, so the search row stays one line. */
+  .library .search-input-wrap .search-mode { position: absolute; right: 1px; top: 1px; bottom: 1px; border: 0; border-left: 1px solid var(--control-edge); border-radius: 0 7px 7px 0; background: transparent; }
+  .library .search-input-wrap .search-mode button { width: 40px; min-height: 0; height: auto; padding: 0; justify-content: center; }
+  .library .search-input-wrap .search-mode .mode-label { display: none; }
+  .library .search-input-wrap .input { padding-right: 90px; }
   .library .filter-search { flex: 1 1 0; min-width: 0; max-width: none; }
   /* With nothing typed or filtered the summary and the count only repeat each other: screen readers keep them. */
   .library .page-summary, .library .result-count[data-idle] { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -373,13 +382,8 @@ body:has(.filter-sheet[open]) { overflow: hidden; }
 .results-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .results-meta .result-count { margin: 0; }
 .results-actions, .results-search-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-/* Library search: a Locations group over a Sermons group, the same look as Search's result groups. */
-.library-search-results { display: grid; gap: 6px; }
-.library-search-results > .result-group:first-child { margin-top: 0; }
-.library-search-group .result-item .muted { overflow-wrap: anywhere; }
 @media (max-width: 720px) {
   .results-meta { flex-wrap: wrap; }
-  .library-search-group .result-item { padding: 12px 14px; }
 }
 .locations-grid { grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 14px; }
 .location-cover { height: 155px; justify-content: flex-end; padding: 14px; }
@@ -387,9 +391,12 @@ body:has(.filter-sheet[open]) { overflow: hidden; }
 .location-cover-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; }
 .location-cover-scrim { position: absolute; inset: 0; background: linear-gradient(0deg, rgba(16, 33, 24, .82), rgba(16, 33, 24, .16)); z-index: 1; }
 .location-cover-icon { position: absolute; top: 12px; left: 14px; z-index: 2; }
-.location-cover-title { position: relative; z-index: 2; font-size: 17px; line-height: 1.2; font-weight: 700; letter-spacing: -.3px; margin: 0; overflow-wrap: anywhere; }
-.location-cover-title .card-link { color: inherit; }
-.card-place-sub { font-size: 13.5px; font-weight: 650; color: var(--ink); overflow-wrap: anywhere; }
+/* The cover carries only "City, Country": muted, not bold, over the art. The location name is the bold headline under the cover. */
+.location-cover-place { position: relative; z-index: 2; margin: 0; font-size: 13.5px; line-height: 1.3; font-weight: 400; color: inherit; overflow-wrap: anywhere; }
+/* Dark covers (a photo under the scrim, moss, night, pine) always carry white text, so the line keeps its contrast. */
+.location-cover.has-photo .location-cover-place, .cover-moss .location-cover-place, .cover-night .location-cover-place, .cover-pine .location-cover-place { color: #fff; }
+.location-card-title { font-weight: 700; color: var(--ink); }
+.card-place-sub { font-size: 13.5px; font-weight: 400; color: var(--muted); overflow-wrap: anywhere; }
 .card-edit-btn { position: absolute; top: 9px; right: 9px; z-index: 3; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border: 0; border-radius: 6px; background: rgba(255, 255, 255, .93); color: var(--ink); cursor: pointer; }
 .card-edit-btn:hover { background: #fff; }
 .location-mini { display: inline-grid; place-items: center; border-radius: 7px; overflow: hidden; flex: none; position: relative; }
@@ -553,7 +560,7 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
   .heading-icon { display: none; }
   .locations-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .location-cover { height: 118px; padding: 11px; }
-  .location-cover-title { font-size: 14px; }
+  .location-cover-place { font-size: 13px; }
   .location-quick-row, .history-quick-row { grid-template-columns: 43px minmax(0, 1fr) auto auto; gap: 10px; }
   .location-quick-row .row-metric:first-of-type { display: none; }
   .dialog { width: calc(100vw - 16px); max-width: none; border-radius: 14px; --dialog-pad: 18px; }
@@ -592,3 +599,50 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 /* "Saving…" beside a dialog's disabled submit button while the save is pending. */
 .form-status { margin-right: auto; align-self: center; color: var(--muted); font-size: 14px; font-weight: 600; }
 .form-status:empty { display: none; }
+
+/* Locations to complete: the Library link, and the list of locations with no country. */
+.complete-row { display: flex; padding: 0 0 10px; }
+.complete-link { gap: 8px; min-height: 44px; font-size: 14px; }
+.complete-list { list-style: none; display: grid; gap: 12px; margin: 0; padding: 0; }
+.complete-item { display: grid; gap: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.complete-item-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; }
+.complete-name { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; font-size: 16px; overflow-wrap: anywhere; }
+.complete-sermons { font-size: 13.5px; white-space: nowrap; }
+.complete-form { display: grid; gap: 10px; justify-items: start; }
+.complete-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: 100%; }
+.complete-form .field select, .complete-form .field input { min-height: 44px; font-size: 16px; }
+.complete-form .form-error { width: 100%; }
+.complete-continent { color: var(--muted); font-size: 13.5px; }
+@media (max-width: 640px) {
+  .complete-fields { grid-template-columns: minmax(0, 1fr); }
+  .complete-form .btn { width: 100%; }
+}
+
+/* File picker: a drop zone and a filename chip over the native (visually hidden, still focusable) file input. */
+.file-picker { display: grid; gap: 8px; }
+.file-native { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.file-picker .file-native { min-height: 0; }
+.file-drop { display: grid; gap: 2px; justify-items: center; text-align: center; padding: 16px 14px; min-height: 44px; border: 1.5px dashed var(--theme-line, var(--control-edge)); border-radius: 10px; background: var(--theme-paper, #fff); color: var(--theme-muted, var(--muted)); cursor: pointer; }
+.file-drop:hover, .file-drop[data-dragover] { border-color: var(--theme-accent, var(--accent)); background: var(--theme-active, var(--accent-soft)); }
+.file-drop-prompt { color: var(--theme-accent-strong, var(--accent-strong)); font-weight: 650; font-size: 14.5px; }
+.file-drop-sub { font-size: 13px; }
+.file-chip { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 8px 8px 8px 12px; border: 1px solid var(--theme-line, var(--control-edge)); border-radius: 10px; background: var(--theme-active, var(--accent-soft)); }
+.file-chip[hidden], .file-drop[hidden] { display: none; }
+.file-chip-file { min-width: 0; overflow-wrap: anywhere; font-weight: 600; font-size: 14px; }
+.file-chip-size { color: var(--theme-muted, var(--muted)); font-weight: 400; }
+.file-chip .btn { min-height: 44px; }
+.file-native:focus-visible ~ .file-drop, .file-native:focus-visible ~ .file-chip { outline: 3px solid var(--theme-accent-strong, var(--accent-strong)); outline-offset: 2px; }
+.field [aria-invalid="true"] ~ .file-drop { border-color: #a4342d; }
+
+/* Location combobox (Add preaching). */
+.combo { position: relative; }
+.combo-input { width: 100%; }
+.combo-list { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); max-height: 260px; overflow-y: auto; margin: 0; padding: 4px; list-style: none; background: var(--theme-paper, #fff); border: 1px solid var(--theme-line, var(--control-edge)); border-radius: 10px; box-shadow: 0 14px 40px var(--theme-shadow, rgba(0, 0, 0, .18)); }
+.combo-list[hidden] { display: none; }
+.combo-option { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
+.combo-option .ic { flex: none; color: var(--theme-accent, var(--accent)); }
+.combo-option-name { min-width: 0; overflow-wrap: anywhere; }
+.combo-option-detail { margin-left: auto; padding-left: 8px; color: var(--theme-muted, var(--muted)); font-size: 13px; white-space: nowrap; }
+.combo-option[data-active="true"], .combo-option:hover { background: var(--theme-active, var(--accent-soft)); }
+.combo-option[aria-selected="true"] .combo-option-name { font-weight: 650; }
+.combo-more { padding: 8px 10px; color: var(--theme-muted, var(--muted)); font-size: 13px; }

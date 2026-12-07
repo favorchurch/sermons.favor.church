@@ -132,8 +132,61 @@ export function restoreFocus(root, saved, focus = el => el.focus()) {
   return true;
 }
 
+const fileSize = bytes => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
+
+/**
+ * Wraps a native file input in the app's own picker: a drop zone that opens the chooser (or takes a dropped file) and, once a
+ * file is chosen, a chip with its name and size plus Replace and Remove. The input stays the control (visually hidden but
+ * focusable, so Tab, Enter and Space and a screen reader still use it); the zone is for pointer, touch and drag. `refresh()`
+ * redraws after the file or the field's error changes.
+ */
+export function filePicker(input, { prompt = 'Choose a file', drop = 'or drop it here' } = {}) {
+  if (!input.getAttribute('id')) input.setAttribute('id', uid('file'));
+  input.setAttribute('class', [input.getAttribute('class'), 'file-native'].filter(Boolean).join(' '));
+  const open = () => input.click();
+  const zone = h('div', { class: 'file-drop', 'aria-hidden': 'true', 'data-file-drop': '', onclick: open },
+    h('span', { class: 'file-drop-prompt' }, prompt),
+    h('span', { class: 'file-drop-sub' }, drop));
+  const name = h('span', { class: 'file-chip-name' });
+  const size = h('span', { class: 'file-chip-size' });
+  const chip = h('div', { class: 'file-chip', 'data-file-chip': '', role: 'group', 'aria-live': 'polite', hidden: true },
+    h('span', { class: 'file-chip-file' }, name, size),
+    h('button', { type: 'button', class: 'btn btn-quiet btn-sm', 'data-action': 'replace-file', onclick: open }, 'Replace'),
+    h('button', { type: 'button', class: 'btn btn-quiet btn-sm', 'data-action': 'remove-file', onclick: () => {
+      input.value = '';
+      refresh();
+      input.dispatchEvent?.(new Event('change', { bubbles: true }));
+    } }, 'Remove'));
+  const setHidden = (el, hide) => { if (hide) el.setAttribute('hidden', ''); else el.removeAttribute('hidden'); };
+  function refresh() {
+    const file = input.files?.[0] || null;
+    // A file the form refused is not shown as chosen: the zone comes back beside the error.
+    const shown = Boolean(file) && input.getAttribute('aria-invalid') !== 'true';
+    name.textContent = shown ? String(file.name || '') : '';
+    size.textContent = shown && Number.isFinite(file.size) ? ` · ${fileSize(file.size)}` : '';
+    setHidden(chip, !shown);
+    setHidden(zone, shown);
+  }
+  input.addEventListener('change', refresh);
+  const over = on => { if (on) zone.setAttribute('data-dragover', ''); else zone.removeAttribute('data-dragover'); };
+  zone.addEventListener('dragover', event => { event.preventDefault(); over(true); });
+  zone.addEventListener('dragleave', () => over(false));
+  zone.addEventListener('drop', event => {
+    event.preventDefault();
+    over(false);
+    const dropped = event.dataTransfer?.files;
+    if (!dropped?.length) return;
+    try { const transfer = new DataTransfer(); transfer.items.add(dropped[0]); input.files = transfer.files; } catch { input.files = dropped; }
+    refresh();
+    input.dispatchEvent?.(new Event('change', { bubbles: true }));
+  });
+  const node = h('div', { class: 'file-picker', 'data-file-picker': '' }, input, zone, chip);
+  refresh();
+  return { node, refresh };
+}
+
 /** Labelled form control with a hint and an error slot wired up through aria-describedby. */
-export function field({ label, name, type = 'text', value = '', hint = '', required = false, maxlength, multiline = false, rows = 4, children = null, autofocus = false }) {
+export function field({ label, name, type = 'text', value = '', hint = '', required = false, maxlength, multiline = false, rows = 4, children = null, autofocus = false, prompt = undefined }) {
   const id = uid('f-' + name);
   const hintId = hint ? id + '-hint' : null;
   const errorId = id + '-error';
@@ -146,18 +199,21 @@ export function field({ label, name, type = 'text', value = '', hint = '', requi
     : multiline
       ? h('textarea', { ...props, rows }, value)
       : h('input', { ...props, type, value });
+  const picker = type === 'file' && !children && !multiline ? filePicker(control, prompt ? { prompt } : undefined) : null;
   const error = h('p', { class: 'field-error', id: errorId, hidden: true });
   const wrapper = h('div', { class: 'field' },
     h('label', { for: id }, label, required ? h('span', { class: 'req', 'aria-hidden': 'true' }, ' *') : null),
-    control,
+    picker ? picker.node : control,
     hint ? h('p', { class: 'hint', id: hintId }, hint) : null,
     error);
   return {
     wrapper, control,
+    refresh: () => picker?.refresh(),
     setError(message) {
       error.textContent = message || '';
       if (message) { error.removeAttribute('hidden'); control.setAttribute('aria-invalid', 'true'); }
       else { error.setAttribute('hidden', ''); control.removeAttribute('aria-invalid'); }
+      picker?.refresh();
     }
   };
 }

@@ -60,14 +60,6 @@ const LINE_ICONS = {
     ['path', { d: 'M9 14h7' }],
     ['path', { d: 'M9 17h5' }]
   ],
-  rail: [
-    ['rect', { x: '3', y: '4', width: '18', height: '16', rx: '2' }],
-    ['path', { d: 'M9 4v16' }]
-  ],
-  top: [
-    ['rect', { x: '3', y: '4', width: '18', height: '16', rx: '2' }],
-    ['path', { d: 'M3 9h18' }]
-  ],
   plus: [
     ['path', { d: 'M12 5v14' }],
     ['path', { d: 'M5 12h14' }]
@@ -265,10 +257,10 @@ function photoLoading(priority) {
 
 /**
  * Illustrated cover or uploaded photo for a location card.
- * `titleNode` sits inside the cover area so the location name renders directly over the art (matching the prototype).
+ * `placeNode` (the city and country line) sits inside the cover area, over the art. The location name is the card's headline below the cover.
  * `priority` marks a first-row card: its photo loads eagerly at high priority. An illustrated cover is markup only and makes no request.
  */
-export function locationCoverArt(place, client, titleNode = null, { priority = false } = {}) {
+export function locationCoverArt(place, client, placeNode = null, { priority = false } = {}) {
   const { palette, motif } = locationCover(place);
   const src = thumbnailSrc(place, client);
   const icon = place?.isFallback ? 'pin' : 'church';
@@ -277,14 +269,14 @@ export function locationCoverArt(place, client, titleNode = null, { priority = f
       h('img', { class: 'location-cover-img', ...photoLoading(priority), ...COVER_IMG_SIZE, src, alt: '' }),
       h('span', { class: 'location-cover-scrim', 'aria-hidden': 'true' }),
       h('span', { class: 'location-cover-icon', 'aria-hidden': 'true' }, lineIcon(icon, 22)),
-      titleNode);
+      placeNode);
   }
   return h('div', { class: `bookcover location-cover cover-${palette} motif-${motif}` },
     h('span', { class: 'cover-line', 'aria-hidden': 'true' }),
     h('span', { class: 'cover-art', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
     h('span', { class: 'cover-edge', 'aria-hidden': 'true' }),
     h('span', { class: 'location-cover-icon', 'aria-hidden': 'true' }, lineIcon(icon, 22)),
-    titleNode);
+    placeNode);
 }
 
 /** Compact square location thumbnail for quick rows, heroes and management tables. */
