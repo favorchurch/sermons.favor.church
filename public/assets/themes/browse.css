@@ -1499,7 +1499,7 @@ html[data-layout="a"] .filter-sheet .select, html[data-layout="c"] .filter-sheet
   html[data-layout="a"] .library .page-head-left, html[data-layout="c"] .library .page-head-left { align-self: flex-start; }
   html[data-layout="a"] .library .complete-row, html[data-layout="c"] .library .complete-row { position: absolute; top: 28px; left: 0; padding: 0; }
   html[data-layout="a"] .library .complete-link, html[data-layout="c"] .library .complete-link { position: relative; min-height: 18px; height: 18px; padding: 0; gap: 4px; border: 0; background: none; font-size: 13px; }
-  html[data-layout="a"] .library .complete-link::after, html[data-layout="c"] .library .complete-link::after { content: ""; position: absolute; inset: -4px -4px -4px 0; }
+  html[data-layout="a"] .library .complete-link::after, html[data-layout="c"] .library .complete-link::after { content: ""; position: absolute; inset: -26px -4px 0 0; }
   html[data-layout="a"] .library .complete-link .ic, html[data-layout="c"] .library .complete-link .ic { display: none; }
   html[data-layout="a"] .library .complete-link > span:not(.complete-count), html[data-layout="c"] .library .complete-link > span:not(.complete-count) { display: none; }
   html[data-layout="a"] .library .complete-link::before, html[data-layout="c"] .library .complete-link::before { content: "To complete"; }

@@ -412,6 +412,9 @@ test('phone CSS folds the Locations to complete link under the title, out of the
   assert.ok(phone, 'a 640px block styles .complete-row');
   assert.match(phone, /\.library \.complete-row[^{]*\{[^}]*position: absolute/, 'the link row leaves the flow');
   assert.match(phone, /\.library \.complete-link[^{]*\{[^}]*height: 18px/, 'the link is one slim line');
+  const reach = /\.complete-link::after[^{]*\{[^}]*inset: -(\d+)px -?\d+px 0 0/.exec(phone);
+  assert.ok(reach, 'the tap area grows upward only, over the title: the search box sits just below the link');
+  assert.ok(18 + Number(reach[1]) >= 44, 'the tap area is at least 44px tall');
   assert.match(phone, /\.complete-link::before[^{]*\{[^}]*content: "To complete"/, 'the short label');
   assert.match(phone, /\.complete-link \.ic[^{]*\{[^}]*display: none/, 'no pin, so the label and badge fit left of the actions');
   assert.ok(!phone.replace(/:not\(\.complete-count\)/g, '').includes('.complete-count'), 'no rule targets the count badge, so it stays');
