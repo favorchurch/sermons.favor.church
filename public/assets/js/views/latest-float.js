@@ -15,6 +15,7 @@ const TALL_KEY = 'sb-latest-float-tall';
 let sheetOpen = false;
 let shown = PAGE;
 let initialised = false;
+let active = 0;
 
 function readMinimized(search) {
   const forced = new URLSearchParams(search || '').get('float_min');
@@ -31,6 +32,7 @@ function saveFlag(key, value) {
 }
 
 export function latestFloat({ state, today, search = '', logWeekend }) {
+  const token = ++active;
   const weekend = lastWeekend(today);
   const covered = weekendCoverage(visibleLibrary(state.items, state.events, false).events, weekend);
   const editor = canEdit(state.role);
@@ -53,7 +55,7 @@ export function latestFloat({ state, today, search = '', logWeekend }) {
     bar.setAttribute('aria-expanded', String(sheetOpen));
   };
   const minimize = value => { root.setAttribute('data-min', String(value)); saveFlag(MIN_KEY, value); sync(); (value ? restore : minimizeBtn).focus(); };
-  const setSheet = value => { sheetOpen = value; sync(); if (!value) bar.focus(); };
+  const setSheet = value => { sheetOpen = value; sync(); if (value) scroller.focus(); else bar.focus(); };
 
   const signal = () => (covered || editor ? h('span', { class: covered ? 'lf-check' : 'lf-dot', 'aria-hidden': 'true' }) : null);
   const plus = () => h('button', {
@@ -88,6 +90,8 @@ export function latestFloat({ state, today, search = '', logWeekend }) {
     if (loading || shown >= rows.length) return;
     loading = true;
     setTimeout(() => {
+      // A newer render replaced this card: its own list loads for itself, so this one must not advance the shared count.
+      if (token !== active) { loading = false; return; }
       const next = rows.slice(shown, shown + PAGE);
       shown += next.length;
       more.before(...next.map(sermonRow));
