@@ -6,7 +6,7 @@ Every state the visual review needs for the location-first UI, in Office state-s
 
 ## How these were verified
 
-202 states, run against the theme preview at 1280x800 and 390x844:
+204 states, run against the theme preview at 1280x800 and 390x844:
 
 ```sh
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
@@ -263,6 +263,8 @@ top-bar-library-top-padding = navigate /?preview=default&preview_layout=c&state=
 # No location counts
 no-location-counts = navigate /?preview=default&preview_layout=a&state=no-location-counts#/library ;; wait [data-view-option=covers] ;; click [data-view-option=covers] ;; type #location-search No location -> expect [data-location-card]
 no-location-counts-manage = navigate /?preview=default&preview_layout=a&state=no-location-counts-manage#/locations ;; wait #manage-location-search ;; type #manage-location-search No location -> expect [data-view=locations-manage]
+add-preaching-combobox = navigate /?preview=default&preview_layout=a&state=add-preaching-combobox#/library ;; wait [data-action=add-preaching] ;; click [data-action=add-preaching] ;; wait dialog[open] [role=combobox] ;; click dialog[open] [role=combobox] -> expect dialog[open] [role=listbox]:not([hidden])
+add-preaching-uploader = navigate /?preview=default&preview_layout=a&state=add-preaching-uploader#/library ;; wait [data-action=add-preaching] ;; click [data-action=add-preaching] ;; wait dialog[open] [data-file-drop] -> expect dialog[open] [data-file-drop]
 
 # Locations to complete
 locations-complete-list = navigate /?preview=default&preview_layout=a&state=locations-complete-list#/locations/complete ;; wait [data-view=locations-complete] -> expect [data-complete-item]
@@ -301,6 +303,8 @@ locations-complete-original = navigate /?preview=default&preview_layout=original
 | `library-search-rows-mobile` | The same search in Quick rows at 390px, the toggle on its own row under the box. No sideways scroll. |
 | `library-search-original`, `library-search-layout-c` | The same search and toggle in the Original header layout and in layout C. |
 | `library-search-everything` | Choosing **Everything** after typing `riverbend` opens the Search page (`#/search`) with `riverbend` in its box. |
+| `add-preaching-combobox` | Add preaching with the Location combobox open: a search box showing No location, and a list of No location (pin), each location with a church icon, name and city, country, ending with Add a new location…. |
+| `add-preaching-uploader` | The PDF notes field in Add preaching: a dashed drop zone ("Choose a PDF", "or drop it here") with the helper text under it, and no browser "Choose File / No file chosen". |
 
 ### Location history
 

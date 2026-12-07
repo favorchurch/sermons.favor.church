@@ -1485,7 +1485,8 @@ html[data-layout="a"] .manage-footnote, html[data-layout="c"] .manage-footnote {
 html[data-layout="a"] .filter-bar .filter-right:empty, html[data-layout="c"] .filter-bar .filter-right:empty { display: none; }
 html[data-layout="a"] .filter-places:empty, html[data-layout="c"] .filter-places:empty { display: none; }
 html[data-layout="a"] .view-switcher.segmented, html[data-layout="c"] .view-switcher.segmented { width: auto; flex: none; }
-html[data-layout="a"] .search-mode.segmented button, html[data-layout="c"] .search-mode.segmented button { min-height: 44px; }
+html[data-layout="a"] .search-mode.segmented button, html[data-layout="c"] .search-mode.segmented button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+html[data-layout="a"] .search-mode .ic, html[data-layout="c"] .search-mode .ic { position: static; }
 html[data-layout="a"] .view-switcher.segmented button, html[data-layout="c"] .view-switcher.segmented button { flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; }
 html[data-layout="a"] .view-switcher.segmented button:focus-visible, html[data-layout="c"] .view-switcher.segmented button:focus-visible { outline: 3px solid var(--theme-accent-strong); outline-offset: -3px; }
 html[data-layout="a"] .library .filters-btn, html[data-layout="c"] .library .filters-btn { border-color: var(--browse-edge); border-radius: 6px; background: var(--theme-paper); color: var(--theme-text); font-size: 14px; }
@@ -1521,9 +1522,12 @@ html[data-layout="a"] .filter-sheet .select, html[data-layout="c"] .filter-sheet
   html[data-layout="a"] .library .filter-search .input, html[data-layout="c"] .library .filter-search .input { font-size: 14px; padding-left: 34px; padding-right: 8px; }
   html[data-layout="a"] .library .filters-btn, html[data-layout="c"] .library .filters-btn { padding: 0 10px; font-size: 14px; }
   html[data-layout="a"] .library .filter-bar, html[data-layout="c"] .library .filter-bar { margin: 0 0 8px; padding: 0; border-top: 0; flex-wrap: nowrap; }
-  html[data-layout="a"] .library .filter-left, html[data-layout="c"] .library .filter-left { flex-wrap: wrap; width: 100%; }
-  html[data-layout="a"] .library .search-mode.segmented, html[data-layout="c"] .library .search-mode.segmented { order: 3; flex: 1 1 100%; width: 100%; }
-  html[data-layout="a"] .library .search-mode.segmented button, html[data-layout="c"] .library .search-mode.segmented button { flex: 1; min-height: 44px; }
+  html[data-layout="a"] .library .filter-left, html[data-layout="c"] .library .filter-left { flex-wrap: nowrap; width: 100%; }
+  /* The scope toggle sits inside the search box, icon-only: one search row on a phone. */
+  html[data-layout="a"] .library .search-input-wrap .search-mode.segmented, html[data-layout="c"] .library .search-input-wrap .search-mode.segmented { position: absolute; right: 1px; top: 1px; bottom: 1px; width: auto; border: 0; border-left: 1px solid var(--browse-edge); border-radius: 0 5px 5px 0; background: transparent; }
+  html[data-layout="a"] .library .search-input-wrap .search-mode.segmented button, html[data-layout="c"] .library .search-input-wrap .search-mode.segmented button { flex: none; width: 40px; min-height: 0; height: auto; padding: 0; justify-content: center; }
+  html[data-layout="a"] .library .search-input-wrap .search-mode .mode-label, html[data-layout="c"] .library .search-input-wrap .search-mode .mode-label { display: none; }
+  html[data-layout="a"] .library .filter-search .input, html[data-layout="c"] .library .filter-search .input { padding-right: 90px; }
   html[data-layout="a"] .library .filter-search, html[data-layout="c"] .library .filter-search { flex: 1 1 0; min-width: 0; max-width: none; }
   html[data-layout="a"] .library .results-meta, html[data-layout="c"] .library .results-meta { margin-bottom: 8px; gap: 6px; }
 }

@@ -736,8 +736,7 @@ test('search narrows location directory and location history without rebuilding 
     search.value = 'zzzz';
     search.dispatch('input', { target: search });
     assert.equal(all(dom.root, e => e.hasAttribute('data-location-card')).length, 0);
-    await settle(); // the sermon stage answers: nothing matches either
-    assert.match(textOf(dom.root), /No locations or sermons match your search/);
+    assert.match(textOf(dom.root), /No locations match your search/);
     assert.ok(one(dom.root, e => e.getAttribute('id') === 'location-search') === search, 'toolbar input is the same element, so it keeps focus');
     buttons(dom.root, 'Clear search')[0].dispatch('click');
     assert.equal(all(dom.root, e => e.hasAttribute('data-location-card')).length, 1);
@@ -837,7 +836,8 @@ test('logging a repeat preaching honours date precision and adds a new place on 
     await settle();
     const field = name => one(dialog, e => e.getAttribute('name') === name);
     const submit = () => one(dialog, e => e.tag === 'form').dispatch('submit');
-    await until(() => all(field('place_id'), e => e.tag === 'option').some(o => textOf(o) === 'Harbor Chapel'), 'existing places are offered');
+    const combo = one(dialog, e => e.getAttribute('role') === 'combobox');
+    await until(() => { combo.dispatch('click'); return all(dialog, e => e.getAttribute('role') === 'option').some(o => /Harbor Chapel/.test(textOf(o))); }, 'existing places are offered');
     // Exact precision with no date: handled inline, nothing sent.
     field('preached_on').value = '';
     submit();
@@ -1981,9 +1981,10 @@ test('a rejected thumbnail or PDF centres its field, so the message is not hidde
     one(dom.root, e => e.getAttribute('data-action') === 'new-location').dispatch('click');
     const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
     const file = one(dialog, e => e.getAttribute('type') === 'file');
-    assert.match(file.parent.getAttribute('class'), /\bfield\b/, 'the field wrapper');
+    const fieldOf = input => input.parent.parent; // field > file picker > input
+    assert.match(fieldOf(file).getAttribute('class'), /\bfield\b/, 'the field wrapper');
     const calls = [];
-    file.parent.scrollIntoView = options => calls.push(options);
+    fieldOf(file).scrollIntoView = options => calls.push(options);
     file.files = [{ type: 'image/png', size: 10, name: 'ok.png' }];
     file.dispatch('change');
     assert.equal(calls.length, 0, 'a valid image does not scroll');
@@ -1999,7 +2000,7 @@ test('a rejected thumbnail or PDF centres its field, so the message is not hidde
     one(add, e => e.getAttribute('name') === 'preached_on').value = '2026-03-04';
     const pdf = one(add, e => e.getAttribute('name') === 'pdf');
     const pdfCalls = [];
-    pdf.parent.scrollIntoView = options => pdfCalls.push(options);
+    fieldOf(pdf).scrollIntoView = options => pdfCalls.push(options);
     pdf.files = [{ type: 'text/plain', size: 10, name: 'notes.txt' }];
     one(add, e => e.tag === 'form').dispatch('submit');
     await until(() => /not a PDF/.test(textOf(add)), 'the PDF error');
@@ -2330,8 +2331,10 @@ test('with more than 500 locations the Library, Locations, Add preaching and a l
     dom.go('#/library');
     one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
     const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
-    const options = all(one(dialog, e => e.getAttribute('name') === 'place_id'), e => e.tag === 'option').map(o => o.getAttribute('value'));
-    assert.ok(options.includes(placeUuid(501)) && options.includes(placeUuid(620)), 'the picker offers locations past the first 500');
+    const combo = one(dialog, e => e.getAttribute('role') === 'combobox');
+    const offered = text => { combo.value = text; combo.dispatch('input'); return all(dialog, e => e.getAttribute('role') === 'option').map(o => o.getAttribute('data-value')); };
+    assert.deepEqual(offered('Place 0501'), ['', placeUuid(501), '__new__'], 'the picker finds a location past the first 500 by name');
+    assert.ok(offered('Place 0620').includes(placeUuid(620)), 'and the last one');
   } finally { f.db.close(); }
 });
 

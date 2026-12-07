@@ -160,12 +160,18 @@ export function libraryPage(ctx) {
 
   // Locations mode (the default) filters the locations on this page. Everything mode is the Search page: choosing it
   // opens #/search with what is typed, so the Library never lists sermons itself.
-  const modeButton = (mode, label, onclick) => h('button', {
-    type: 'button', 'data-search-mode': mode, 'aria-pressed': String(mode === 'locations'), onclick
-  }, label);
+  // Beside the box on a wide screen; on a phone it moves inside the box, icon-only, so the search row stays one line.
+  const modeButton = (mode, label, icon, onclick) => h('button', {
+    type: 'button', 'data-search-mode': mode, 'aria-pressed': String(mode === 'locations'), 'aria-label': label, title: label, onclick
+  }, lineIcon(icon, 16), h('span', { class: 'mode-label' }, label));
   const searchMode = h('div', { class: 'segmented search-mode', role: 'group', 'aria-label': 'Search in' },
-    modeButton('locations', 'Locations', () => {}),
-    modeButton('everything', 'Everything', () => ctx.setHash(hrefFor({ name: 'search', q: cleanQuery(state.locationQuery || ''), archived: state.includeArchived }))));
+    modeButton('locations', 'Locations', 'pin', () => {}),
+    modeButton('everything', 'Everything', 'book', () => ctx.setHash(hrefFor({ name: 'search', q: cleanQuery(state.locationQuery || ''), archived: state.includeArchived }))));
+  const searchWrap = h('div', { class: 'search-input-wrap filter-search' },
+    h('label', { class: 'sr-only', for: 'location-search' }, SEARCH_LABEL),
+    lineIcon('search', 16),
+    search);
+  const filterLeft = h('div', { class: 'filter-left' }, searchWrap);
 
   // Continent, Country and City filters. They keep the address in step through ctx.setLocationFilters.
   let filters = { ...NO_FILTERS, ...state.locationFilters };
@@ -306,6 +312,8 @@ export function libraryPage(ctx) {
     if (compact === arranged) return;
     arranged = compact;
     if (compact) {
+      searchWrap.append(searchMode);
+      filterLeft.replaceChildren(searchWrap, filtersButton);
       sheetFields.sort.slot.replaceChildren(sortSelect);
       sheetFields.archived.slot.replaceChildren(archived);
       for (const level of FILTER_LEVELS) sheetFields[level].slot.replaceChildren(filterSelects[level]);
@@ -315,6 +323,7 @@ export function libraryPage(ctx) {
       headActions.replaceChildren(...[addAction, newLocation, viewSwitch].filter(Boolean));
       resultsActions.replaceChildren(searchActions);
     } else {
+      filterLeft.replaceChildren(searchWrap, searchMode, filtersButton);
       for (const entry of Object.values(sheetFields)) entry.slot.replaceChildren();
       selectsHost.replaceChildren(sortSelect);
       rightHost.replaceChildren(selectsHost, archived, viewSwitch);
@@ -412,13 +421,7 @@ export function libraryPage(ctx) {
             `${plural(totals.locations, 'location')} · ${plural(totals.sermons, 'unique sermon')} · ${plural(totals.preachings, 'preaching')}`))),
       headActions),
     h('div', { class: 'filter-bar' },
-      h('div', { class: 'filter-left' },
-        h('div', { class: 'search-input-wrap filter-search' },
-          h('label', { class: 'sr-only', for: 'location-search' }, SEARCH_LABEL),
-          lineIcon('search', 16),
-          search),
-        searchMode,
-        filtersButton),
+      filterLeft,
       rightHost),
     placesHost,
     // Editors can always reach the list of locations with no country; the badge counts them and is hidden at 0.

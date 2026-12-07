@@ -78,7 +78,7 @@ test('the view switch is three icon-only buttons, each named by an aria-label an
   } finally { cleanup(); }
 });
 
-test('the search box asks for sermons or locations, at any width', () => {
+test('the search box asks for locations, at any width', () => {
   try {
     for (const compact of [true, false]) {
       const { page } = mountPage({ compact });
@@ -86,6 +86,42 @@ test('the search box asks for sermons or locations, at any width', () => {
       assert.equal(search.getAttribute('placeholder'), 'Search locations');
       assert.equal(textOf(one(page, e => e.tag === 'label' && e.getAttribute('for') === 'location-search')), 'Search locations');
     }
+  } finally { cleanup(); }
+});
+
+test('r8: the Locations | Everything toggle adds no line on a phone: it sits inside the search box, beside the Filters button in one row', () => {
+  try {
+    const mode = page => one(page, e => e.getAttribute('aria-label') === 'Search in');
+    const phone = mountPage({ compact: true });
+    const wrap = one(phone.page, e => e.hasClass('search-input-wrap'));
+    assert.equal(mode(phone.page).parent, wrap, 'on a phone the toggle is inside the search box');
+    const row = one(phone.page, e => e.hasClass('filter-left'));
+    assert.equal(row.children.length, 2, 'the row holds two things');
+    assert.ok(row.children[0].hasClass('search-input-wrap') && row.children[1].hasClass('filters-btn'), 'the box and the Filters button only');
+    for (const b of all(mode(phone.page), e => e.hasAttribute('data-search-mode'))) {
+      assert.ok(b.getAttribute('aria-label'), 'icon-only on a phone, so each button is named by aria-label');
+      assert.equal(all(b, e => e.tag === 'svg').length, 1);
+    }
+    assert.ok(all(phone.page, e => e.hasAttribute('data-view-option')).every(b => !row.children.includes(b)), 'the view icons stay out of the search row');
+    phone.mq.set(false);
+    const wide = mode(phone.page);
+    assert.equal(wide.parent, one(phone.page, e => e.hasClass('filter-left')), 'on a wide screen it sits beside the box');
+    phone.mq.set(true);
+    assert.equal(mode(phone.page).parent, wrap, 'and moves back inside on a phone');
+    assert.equal(all(phone.page, e => e.getAttribute('aria-label') === 'Search in').length, 1, 'never duplicated');
+  } finally { cleanup(); }
+});
+
+test('r8: continent, country and city stay on one line on a wide screen and in the Filters sheet on a phone', () => {
+  try {
+    const wide = mountPage({ compact: false });
+    const places = one(wide.page, e => e.hasClass('filter-places'));
+    assert.deepEqual(all(places, e => e.tag === 'select').map(s => s.getAttribute('id')), ['location-filter-continent', 'location-filter-country', 'location-filter-city'], 'one row of three selects');
+    const css = readFileSync(new URL('../public/assets/app.css', import.meta.url), 'utf8');
+    assert.match(css, /\.filter-places \{ display: flex; align-items: center; gap: 8px; flex-wrap: wrap;/, 'a flex row on desktop');
+    assert.ok(!/filter-places[^}]*grid-template-columns[^}]*\}\s*\.filter-places \.select \{ width: auto/.test(css));
+    const phone = mountPage({ compact: true });
+    assert.equal(all(phone.page, e => e.hasClass('filter-places'))[0].children.length, 0, 'nothing stacked on the page: the selects wait in the sheet');
   } finally { cleanup(); }
 });
 

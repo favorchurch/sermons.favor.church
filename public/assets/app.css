@@ -332,7 +332,8 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 /* Icon-only view switch: 44px touch targets, the name is the button's aria-label and title. */
 .view-switcher { flex: none; }
 .search-mode { flex: none; }
-.search-mode button { min-height: 44px; }
+.search-mode button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.search-mode .ic { flex: none; position: static; }
 .view-switcher button { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; }
 .view-switcher button:focus-visible { outline: 3px solid var(--accent-strong); outline-offset: -3px; }
 /* Filters button (phones only) and its bottom sheet. */
@@ -366,10 +367,12 @@ body:has(.filter-sheet[open]) { overflow: hidden; }
   .library .page-head-actions .btn { width: 44px; min-width: 44px; padding: 0; justify-content: center; }
   .library .page-head-actions .btn-label { display: none; }
   .library .filter-bar { flex-wrap: nowrap; }
-  .library .filter-left { flex-wrap: wrap; width: 100%; }
-  /* The scope toggle takes its own row under the search box on a phone. */
-  .library .search-mode { order: 3; flex: 1 1 100%; }
-  .library .search-mode button { flex: 1; }
+  .library .filter-left { flex-wrap: nowrap; width: 100%; }
+  /* The scope toggle sits inside the search box, icon-only, so the search row stays one line. */
+  .library .search-input-wrap .search-mode { position: absolute; right: 1px; top: 1px; bottom: 1px; border: 0; border-left: 1px solid var(--control-edge); border-radius: 0 7px 7px 0; background: transparent; }
+  .library .search-input-wrap .search-mode button { width: 40px; min-height: 0; height: auto; padding: 0; justify-content: center; }
+  .library .search-input-wrap .search-mode .mode-label { display: none; }
+  .library .search-input-wrap .input { padding-right: 90px; }
   .library .filter-search { flex: 1 1 0; min-width: 0; max-width: none; }
   /* With nothing typed or filtered the summary and the count only repeat each other: screen readers keep them. */
   .library .page-summary, .library .result-count[data-idle] { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -610,3 +613,32 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
   .complete-fields { grid-template-columns: minmax(0, 1fr); }
   .complete-form .btn { width: 100%; }
 }
+
+/* File picker: a drop zone and a filename chip over the native (visually hidden, still focusable) file input. */
+.file-picker { display: grid; gap: 8px; }
+.file-native { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.file-picker .file-native { min-height: 0; }
+.file-drop { display: grid; gap: 2px; justify-items: center; text-align: center; padding: 16px 14px; min-height: 44px; border: 1.5px dashed var(--theme-line, var(--control-edge)); border-radius: 10px; background: var(--theme-paper, #fff); color: var(--theme-muted, var(--muted)); cursor: pointer; }
+.file-drop:hover, .file-drop[data-dragover] { border-color: var(--theme-accent, var(--accent)); background: var(--theme-active, var(--accent-soft)); }
+.file-drop-prompt { color: var(--theme-accent-strong, var(--accent-strong)); font-weight: 650; font-size: 14.5px; }
+.file-drop-sub { font-size: 13px; }
+.file-chip { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 8px 8px 8px 12px; border: 1px solid var(--theme-line, var(--control-edge)); border-radius: 10px; background: var(--theme-active, var(--accent-soft)); }
+.file-chip[hidden], .file-drop[hidden] { display: none; }
+.file-chip-file { min-width: 0; overflow-wrap: anywhere; font-weight: 600; font-size: 14px; }
+.file-chip-size { color: var(--theme-muted, var(--muted)); font-weight: 400; }
+.file-chip .btn { min-height: 44px; }
+.file-native:focus-visible ~ .file-drop, .file-native:focus-visible ~ .file-chip { outline: 3px solid var(--theme-accent-strong, var(--accent-strong)); outline-offset: 2px; }
+.field [aria-invalid="true"] ~ .file-drop { border-color: #a4342d; }
+
+/* Location combobox (Add preaching). */
+.combo { position: relative; }
+.combo-input { width: 100%; }
+.combo-list { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); max-height: 260px; overflow-y: auto; margin: 0; padding: 4px; list-style: none; background: var(--theme-paper, #fff); border: 1px solid var(--theme-line, var(--control-edge)); border-radius: 10px; box-shadow: 0 14px 40px var(--theme-shadow, rgba(0, 0, 0, .18)); }
+.combo-list[hidden] { display: none; }
+.combo-option { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
+.combo-option .ic { flex: none; color: var(--theme-accent, var(--accent)); }
+.combo-option-name { min-width: 0; overflow-wrap: anywhere; }
+.combo-option-detail { margin-left: auto; padding-left: 8px; color: var(--theme-muted, var(--muted)); font-size: 13px; white-space: nowrap; }
+.combo-option[data-active="true"], .combo-option:hover { background: var(--theme-active, var(--accent-soft)); }
+.combo-option[aria-selected="true"] .combo-option-name { font-weight: 650; }
+.combo-more { padding: 8px 10px; color: var(--theme-muted, var(--muted)); font-size: 13px; }
