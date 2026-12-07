@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lastWeekend, latestSermons, weekendCoverage, weekendLabel } from '../public/assets/js/latest-model.js';
+import { agoLabel, lastWeekend, latestForPlace, latestSermons, weekendCoverage, weekendLabel } from '../public/assets/js/latest-model.js';
 
 test('last weekend is the Saturday and Sunday before the most recent past Sunday', () => {
   assert.deepEqual(lastWeekend('2026-12-07'), { saturday: '2026-12-05', sunday: '2026-12-06' });
@@ -30,4 +30,21 @@ test('last weekend is covered only by an exact-dated preaching on its Saturday o
   assert.equal(weekendCoverage([{ preached_on: '2026-12', date_precision: 'month' }], weekend), null);
   assert.ok(weekendCoverage([{ preached_on: '2026-12-06', date_precision: 'exact' }], weekend));
   assert.ok(weekendCoverage([{ preached_on: '2026-12-05', date_precision: 'exact' }], weekend));
+});
+
+test('agoLabel is neutral and plain', () => {
+  assert.equal(agoLabel('2026-12-07', '2026-12-07'), 'today');
+  assert.equal(agoLabel('2026-12-06', '2026-12-07'), 'yesterday');
+  assert.equal(agoLabel('2026-12-04', '2026-12-07'), '3 days ago');
+  assert.equal(agoLabel('2026-11-16', '2026-12-07'), '3 weeks ago');
+  assert.equal(agoLabel('2026-07-07', '2026-12-07'), '5 months ago');
+});
+
+test('latestForPlace gives a location its newest three sermons, each once', () => {
+  const items = ['a', 'b', 'c', 'd'].map(id => ({ id, title: id.toUpperCase() }));
+  const ev = (id, sermon, day, place) => ({ id, sermon_id: sermon, preached_on: day, date_precision: 'exact', place_id: place });
+  const events = [ev(1, 'a', '2026-11-01', 'p1'), ev(2, 'b', '2026-11-08', 'p1'), ev(3, 'c', '2026-11-15', 'p1'), ev(4, 'd', '2026-11-22', 'p1'), ev(5, 'a', '2026-11-29', 'p2'), ev(6, 'b', '2026-12-06', null)];
+  assert.deepEqual(latestForPlace(items, events, 'p1').map(row => row.sermon.id), ['d', 'c', 'b']);
+  assert.deepEqual(latestForPlace(items, events, 'p2').map(row => row.sermon.id), ['a']);
+  assert.deepEqual(latestForPlace(items, events, null).map(row => row.sermon.id), ['b']);
 });

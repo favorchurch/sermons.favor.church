@@ -11,6 +11,7 @@ import { formatWhenShort, plural } from '../format.js';
 import { canEdit } from '../permissions.js';
 import { lineIcon, locationCoverArt, locationMiniArt } from './covers.js';
 import { emptyState } from './states.js';
+import { wireLocationPeek } from './location-peek.js';
 
 function lastPreachedLine(loc) {
   return loc.last_preached_on
@@ -35,11 +36,11 @@ function openCardLink(event) {
   }));
 }
 
-function locationCard(loc, order, { client, editor, editLocation }) {
+function locationCard(loc, order, { client, editor, editLocation, state }) {
   const subtitle = placeSubtitle(loc);
   const titleNode = h('h2', { class: 'location-cover-title' },
     h('a', { class: 'card-link', href: locationHref(loc.id) }, loc.display_name));
-  return h('article', {
+  return wireLocationPeek(h('article', {
     class: 'sermon-card location-card',
     'data-location-card': '',
     'data-location-id': loc.id,
@@ -61,7 +62,7 @@ function locationCard(loc, order, { client, editor, editLocation }) {
       title: 'Edit location and thumbnail',
       onclick: () => editLocation(loc)
     }, lineIcon('edit', 16))
-    : null);
+    : null), loc, state);
 }
 
 function locationQuickRow(loc, { client }) {
@@ -248,7 +249,7 @@ export function libraryPage(ctx) {
       results.replaceChildren(locationTable(shown, { navigate: href => ctx.setHash(href) }));
     } else {
       results.replaceChildren(h('div', { class: 'cards-grid locations-grid' },
-        ...shown.map((loc, order) => locationCard(loc, order, { client, editor, editLocation: ctx.editLocation }))));
+        ...shown.map((loc, order) => locationCard(loc, order, { client, editor, editLocation: ctx.editLocation, state }))));
     }
   }
 
