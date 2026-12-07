@@ -1,0 +1,135 @@
+# Sermon Bank pilot spec
+
+Status: locked for the pilot build (2026-12-07). Map: [#54](https://github.com/favorchurch/sermons.favor.church/issues/54).
+Audience: the invite-only private pilot of 5 pastors on https://sermons.favor.church.
+Baseline: [PRD.md](../PRD.md), [ui.md](../ui.md), [library-api.md](../library-api.md), [search.md](../search.md), [pilot.md](../pilot.md). Where this spec and the PRD disagree, this spec wins for the pilot.
+
+Each section states the decision, links the ticket that settled it, and says what the build owes. Rico's words are quoted where he chose.
+
+## What is shipped and what is not
+
+"Prod" means https://sermons.favor.church. Prod is hand-deployed with Wrangler, so check the served version before relying on this table.
+
+| Area | On prod | Merged on main, not yet confirmed on prod | In flight (Office run f24f7905) | Not built |
+|---|---|---|---|---|
+| Places-first Library (directory of places, place history, Add preaching) | Yes | | | |
+| One sermon, many locations; sermon merge with alias redirect and unmerge (P2, PR #53, migration 0011) | Yes | | | |
+| Place create, edit, thumbnail, merge into another place | Yes (on the Locations page) | | Moves into the Library (see Redirects) | |
+| Whole location card opens the place | | Yes (#62) | | |
+| Locations search toggle (locations vs everything), uploader restyle, location autocomplete with church icon in Add preaching, layout icon out of the nav, "Locations" nav item replaced by "All Sermons" | | | Yes | |
+| All Sermons list and timeline | | | Nav item only | List, timeline, grouping switch |
+| Tags (suggested + manual) | | | | Yes |
+| One Search page with scope chips | | | | Yes (today: Everything, Bible verses, Inside notes) |
+| Assistant invites | Code invite, roles, revoke | | | Email, pending list, resend, assistant delete |
+| Google Docs | Stored link only | | | Picker, text read, refresh, access-lost state |
+| PDF upload + full-text search | Yes (text PDFs, Owner consent, revoke) | | | Retry for a failed extraction, OCR |
+| Bulk import | Owner-only review of one fixed CSV shape | | | Template, matching, assistant import, guidance, AI prompt |
+| First run | | | | Yes |
+| Old /locations redirects | | | | Yes |
+
+Facts for the four pilot features come from the audit [#58](https://github.com/favorchurch/sermons.favor.church/issues/58) ([write-up](https://github.com/favorchurch/sermons.favor.church/blob/research/pilot-audit/research/pilot-audit.md)).
+
+## 1. Places-first Library
+
+Decision (Rico 2026-12-07, recorded on [#54](https://github.com/favorchurch/sermons.favor.church/issues/54)): **places first**. The Library is the churches and venues a pastor preaches at, then what was preached there. Selecting a preaching shows that sermon's history timeline. Rico: "The current Library is perfect already on that aspect."
+
+The build owes:
+- Keep the current Library (Covers, Quick rows, Table; continent, country, city filters; unique sermon count first).
+- The place page (today `#/locations/<id>`) moves under the Library and becomes the one place for place management: edit name, city, country, cover and thumbnail, aliases, and merge into another place. Add location stays in the Library header and empty state.
+- Navigation becomes **Library, All Sermons, Search, Settings**. Layout choice stays in Settings.
+
+## 2. All Sermons: list and timeline
+
+Decision [#56](https://github.com/favorchurch/sermons.favor.church/issues/56), prototype on branch [`prototype/all-sermons`](https://github.com/favorchurch/sermons.favor.church/tree/prototype/all-sermons/docs/prototypes/all-sermons):
+- **List:** one row per sermon. Columns: title, scripture, times preached ("3x"), every location preached, curated tags, last preached. Sortable.
+- **Timeline:** one entry per preaching, re-preaches marked "preached again #N". A year / month / week switch. Default by total preachings in the workspace: under 40 year, 40 to 200 month, over 200 week. The user's choice overrides the default and is saved with the other view choices (account + localStorage, #36).
+- **Switch:** List / Timeline toggle at the top of the tab, saved like the Library view.
+- **Mobile:** edge-to-edge stacked cards with tags under each sermon, on both views (timeline cards on a left rail).
+- Selecting a sermon opens its detail with its history across all places.
+
+## 3. Tags
+
+Decision [#55](https://github.com/favorchurch/sermons.favor.church/issues/55):
+- **Both sources, the owner has the final say.** The app suggests keywords from the sermon's notes text, title and scripture. The owner or an assistant accepts, hides or adds tags. Only accepted and manual tags show on rows.
+- Suggestions are short reusable theme words and prefer tags the workspace already uses (normalized, deduplicated). Rico: "Use some NLP to programatically get this or suggest this." Method is a build choice, cheapest first (keyphrase/TF-IDF before an LLM pass).
+- Clicking a tag filters All Sermons. Several tags combine. Active tags show as chips at the top.
+- Editors: owner and assistants.
+
+## 4. Search scopes
+
+Decision [#57](https://github.com/favorchurch/sermons.favor.church/issues/57):
+- **One Search page** with scope chips: **Places, Sermons, Note text, Everything**. Note-text results show a snippet with the match highlighted.
+- The search box on Library and All Sermons is a quick filter for that tab. Its "search everything" toggle jumps to the Search page with the query kept.
+- Build note: today's scopes are Everything, Bible verses, Inside notes. Bible reference matching keeps working inside Sermons, Note text and Everything. Old `#/search?scope=bible` and `scope=notes` addresses map to Sermons and Note text.
+
+## 5. Assistant invites
+
+Decision [#60](https://github.com/favorchurch/sermons.favor.church/issues/60):
+- **Email the invite.** The pastor types an email, picks a role, and the app sends the invite link. The invitee signs in with the matching Google account (Google-only sign-in stays).
+- **Pending invites list** in Settings, People & Access, with Resend and Revoke per invite.
+- **Assistants may delete sermons** (Rico chose this).
+
+The build owes:
+- Email sending (provider is a build choice) and the accept link that replaces the one-time code. Keep the code path as a fallback until email delivery is verified.
+- An assistant is an Editor or Admin member. Authorization matrix change from [PRD.md](../PRD.md#authorization-matrix-server-enforced): "Delete sermon" is allowed for Owner, Admin and Editor. Delete uses the existing soft delete (`deleted_at`), with a confirm. Permanent erase and workspace deletion stay Owner-only.
+- Existing limits stay: 7-day expiry, 20 invites per workspace per 24 hours. Resend counts against the limit.
+
+## 6. Google Docs
+
+Decision [#61](https://github.com/favorchurch/sermons.favor.church/issues/61):
+- Attach a Doc with the **Google Picker** (Drive, read-only, file-scoped).
+- The app reads the Doc's text **on attach**, re-reads it **in the background when the sermon is searched or opened**, and on a manual **Refresh**. Background re-reads are throttled so repeated searches do not hammer Drive.
+- When access is lost, the Doc shows **"access lost"** and keeps its last indexed text, marked stale.
+
+The build owes: Picker and file-scoped OAuth, text fetch and indexing into the existing notes index, throttle, Refresh action, access-lost state.
+
+## 7. PDF upload and search
+
+Pilot-required (map [#54](https://github.com/favorchurch/sermons.favor.church/issues/54)). Already works end to end per [#58](https://github.com/favorchurch/sermons.favor.church/issues/58): upload (10 MiB, text PDFs), Owner consent, full-text search, revoke.
+
+The build owes: the restyled uploader (in flight) and a retry for a failed or interrupted extraction (today a pastor must create a new version). OCR for scanned PDFs is not in the pilot.
+
+## 8. Bulk import
+
+Decision [#59](https://github.com/favorchurch/sermons.favor.church/issues/59):
+- A row whose **sermon title and place** match existing records attaches a new preaching instead of creating a duplicate.
+- A **review screen** shows new / matched / error rows before anything saves.
+- **Assistants may import**, as well as the owner.
+- Owed from the map: a downloadable **CSV template**, **guidance on which titles to add**, and a **copy-paste prompt** a pastor gives their AI assistant to turn raw notes or spreadsheets into the template CSV.
+
+## 9. First run
+
+Decision [#63](https://github.com/favorchurch/sermons.favor.church/issues/63), Rico: **"Pick places, then add"**.
+1. A short welcome.
+2. The preacher picks or creates the churches they preach at. This builds the Library.
+3. The app offers the next step: **add one sermon**, **import a CSV**, or **connect Google Docs**.
+
+The build owes the screens and copy for these three steps, and the empty Library state that leads back into step 2 for anyone who skipped it.
+
+## 10. Redirects for old /locations links
+
+Decision [#64](https://github.com/favorchurch/sermons.favor.church/issues/64), Rico: **"Redirect to the library"**. `/locations` and `/locations/<id>` permanently (308) redirect to the matching place in the Library, so no bookmark breaks.
+
+The build owes both forms, because the browser never sends the part after `#` to the server:
+- **Path form** (`/locations`, `/locations/<id>`): Worker answers 308 to the Library address.
+- **Hash form** (`#/locations`, `#/locations/<id>`, `#/locations/none`, legacy `#/settings/places`): the client router redirects with `location.replace` (no history entry). `#/locations` goes to the Library, `#/locations/<id>` to that place in the Library.
+- A place id that no longer exists because it was merged resolves to the surviving place.
+
+## Out of scope for the pilot
+
+- Dashboard analytics (sermons per year, most re-preached, places visited). Rico: "After the pilot."
+- OCR for scanned PDFs.
+- Email magic-link sign-in.
+
+## Ticket index
+
+- [#54](https://github.com/favorchurch/sermons.favor.church/issues/54) Map
+- [#55](https://github.com/favorchurch/sermons.favor.church/issues/55) Tags
+- [#56](https://github.com/favorchurch/sermons.favor.church/issues/56) All Sermons list and timeline
+- [#57](https://github.com/favorchurch/sermons.favor.church/issues/57) Search scopes
+- [#58](https://github.com/favorchurch/sermons.favor.church/issues/58) Pilot feature audit
+- [#59](https://github.com/favorchurch/sermons.favor.church/issues/59) Bulk import
+- [#60](https://github.com/favorchurch/sermons.favor.church/issues/60) Assistant invites
+- [#61](https://github.com/favorchurch/sermons.favor.church/issues/61) Google Docs
+- [#63](https://github.com/favorchurch/sermons.favor.church/issues/63) First run
+- [#64](https://github.com/favorchurch/sermons.favor.church/issues/64) Old /locations redirects
