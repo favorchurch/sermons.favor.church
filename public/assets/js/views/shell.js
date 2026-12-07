@@ -51,6 +51,8 @@ function railToggle(navId) {
   button.addEventListener('click', () => {
     const next = readRail() === 'expanded' ? 'collapsed' : 'expanded';
     saveRail(next);
+    // Only a person's own toggle animates the rail: a stored choice applied at start-up must not slide in over the page.
+    document.documentElement.setAttribute('data-rail-motion', '');
     applyRail(next);
     show(next);
   });

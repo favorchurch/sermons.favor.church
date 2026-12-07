@@ -70,6 +70,22 @@ export function groupOccasionsByPlace(occasions) {
 }
 
 /**
+ * One entry per sermon in a location group: its metadata hit (or null) and every notes hit, so a sermon that matched
+ * both ways is one card and the group counts sermons, not cards. Metadata matches come first, then notes-only sermons.
+ */
+function resultsFor({ sermons, notes }) {
+  const bySermon = new Map();
+  const entry = hit => {
+    let found = bySermon.get(hit.sermon_id);
+    if (!found) bySermon.set(hit.sermon_id, found = { sermonId: hit.sermon_id, title: hit.sermon_title, sermon: null, notes: [] });
+    return found;
+  };
+  for (const hit of sermons) entry(hit).sermon = hit;
+  for (const hit of notes) entry(hit).notes.push(hit);
+  return [...bySermon.values()];
+}
+
+/**
  * Organize search matches into location groups while preserving the passage-metadata vs found-in-notes
  * distinction. Every sermon appears under each location where it was preached (or under No location
  * when it has no dated/placed occasion), and direct location matches appear even with no sermon hits.
@@ -146,13 +162,13 @@ export function groupSearchByLocation({ locations = [], sermons = [], notes = []
   }
 
   return [...groups.values()]
-    .map(({ _sermonIds, _noteKeys, ...group }) => group)
+    .map(({ _sermonIds, _noteKeys, ...group }) => ({ ...group, results: resultsFor(group) }))
     .sort((a, b) => {
       if (a.placeId === NO_LOCATION_ID && b.placeId !== NO_LOCATION_ID) return 1;
       if (a.placeId !== NO_LOCATION_ID && b.placeId === NO_LOCATION_ID) return -1;
       if (a.matchedLocation !== b.matchedLocation) return a.matchedLocation ? -1 : 1;
-      const aTotal = a.sermons.length + a.notes.length;
-      const bTotal = b.sermons.length + b.notes.length;
+      const aTotal = a.results.length;
+      const bTotal = b.results.length;
       if (aTotal !== bTotal) return bTotal - aTotal;
       return a.placeName.localeCompare(b.placeName, undefined, { sensitivity: 'base' });
     });
@@ -189,7 +205,7 @@ export function shapeSearch({ scope, quick, deep, q = '' }) {
 function countPhrase(sermons, notes, groups) {
   if (!groups.length) return '0 results'; // nothing is listed (e.g. "Bible verses" with a query that is not a reference)
   const sermonCount = new Set([...sermons, ...notes].map(hit => hit.sermon_id)).size;
-  const withHits = groups.filter(g => g.sermons.length + g.notes.length > 0).length;
+  const withHits = groups.filter(g => g.results.length > 0).length;
   const locationOnly = groups.length - withHits;
   const places = (n, what = 'location') => `${n} ${n === 1 ? what : what + 's'}`;
   if (sermonCount === 0) return places(groups.length, 'matching location');

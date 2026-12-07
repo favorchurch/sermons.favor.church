@@ -1,12 +1,20 @@
 // Local-only preview data with synthetic locations, cities, covers, and edge cases:
-// a sermon at two locations, repeated occasions at one location, an empty location,
-// a NULL-place event, an event-less sermon, and an archived sermon (hidden until "Include archived" is on).
+// a sermon at three locations with a different version at each, repeated occasions at one location, an empty location,
+// a NULL-place event, an event-less sermon, a duplicate that was already merged into the first sermon (hidden, its old
+// address redirects and its preaching, version and Scripture now belong to the survivor), a live duplicate that can still
+// be merged, and an archived sermon (hidden until "Include archived" is on).
 /** Storage key of the seeded PDF notes for Grace Enough for Today; the preview server stores a PDF under it. */
 export const PREVIEW_PDF_KEY = 'preview/grace-enough-for-today.pdf';
 export const PREVIEW_OWNER = { id: 'a1000000-0000-4000-8000-000000000001', email: 'preview@example.test', name: 'Preview Owner' };
 /** Locations the many fixture adds in front of Riverbend Chapel in name order. */
 export const MANY_FILLER_PLACES = 600;
 const uuid = n => `b1000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+/** Walking on Water, already merged into Grace Enough for Today: hidden, and its old address redirects to the survivor. */
+export const PREVIEW_MERGED_SERMON_ID = uuid(2);
+/** The survivor of that merge, and the first sermon of the library. */
+export const PREVIEW_SURVIVOR_SERMON_ID = uuid(1);
+/** A live duplicate of Grace Enough for Today that has not been merged yet: the Merge into… states start from it. */
+export const PREVIEW_DUPLICATE_SERMON_ID = uuid(900);
 
 const SERMONS = [
   ['Grace Enough for Today', 'Enough', '2 Corinthians 12:7-10', '2026-10-18', 'Riverbend Chapel', 'Grace is sufficient for today. Paul learns that weakness is not a disqualification.'],
@@ -23,9 +31,9 @@ const SERMONS = [
   ['Named Before You Achieved Anything', 'Unshaken', 'Matthew 3:16-17', '2026-12-06', 'Tagaytay Camp Hall', 'The Father speaks delight before a single miracle is performed.']
 ];
 
-export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace = false, blank = false, many = false, role = 'owner' } = {}) {
+export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace = false, blank = false, many = false, lastWeekend = false, role = 'owner' } = {}) {
   if (!['a', 'c', 'original'].includes(layout)) throw new Error('Unsupported preview layout');
-  if (!['owner', 'viewer'].includes(role)) throw new Error('Unsupported preview role');
+  if (!['owner', 'editor', 'viewer'].includes(role)) throw new Error('Unsupported preview role');
   const owner = PREVIEW_OWNER;
   db.execute('INSERT INTO user_accounts(id,email_normalized,display_name,layout_theme) VALUES (?,?,?,?)', [owner.id, owner.email, owner.name, layout]);
   if (noWorkspace) return;
@@ -67,21 +75,32 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
   const placeId = name => (name ? places.find(place => place[2] === name)[0] : null);
   let sermonNo = 0;
   let eventSeq = 100;
+  let mergedMove = null;
   for (const workspace of workspaces) {
     for (const [title, series, passage, date, place, notes] of workspace.records) {
       sermonNo++;
       const sermonId = uuid(sermonNo);
       const versionId = `e1000000-0000-4000-8000-${String(sermonNo).padStart(12, '0')}`;
-      db.execute('INSERT INTO sermons(id,workspace_id,title,scripture_passage,series_name,description) VALUES (?,?,?,?,?,?)', [sermonId, workspace.id, title, passage, series, notes]);
-      for (const [position, reference] of passage.split(';').map(ref => ref.trim()).entries()) {
-        db.execute('INSERT INTO sermon_scripture_refs(workspace_id,sermon_id,position,reference_text) VALUES (?,?,?,?)', [workspace.id, sermonId, position, reference]);
+      // Walking on Water was merged into Grace Enough for Today before this data starts: the sermon row stays as a hidden
+      // alias, while its version, notes, preaching and Scripture reference belong to the survivor (the first sermon), and
+      // the version took the place name because the survivor already had an "Original manuscript".
+      const mergedAway = sermonId === PREVIEW_MERGED_SERMON_ID;
+      const ownerId = mergedAway ? PREVIEW_SURVIVOR_SERMON_ID : sermonId;
+      const label = mergedAway ? 'Original manuscript (Riverbend Chapel)' : 'Original manuscript';
+      db.execute(`INSERT INTO sermons(id,workspace_id,title,scripture_passage,series_name,description${mergedAway ? ',deleted_at' : ''}) VALUES (?,?,?,?,?,?${mergedAway ? ',CURRENT_TIMESTAMP' : ''})`,
+        [sermonId, workspace.id, title, passage, series, notes]);
+      const refTexts = passage.split(';').map(ref => ref.trim());
+      for (const [position, reference] of refTexts.entries()) {
+        db.execute('INSERT INTO sermon_scripture_refs(workspace_id,sermon_id,position,reference_text) VALUES (?,?,?,?)', [workspace.id, ownerId, position + (mergedAway ? 1 : 0), reference]);
       }
-      db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,google_document_id,index_consent_by,index_consent_at,indexing_state) VALUES (?,?,?,'Original manuscript','google_doc',?,?,CURRENT_TIMESTAMP,'indexed')", [versionId, workspace.id, sermonId, `preview-document-${sermonNo}`, owner.id]);
-      db.execute('INSERT INTO note_texts(workspace_id,sermon_id,version_id,body,consent_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)', [workspace.id, sermonId, versionId, notes]);
+      db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,google_document_id,index_consent_by,index_consent_at,indexing_state) VALUES (?,?,?,?,'google_doc',?,?,CURRENT_TIMESTAMP,'indexed')", [versionId, workspace.id, ownerId, label, `preview-document-${sermonNo}`, owner.id]);
+      db.execute('INSERT INTO note_texts(workspace_id,sermon_id,version_id,body,consent_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)', [workspace.id, ownerId, versionId, notes]);
       // Sermon 10 is intentionally event-less; Sermon 9 intentionally has a NULL-place event.
       if (date !== null) {
+        const eventId = uuid(++eventSeq);
         db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?,'exact')",
-          [uuid(++eventSeq), workspace.id, sermonId, versionId, placeId(place), date]);
+          [eventId, workspace.id, ownerId, versionId, placeId(place), date]);
+        if (mergedAway) mergedMove = { versionId, label, eventId, reference: refTexts[0], oldLabel: 'Original manuscript' };
       }
     }
   }
@@ -90,20 +109,60 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
   const firstVersion = 'e1000000-0000-4000-8000-000000000001';
   db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision,occasion) VALUES (?,?,?,?,?,?,'exact',?)",
     [uuid(++eventSeq), workspaces[0].id, firstSermon, firstVersion, placeId('Riverbend Chapel'), '2026-01-11', 'New Year Sunday']);
+  // Sermon 1 is preached at three locations, each with a different version: the original at Riverbend Chapel,
+  // a shorter guest edition at Lakeside Hall and the stored PDF notes at Hilltop Community Center.
+  const guestVersion = 'e1000000-0000-4000-8000-000000000102';
+  db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,google_document_id,index_consent_by,index_consent_at,indexing_state) VALUES (?,?,?,'Guest edition','google_doc',?,?,CURRENT_TIMESTAMP,'indexed')",
+    [guestVersion, workspaces[0].id, firstSermon, 'previewGuestEditionDoc01', owner.id]);
   db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision,occasion) VALUES (?,?,?,?,?,?,'exact',?)",
-    [uuid(++eventSeq), workspaces[0].id, firstSermon, firstVersion, placeId('Lakeside Hall'), '2026-08-23', 'Guest Sunday']);
+    [uuid(++eventSeq), workspaces[0].id, firstSermon, guestVersion, placeId('Lakeside Hall'), '2026-08-23', 'Guest Sunday']);
+  // Sermon 1 also has stored PDF notes, so its history rows show the PDF notes indicator.
+  const pdfVersion = 'e1000000-0000-4000-8000-000000000101';
+  db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,r2_object_key,indexing_state) VALUES (?,?,?,'PDF notes','pdf',?,'not_indexed')",
+    [pdfVersion, workspaces[0].id, firstSermon, PREVIEW_PDF_KEY]);
+  db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision,occasion) VALUES (?,?,?,?,?,?,'exact',?)",
+    [uuid(++eventSeq), workspaces[0].id, firstSermon, pdfVersion, placeId('Hilltop Community Center'), '2026-11-29', 'Pilot weekend']);
+  // The merge of Walking on Water into Sermon 1, recorded the way the API records it: the survivor's Scripture line
+  // now lists the moved reference, and the plan names what moved so the merge can be undone.
+  db.execute('UPDATE sermons SET scripture_passage = ? WHERE id = ?', [`2 Corinthians 12:7-10; ${mergedMove.reference}`, firstSermon]);
+  const plan = {
+    versions: [{ id: mergedMove.versionId, label: mergedMove.oldLabel, new_label: mergedMove.label }],
+    events: [mergedMove.eventId],
+    references: [{ text: mergedMove.reference, from_position: 0, to_position: 1 }]
+  };
+  db.execute("INSERT INTO sermon_merges(id,workspace_id,source_sermon_id,target_sermon_id,merged_by_account_id,plan_json,moved_version_count,moved_event_count,moved_reference_count) VALUES (?,?,?,?,?,?,1,1,1)",
+    ['f1000000-0000-4000-8000-000000000001', workspaces[0].id, PREVIEW_MERGED_SERMON_ID, firstSermon, owner.id, JSON.stringify(plan)]);
+  // A live duplicate of Sermon 1 that has not been merged: the Merge into… states start here. Its version has the same
+  // name as one of Sermon 1's, so the dry-run preview shows a rename.
+  const duplicateVersion = 'e1000000-0000-4000-8000-000000000901';
+  db.execute('INSERT INTO sermons(id,workspace_id,title,scripture_passage,series_name,description) VALUES (?,?,?,?,?,?)',
+    [PREVIEW_DUPLICATE_SERMON_ID, workspaces[0].id, 'Grace Enough for Today (draft)', '2 Corinthians 12:9', 'Enough', 'An earlier draft entered by mistake as a second sermon.']);
+  db.execute("INSERT INTO sermon_scripture_refs(workspace_id,sermon_id,position,reference_text) VALUES (?,?,0,'2 Corinthians 12:9')", [workspaces[0].id, PREVIEW_DUPLICATE_SERMON_ID]);
+  db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,google_document_id,index_consent_by,index_consent_at,indexing_state) VALUES (?,?,?,'Original manuscript','google_doc',?,?,CURRENT_TIMESTAMP,'indexed')",
+    [duplicateVersion, workspaces[0].id, PREVIEW_DUPLICATE_SERMON_ID, 'preview-document-duplicate', owner.id]);
+  db.execute('INSERT INTO note_texts(workspace_id,sermon_id,version_id,body,consent_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)',
+    [workspaces[0].id, PREVIEW_DUPLICATE_SERMON_ID, duplicateVersion, 'An earlier draft of the same message.']);
+  db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,'2026-09-27','exact')",
+    [uuid(++eventSeq), workspaces[0].id, PREVIEW_DUPLICATE_SERMON_ID, duplicateVersion, placeId('Hilltop Community Center')]);
   // Two of the country-less locations have preaching: Mountain View Fellowship hosts two sermons, Greenfield Gym one. Seaside Retreat House has none.
+  // These are added after the merge fixtures so the merge fixtures' event ids stay the same. Mountain View hosts Hope in the Waiting
+  // (sermon 6), not Walking on Water: that sermon is merged away and must hold no preaching of its own.
   const versionOf = n => `e1000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-  for (const [sermonNo2, place, date] of [[2, 'Mountain View Fellowship', '2026-10-04'], [5, 'Mountain View Fellowship', '2026-11-01'], [8, 'Greenfield Gym', '2026-03-22']]) {
+  for (const [liveSermonNo, place, date] of [[6, 'Mountain View Fellowship', '2026-10-04'], [5, 'Mountain View Fellowship', '2026-11-01'], [8, 'Greenfield Gym', '2026-03-22']]) {
     db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?,'exact')",
-      [uuid(++eventSeq), workspaces[0].id, uuid(sermonNo2), versionOf(sermonNo2), placeId(place), date]);
+      [uuid(++eventSeq), workspaces[0].id, uuid(liveSermonNo), versionOf(liveSermonNo), placeId(place), date]);
   }
   // Seeds and Soil (preached only at Riverbend Chapel) carries a Riverbend tag, so searching "riverbend" in the Library
   // finds a location and a sermon at once. A place filter outside Asia still leaves no match for it.
   db.execute('UPDATE sermons SET tags_json = ? WHERE workspace_id = ? AND title = ?', [JSON.stringify(['Riverbend']), workspaces[0].id, 'Seeds and Soil']);
-  // Sermon 1 also has stored PDF notes, so its history rows show the PDF notes indicator.
-  db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,r2_object_key,indexing_state) VALUES (?,?,?,'PDF notes','pdf',?,'not_indexed')",
-    ['e1000000-0000-4000-8000-000000000101', workspaces[0].id, firstSermon, PREVIEW_PDF_KEY]);
+  // Prototype fixture float-covered: a preaching on last weekend's Sunday (the Sunday before today), so the floating panel shows its covered state.
+  if (lastWeekend) {
+    const now = new Date(); const back = now.getDay() || 7;
+    const sun = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
+    const day = `${sun.getFullYear()}-${String(sun.getMonth() + 1).padStart(2, '0')}-${String(sun.getDate()).padStart(2, '0')}`;
+    db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?,'exact')",
+      [uuid(++eventSeq), workspaces[0].id, firstSermon, firstVersion, placeId('Riverbend Chapel'), day]);
+  }
   // An archived sermon preached at Riverbend Chapel: counted and listed only with the Include archived switch on.
   const archivedId = uuid(++sermonNo);
   const archivedVersion = `e1000000-0000-4000-8000-${String(sermonNo).padStart(12, '0')}`;

@@ -14,6 +14,7 @@ import { DEFAULT_LOCATION_SORT, NO_FILTERS, NO_LOCATION_ID, emptyFallback, fallb
 import { header, workspaceBar } from './views/shell.js';
 import { hideTip } from './tooltip.js';
 import { libraryPage } from './views/library.js';
+import { latestFloat } from './views/latest-float.js';
 import { locationHistoryPage } from './views/location-history.js';
 import { locationsManagePage } from './views/locations.js';
 import { locationsCompletePage } from './views/locations-complete.js';
@@ -23,8 +24,9 @@ import { shapeSearch, stagesFor } from './search-model.js';
 import { settingsPage } from './views/settings.js';
 import { joinForm } from './views/join.js';
 import { loadingState, emptyState, errorState, deniedState } from './views/states.js';
+import { canEdit } from './permissions.js';
 import {
-  addPreachingDialog, confirmArchiveDialog, editEventDialog, editSermonDialog, locationDialog,
+  addPreachingDialog, confirmArchiveDialog, editEventDialog, editSermonDialog, locationDialog, mergeSermonDialog,
   mergeLocationDialog, newDraftDialog, newWorkspaceDialog, workspaceNameError, workspaceNameField
 } from './views/dialogs.js';
 
@@ -314,7 +316,17 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   async function loadDetail(id, quiet) {
     try {
       const sermon = await client.getSermon(id);
-      if (detail?.id === id) detail = { id, phase: 'ready', sermon };
+      if (detail?.id === id && sermon.id !== id) {
+        // The API followed a merged-away sermon's old id to the survivor: show the survivor at its own address.
+        detail = { id: sermon.id, phase: 'ready', sermon };
+        const route = currentRoute();
+        if (route.name === 'sermon' && route.id === id) {
+          toast(`That address belonged to a sermon that was merged. Showing “${sermon.title}”.`);
+          replaceHash(hrefFor({ ...route, id: sermon.id }));
+          render();
+          return;
+        }
+      } else if (detail?.id === id) detail = { id, phase: 'ready', sermon };
     } catch (error) {
       if (detail?.id !== id) return;
       if (quiet && detail.phase === 'ready') { toast(describeError(error)); return; }
@@ -411,14 +423,14 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     render();
   };
 
-  function openAddPreaching({ placeId = null, sermonId = null } = {}) {
+  function openAddPreaching({ placeId = null, sermonId = null, date = null } = {}) {
     return addPreachingDialog({
       client,
       places: state.places,
       sermons: state.items,
       defaultPlaceId: placeId,
       defaultSermonId: sermonId,
-      defaultDate: today(),
+      defaultDate: date || today(),
       onPartial: refreshAndRender,
       onSaved: async result => {
         if (result?.pdfFailed) toast(`Preaching saved, but the PDF could not be uploaded. ${result.pdfFailed}`);
@@ -534,6 +546,19 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
         client, event, places: state.places, versions: sermon.versions || [],
         onSaved: done('Preaching updated.')
       }),
+      mergeSermon: canEdit(state.role) ? () => mergeSermonDialog({
+        client, sermon, places: state.places,
+        others: state.items.filter(s => s.id !== sermon.id && !s.archived_at),
+        onDone: async merged => {
+          const survivor = merged?.target;
+          toast(survivor ? `Merged into “${survivor.title}”.` : 'Sermons merged.');
+          await refreshLibrary();
+          if (survivor) {
+            detail = null;
+            setHash(sermonHref(survivor.id, route.loc ? { loc: route.loc } : {}));
+          } else render();
+        }
+      }) : null,
       archive: () => confirmArchiveDialog({ client, sermon, restore: false, onDone: done('Sermon archived.') }),
       restore: () => confirmArchiveDialog({ client, sermon, restore: true, onDone: done('Sermon restored.') })
     });
@@ -637,7 +662,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       prefs.set({ locationView: route.view });
     }
     state.locationFilters = { ...NO_FILTERS, ...route.filters };
-    return libraryPage({
+    const page = libraryPage({
       state, client, view: route.view, announce, setHash,
       setLocationView, setLocationFilters, setIncludeArchived,
       addPreaching: () => openAddPreaching(),
@@ -645,6 +670,10 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       newLocation: () => openLocationDialog(null, { openOnCreate: true }),
       editLocation: target => openLocationDialog(target)
     });
+    // Floating latest-sermons card (editors get the + to log last weekend).
+    const float = latestFloat({ state, today: today(), search: typeof window === 'undefined' ? '' : window.location.search, logWeekend: date => openAddPreaching({ date }) });
+    page.append(float);
+    return page;
   }
 
   /** A result landing on the page already showing this search swaps only the results, so a half-typed query and its focus survive. */

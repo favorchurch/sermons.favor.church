@@ -28,13 +28,33 @@ export function actions(dialogApi, submitLabel, { danger = false, cancelFirst = 
 }
 
 /**
+ * Keep a dialog's submit button off while its file field holds a file that cannot be sent (wrong type or too large),
+ * so Save never looks available for a file the server would refuse. `check` returns a message, or '' for a usable file.
+ * Returns { invalid(), set(message) }: set('') after something else clears the field.
+ */
+export function guardFile({ submit, control, setError, check, onInvalid, busy = () => false }) {
+  let message = '';
+  const apply = next => {
+    message = next || '';
+    setError(message);
+    // While a save is running its button stays off whatever the field says.
+    if (message || busy()) submit.setAttribute('disabled', ''); else submit.removeAttribute('disabled');
+  };
+  control.addEventListener('change', () => {
+    apply(check(control.files?.[0] || null));
+    if (message) onInvalid?.();
+  });
+  return { invalid: () => Boolean(message), set: apply };
+}
+
+/**
  * Wire a form: run `save`, map failures to inline messages, close on success. A dialog closed while the save
  * was running (only a route change can do that) gets `onClosedMidSave` once the save settles, never `onDone`.
  */
-export function wireForm({ form, submit, formError, fields, save, dialog, onDone, onClosedMidSave }) {
+export function wireForm({ form, submit, formError, fields, save, dialog, onDone, onClosedMidSave, onError, blocked = () => false }) {
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (form.getAttribute('aria-busy') === 'true') return; // a save is already running: Enter must not send it twice
+    if (form.getAttribute('aria-busy') === 'true' || blocked()) return; // a save is already running: Enter must not send it twice
     formError.textContent = '';
     formError.setAttribute('hidden', '');
     Object.values(fields).forEach(f => f.setError(''));
@@ -52,9 +72,10 @@ export function wireForm({ form, submit, formError, fields, save, dialog, onDone
       await onDone?.();
     } catch (error) {
       if (status) status.textContent = '';
-      submit.removeAttribute('disabled');
+      if (!blocked()) submit.removeAttribute('disabled');
       form.removeAttribute('aria-busy');
       if (closedMidSave()) { await onClosedMidSave?.(); return; }
+      onError?.(error);
       if (error instanceof Handled) return;
       const named = error instanceof ApiError && error.field && fields[error.field];
       if (named) { named.setError(describeError(error)); named.control.focus(); }
@@ -266,6 +287,11 @@ export function addPreachingDialog({ client, places = [], sermons = [], defaultP
   const formError = formErrorBox();
   const dialogApi = { close: () => {} };
   const { submit, node } = actions(dialogApi, 'Save preaching');
+  const pdfGuard = guardFile({
+    submit, control: pdf.control, setError: pdf.setError, check: validatePdfFile, busy: () => form.getAttribute('aria-busy') === 'true',
+    // On a phone the sticky action row can cover the field; centre it so the message is read with the field.
+    onInvalid: () => pdf.wrapper.scrollIntoView?.({ block: 'center' })
+  });
   const form = h('form', { novalidate: true },
     h('p', { class: 'hint' }, 'Use an existing sermon or create one with a location.'),
     place.wrapper, newPlace.wrapper,
@@ -292,7 +318,7 @@ export function addPreachingDialog({ client, places = [], sermons = [], defaultP
   opened.dialog.addEventListener('close', () => { if (wrote && !completed && form.getAttribute('aria-busy') !== 'true') onPartial?.(); });
 
   wireForm({
-    form, submit, formError, dialog: opened,
+    form, submit, formError, dialog: opened, blocked: pdfGuard.invalid,
     fields: {
       place_id: place, display_name: newPlace, sermon_id: sermonSelect,
       title: newTitle, scripture_references: newScripture,
@@ -500,10 +526,20 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
   let coverPicked = false; // an unset cover shows a derived default; it is only saved once someone picks one
   let pendingFile = null;
   let previewDataUrl = null;
+  let previewToken = 0; // a read that finishes after the choice changed must not repaint the preview
   let removeExisting = false;
   const existingSrc = editing ? thumbnailSrc(place, client) : null;
 
   const preview = h('div', { class: 'thumb-preview', 'data-thumb-preview': '' });
+  // Every way the file choice changes ends here, so the preview, the error and the Save button agree.
+  const clearChoice = () => {
+    previewToken++;
+    pendingFile = null;
+    previewDataUrl = null;
+    thumbInput.control.value = '';
+    thumbGuard.set(''); // clears the field error, which also redraws the file picker
+    thumbInput.refresh();
+  };
   const swatches = COVER_PALETTES.map((palette, index) => h('button', {
     type: 'button',
     class: `cover-swatch cover-${palette}`,
@@ -513,11 +549,7 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
     onclick: () => {
       selectedCover = index;
       coverPicked = true;
-      pendingFile = null;
-      previewDataUrl = null;
-      thumbInput.control.value = '';
-      thumbInput.setError('');
-      thumbInput.refresh();
+      clearChoice();
       syncPreview();
     }
   }));
@@ -531,45 +563,48 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
   const removeButton = h('button', {
     type: 'button', class: 'btn btn-quiet', 'data-action': 'remove-thumbnail', hidden: true,
     onclick: () => {
-      pendingFile = null;
-      previewDataUrl = null;
-      thumbInput.control.value = '';
-      thumbInput.setError('');
-      thumbInput.refresh();
+      clearChoice();
       if (existingSrc) removeExisting = true;
       syncPreview();
     }
   }, 'Remove thumbnail');
 
+  // The preview shows what the card will show: the chosen file, else the saved photo, else the cover style. A photo
+  // sits under the same dark scrim the cards use, so the preview matches the saved cover.
   const syncPreview = () => {
     const activeImg = previewDataUrl || (!removeExisting ? existingSrc : null);
     swatches.forEach((btn, i) => btn.setAttribute('aria-pressed', String(i === selectedCover && !activeImg)));
     setHidden(removeButton, !activeImg);
     preview.setAttribute('class', activeImg ? 'thumb-preview has-photo' : `thumb-preview cover-${COVER_PALETTES[selectedCover]}`);
-    if (activeImg) preview.replaceChildren(h('img', { class: 'thumb-preview-img', src: activeImg, alt: '' }));
+    if (activeImg) preview.replaceChildren(h('img', { class: 'thumb-preview-img', src: activeImg, alt: '' }), h('span', { class: 'location-cover-scrim' }));
     else preview.replaceChildren(lineIcon('church', 24));
   };
 
+  const formError = formErrorBox();
+  const dialogApi = { close: () => {} };
+  const { submit, node } = actions(dialogApi, editing ? 'Save location' : 'Create location');
+  const thumbGuard = guardFile({
+    submit, control: thumbInput.control, setError: thumbInput.setError, check: validateThumbnailFile, busy: () => form.getAttribute('aria-busy') === 'true',
+    // On a phone the sticky action row can cover the field; centre it so the message is read with the field.
+    onInvalid: () => thumbInput.wrapper.scrollIntoView?.({ block: 'center' })
+  });
   thumbInput.control.addEventListener('change', () => {
     const file = thumbInput.control.files?.[0] || null;
-    thumbInput.setError('');
-    if (!file) { pendingFile = null; previewDataUrl = null; syncPreview(); return; }
-    const err = validateThumbnailFile(file);
-    if (err) {
-      pendingFile = null;
-      previewDataUrl = null;
-      thumbInput.setError(err);
-      syncPreview();
-      // On a phone the sticky action row can cover the field; centre it so the message is read with the field.
-      thumbInput.wrapper.scrollIntoView?.({ block: 'center' });
-      return;
-    }
-    pendingFile = file;
-    removeExisting = false;
-    if (typeof FileReader === 'function') {
-      const reader = new FileReader();
-      reader.onload = () => { previewDataUrl = typeof reader.result === 'string' ? reader.result : null; syncPreview(); };
-      reader.readAsDataURL(file);
+    const token = ++previewToken;
+    pendingFile = null;
+    previewDataUrl = null;
+    if (file && !thumbGuard.invalid()) {
+      pendingFile = file;
+      removeExisting = false;
+      if (typeof FileReader === 'function') {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (token !== previewToken) return;
+          previewDataUrl = typeof reader.result === 'string' ? reader.result : null;
+          syncPreview();
+        };
+        reader.readAsDataURL(file);
+      }
     }
     syncPreview();
   });
@@ -581,9 +616,6 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
     h('div', { class: 'cover-swatches', role: 'group', 'aria-label': 'Illustrated cover styles' }, ...swatches),
     removeButton);
 
-  const formError = formErrorBox();
-  const dialogApi = { close: () => {} };
-  const { submit, node } = actions(dialogApi, editing ? 'Save location' : 'Create location');
   const form = h('form', { novalidate: true },
     h('p', { class: 'hint' }, editing ? 'Existing preaching history will be preserved.' : 'Create a location even if it has no sermons yet.'),
     name.wrapper, city.wrapper, country.wrapper, coverGroup, thumbInput.wrapper, dialogFooter(formError, node));
@@ -597,7 +629,7 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
   opened.dialog.addEventListener('close', () => { if (wrote && !completed && form.getAttribute('aria-busy') !== 'true') onPartial?.(savedPlace); });
 
   wireForm({
-    form, submit, formError, dialog: opened,
+    form, submit, formError, dialog: opened, blocked: thumbGuard.invalid,
     fields: { display_name: name, city, country, thumbnail: thumbInput },
     save: async () => {
       if (!name.control.value.trim()) {
@@ -727,6 +759,111 @@ export function mergeLocationDialog({ client, place, others, onDone }) {
     save: async () => {
       if (!previewed || previewed !== target.control.value) { target.setError('Show what will change first.'); throw new Handled(); }
       await client.mergePlaces(place.id, previewed);
+    }
+  });
+  return opened;
+}
+
+function sermonImpactBox(impact, source, target, places) {
+  const events = impact.events_to_move || [];
+  const versions = impact.versions_to_move || [];
+  const references = impact.references_to_move || [];
+  const kept = impact.references_kept_on_source || [];
+  const placeNames = [...new Set(events.map(e => e.place_id ? (places.find(p => p.id === e.place_id)?.display_name || 'Unknown location') : 'No location'))];
+  const renamed = versions.filter(v => v.renamed);
+  // The summary comes first so it is on screen without scrolling inside a short phone dialog; the detailed list follows.
+  return h('div', { class: 'impact', role: 'status', 'data-impact': '' },
+    h('p', null, h('strong', null, `Merging “${source.title}” into “${target.title}” will hide “${source.title}”.`),
+      ` Its old address keeps working and opens “${target.title}”.`),
+    h('p', { class: 'hint' }, 'Nothing is deleted, and the merge is recorded so it can be put back.'),
+    h('p', null, h('strong', null, 'What changes:')),
+    h('ul', { class: 'bullets' },
+      h('li', null, events.length
+        ? `move ${plural(events.length, 'preaching')} (${placeNames.join(', ')}) to “${target.title}”`
+        : 'move no preachings'),
+      h('li', null, versions.length ? `move ${plural(versions.length, 'version')}: ${versions.map(v => v.label).join(', ')}` : 'move no versions'),
+      ...renamed.map(v => h('li', { 'data-renamed': '' }, `rename the version “${v.label}” to “${v.new_label}”, because “${target.title}” already has one with that name`)),
+      h('li', null, references.length
+        ? `add ${plural(references.length, 'Scripture reference')}: ${references.map(r => r.text).join('; ')}`
+        : 'add no Scripture references'),
+      kept.length ? h('li', null, `not add ${kept.join('; ')}, which “${target.title}” already has`) : null));
+}
+
+/** The list entry for a possible target. Duplicates usually share a title, so a title that appears twice also gets its Scripture and preaching count. */
+function sermonOptionLabel(sermon, all) {
+  const same = all.filter(s => s.title.trim().toLowerCase() === sermon.title.trim().toLowerCase()).length > 1;
+  if (!same) return sermon.title;
+  const scripture = sermon.scripture_references?.join('; ') || 'no Scripture';
+  return `${sermon.title} (${scripture}, ${plural(sermon.preachCount ?? 0, 'preaching')})`;
+}
+
+/** Fold this sermon into another, requiring a dry-run preview of the chosen target first. */
+export function mergeSermonDialog({ client, sermon, others, places = [], onDone }) {
+  const target = field({
+    label: 'Merge into', name: 'target_sermon_id', required: true, autofocus: true,
+    hint: 'Choose the sermon to keep. This one is merged into it and hidden.',
+    children: [h('option', { value: '' }, 'Choose a sermon…'), ...others.map(s => h('option', { value: s.id }, sermonOptionLabel(s, [...others, sermon])))]
+  });
+  const preview = h('div', { class: 'impact-slot' });
+  const formError = formErrorBox();
+  const dialogApi = { close: () => {} };
+  const { submit, node } = actions(dialogApi, 'Merge sermons', { danger: true });
+  submit.setAttribute('disabled', '');
+  const previewButton = h('button', { type: 'button', class: 'btn', 'data-action': 'preview' }, 'Show what will change');
+  // Merge sermons stays off until the dry run of the chosen target is on screen: say so, so a disabled button is explained.
+  const gate = h('p', { class: 'hint', 'data-merge-gate': '' }, 'Merge sermons turns on after you choose a sermon and show what will change.');
+  let previewed = null;
+  let merged = null;
+  const clearPreview = ({ keepError = false } = {}) => {
+    previewed = null;
+    preview.replaceChildren();
+    submit.setAttribute('disabled', '');
+    setHidden(gate, false);
+    if (!keepError) formError.setAttribute('hidden', '');
+  };
+  target.control.addEventListener('change', () => clearPreview());
+  previewButton.addEventListener('click', async () => {
+    const chosen = target.control.value;
+    target.setError('');
+    formError.setAttribute('hidden', '');
+    if (!chosen) { target.setError('Choose the sermon to merge into.'); target.control.focus(); return; }
+    previewButton.setAttribute('disabled', '');
+    try {
+      const impact = await client.previewSermonMerge(sermon.id, chosen);
+      if (target.control.value !== chosen) return;
+      previewed = chosen;
+      preview.replaceChildren(sermonImpactBox(impact, sermon, others.find(s => s.id === chosen), places));
+      submit.removeAttribute('disabled');
+      setHidden(gate, true);
+    } catch (error) {
+      if (target.control.value !== chosen) return;
+      clearPreview({ keepError: true });
+      formError.textContent = describeError(error);
+      setHidden(formError, false);
+    } finally { previewButton.removeAttribute('disabled'); }
+  });
+  const form = h('form', { novalidate: true },
+    h('p', null, `Merge “${sermon.title}” (${plural(sermon.preaching_events?.length || 0, 'preaching')}) into another sermon.`),
+    target.wrapper, h('div', null, previewButton), gate, preview, dialogFooter(formError, node));
+  const opened = openDialog({ title: 'Merge into another sermon', body: form, name: 'merge-sermon' });
+  dialogApi.close = opened.close;
+  wireForm({
+    form, submit, formError, dialog: opened, onDone: () => onDone?.(merged), fields: { target_sermon_id: target },
+    save: async () => {
+      if (!previewed || previewed !== target.control.value) { target.setError('Show what will change first.'); throw new Handled(); }
+      target.control.setAttribute('disabled', '');
+      previewButton.setAttribute('disabled', '');
+      try {
+        merged = await client.mergeSermon(sermon.id, previewed);
+      } finally {
+        target.control.removeAttribute('disabled');
+        previewButton.removeAttribute('disabled');
+      }
+    },
+    onError: error => {
+      // Only a transient failure keeps the preview ready for one-click retry; a changed target or stale state requires a fresh dry run.
+      const stale = error instanceof ApiError && ['sermon_changed', 'target_archived', 'sermon_merged'].includes(error.code);
+      if (stale || !previewed || previewed !== target.control.value) clearPreview({ keepError: true });
     }
   });
   return opened;

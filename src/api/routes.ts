@@ -11,6 +11,7 @@ import type { Ctx } from './http.ts';
 import {
   archiveSermon, createSermon, createVersion, getSermon, listSermons, listVersions, restoreSermon, updateSermon, updateVersion
 } from './sermons.ts';
+import { getSermonMerge, mergeSermon, unmergeSermon } from './sermon-merges.ts';
 import { createEvent, deleteEvent, getEvent, listEvents, listSermonEvents, updateEvent } from './events.ts';
 import { createPlace, getPlace, listPlaces, mergePlace, previewPlaceMerge, updatePlace } from './places.ts';
 import { deleteThumbnail, getThumbnail, uploadThumbnail } from './place-thumbnails.ts';
@@ -36,6 +37,9 @@ export const ROUTES: Route[] = [
   route('PATCH', '/sermons/:sermonId/versions/:versionId', updateVersion),
   route('GET', '/sermons/:sermonId/events', listSermonEvents),
   route('POST', '/sermons/:sermonId/events', createEvent),
+  route('POST', '/sermons/:sermonId/merge', mergeSermon),
+  route('GET', '/sermon-merges/:mergeId', getSermonMerge),
+  route('POST', '/sermon-merges/:mergeId/unmerge', unmergeSermon),
   route('GET', '/events', listEvents),
   route('GET', '/events/:eventId', getEvent),
   route('PATCH', '/events/:eventId', updateEvent),

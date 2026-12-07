@@ -5,18 +5,36 @@ import { FOCUSABLE, focusWithRing, h, wrapFocus } from '../dom.js';
 import { VIEWS, VIEW_LABELS, cleanQuery, hrefFor, locationHref } from '../router.js';
 import {
   DEFAULT_LOCATION_SORT, FILTER_LEVELS, LOCATION_SORTS, NO_FILTERS, directoryLocations, directoryTotals,
-  filterAndSortLocations, hasLocationFilters, locationFilterOptions, locationsToComplete, placeSubtitle, visibleLibrary
+  filterAndSortLocations, hasLocationFilters, locationCountText, locationFilterOptions, locationsToComplete, placeSubtitle, visibleLibrary
 } from '../locations-model.js';
 import { formatWhenShort, plural } from '../format.js';
 import { canEdit } from '../permissions.js';
 import { lineIcon, locationCoverArt, locationMiniArt } from './covers.js';
 import { emptyState } from './states.js';
 import { completeLink } from './locations-complete.js';
+import { wireLocationPeek } from './location-peek.js';
 
 function lastPreachedLine(loc) {
   return loc.last_preached_on
     ? `Last preached ${formatWhenShort(loc.last_preached_on, loc.last_date_precision)}`
     : 'No preachings yet';
+}
+
+/** The No location entry belongs to the workspace, not to the user: say so wherever it is listed. */
+function systemEntryBadge(loc) {
+  return loc.isFallback ? h('span', { class: 'pill pill-neutral system-entry', 'data-system-entry': '' }, 'System entry') : null;
+}
+
+// The title link only covers the title (its cover is a positioned stacking layer), so the card
+// forwards clicks on any non-interactive area to that link. Keyboard users still tab to the link.
+function openCardLink(event) {
+  if (event.defaultPrevented || event.target.closest('a, button')) return;
+  const link = event.currentTarget.querySelector('a.card-link');
+  if (!link) return;
+  link.dispatchEvent(new MouseEvent('click', {
+    bubbles: true, cancelable: true, button: event.button,
+    ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey, altKey: event.altKey
+  }));
 }
 
 /**
@@ -31,20 +49,21 @@ export function firstRowCount() {
 /** Quick rows with a photo that sit near the top of the list: the ones a phone shows without scrolling. */
 const PRIORITY_QUICK_ROWS = 6;
 
-function locationCard(loc, order, { client, editor, editLocation, priority = false }) {
+function locationCard(loc, order, { client, editor, editLocation, priority = false, state }) {
   const subtitle = placeSubtitle(loc);
   // A real location shows "City, Country" inside its cover; the No location card's longer line stays under its name.
   const placeNode = subtitle && !loc.isFallback ? h('p', { class: 'location-cover-place' }, subtitle) : null;
-  return h('article', {
+  return wireLocationPeek(h('article', {
     class: 'sermon-card location-card',
     'data-location-card': '',
     'data-location-id': loc.id,
-    style: { '--order': Math.min(order, 24) }
+    style: { '--order': Math.min(order, 24) },
+    onclick: openCardLink
   },
   locationCoverArt(loc, client, placeNode, { priority }),
   h('div', { class: 'card-body' },
     h('h2', { class: 'location-card-title' }, h('a', { class: 'card-link', href: locationHref(loc.id) }, loc.display_name)),
-    subtitle && loc.isFallback ? h('p', { class: 'card-place-sub' }, subtitle) : null,
+    loc.isFallback ? h('p', { class: 'card-place-sub' }, systemEntryBadge(loc), subtitle ? [' ', subtitle] : null) : null,
     h('p', { class: 'card-meta' }, `${plural(loc.sermon_count, 'sermon')} · ${plural(loc.event_count, 'preaching')}`),
     h('p', { class: 'card-meta' }, lastPreachedLine(loc))),
   editor && !loc.isFallback
@@ -57,7 +76,7 @@ function locationCard(loc, order, { client, editor, editLocation, priority = fal
       title: 'Edit location and thumbnail',
       onclick: () => editLocation(loc)
     }, lineIcon('edit', 16))
-    : null);
+    : null), loc, state);
 }
 
 function locationQuickRow(loc, { client, priority = false }) {
@@ -69,7 +88,7 @@ function locationQuickRow(loc, { client, priority = false }) {
     h('a', { class: 'quick-row location-quick-row', href: locationHref(loc.id) },
       locationMiniArt(loc, client, { priority }),
       h('span', { class: 'row-main' },
-        h('strong', null, loc.display_name),
+        h('strong', null, loc.display_name, loc.isFallback ? [' ', systemEntryBadge(loc)] : null),
         h('span', { class: 'row-sub' }, [subtitle, activity].filter(Boolean).join(' · '))),
       h('span', { class: 'row-metric' }, h('strong', null, String(loc.sermon_count)), ' sermons'),
       h('span', { class: 'row-metric' }, h('strong', null, String(loc.event_count)), ' preachings'),
@@ -94,6 +113,7 @@ function locationTable(items, { navigate }) {
         },
         h('th', { scope: 'row', 'data-label': 'Location' },
           h('a', { class: 'row-title-link', href }, loc.display_name),
+          loc.isFallback ? [' ', systemEntryBadge(loc)] : null,
           subtitle ? h('p', { class: 'table-sub muted' }, subtitle) : null),
         h('td', { 'data-label': 'Unique sermons', class: 'num tabular' }, String(loc.sermon_count)),
         h('td', { 'data-label': 'Preachings', class: 'num tabular' }, String(loc.event_count)),
@@ -359,7 +379,7 @@ export function libraryPage(ctx) {
     if (activeView === 'table') return locationTable(shown, { navigate: href => ctx.setHash(href) });
     const firstRow = firstRowCount();
     return h('div', { class: 'cards-grid locations-grid' },
-      ...shown.map((loc, order) => locationCard(loc, order, { client, editor, editLocation: ctx.editLocation, priority: order < firstRow })));
+      ...shown.map((loc, order) => locationCard(loc, order, { client, editor, editLocation: ctx.editLocation, priority: order < firstRow, state })));
   }
 
   function refresh() {
@@ -375,7 +395,7 @@ export function libraryPage(ctx) {
 
     // With nothing typed or filtered the count only repeats the page summary: a phone shows it to screen readers alone.
     if (query || filterLabels.length) count.removeAttribute('data-idle'); else count.setAttribute('data-idle', '');
-    count.textContent = `Showing ${plural(shown.length, 'location')}` + (query ? ` matching “${query}”` : '') +
+    count.textContent = `Showing ${locationCountText(shown)}` + (query ? ` matching “${query}”` : '') +
       (filterLabels.length ? ` in ${filterLabels.join(' / ')}` : '');
     searchActions.replaceChildren(...(query ? [h('button', {
       type: 'button', class: 'btn btn-quiet btn-sm', 'data-action': 'clear-search', onclick: clearSearch
@@ -424,7 +444,7 @@ export function libraryPage(ctx) {
         h('div', { class: 'page-head-copy' },
           h('h1', { class: 'page-title', id: 'page-title', tabindex: '-1' }, 'Library'),
           h('p', { class: 'page-summary' },
-            `${plural(totals.locations, 'location')} · ${plural(totals.sermons, 'unique sermon')} · ${plural(totals.preachings, 'preaching')}`))),
+            `${locationCountText(allLocations)} · ${plural(totals.sermons, 'unique sermon')} · ${plural(totals.preachings, 'preaching')}`))),
       headActions),
     h('div', { class: 'filter-bar' },
       filterLeft,

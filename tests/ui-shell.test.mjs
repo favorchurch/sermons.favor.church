@@ -66,7 +66,7 @@ class FakeElement {
   querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
 }
 class FakeDocument {
-  constructor() { this.body = new FakeElement(this, 'body'); this.activeElement = this.body; this.title = ''; }
+  constructor() { this.body = new FakeElement(this, 'body'); this.documentElement = new FakeElement(this, 'html'); this.activeElement = this.body; this.title = ''; }
   createElement(tag) { return new FakeElement(this, tag); }
   createTextNode(text) { return new FakeText(text); }
   make(tag) { return this.createElement(tag); }
@@ -663,8 +663,10 @@ function realApi(f, actor) {
   return createApi({ fetchImpl });
 }
 
-async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = '2026-11-13', scrollToTop, searchDelay = 0 } = {}) {
+async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = '2026-11-13', layout = 'original', storage = { get: () => null, set() {} }, scrollToTop, searchDelay = 0 } = {}) {
+  if (layout !== 'original') f.db.execute('UPDATE user_accounts SET layout_theme = ?', [layout]);
   const document = new FakeDocument();
+  document.documentElement.setAttribute('data-layout', layout);
   globalThis.document = document;
   const dom = { document, root: document.make('main'), header: document.make('header'), announcer: document.make('div'), toast: document.make('div') };
   let current = hash;
@@ -672,7 +674,7 @@ async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = 
   app = createApp({
     api, root: dom.root, headerRoot: dom.header, announcer: dom.announcer, toastRoot: dom.toast,
     getHash: () => current, setHash: next => { current = next; app.render(); },
-    storage: { get: () => null, set() {} }, today: () => today,
+    storage, today: () => today, initialLayout: layout,
     navigate: url => { dom.navigated = url; }, scrollToTop, searchDelay
   });
   dom.go = next => { current = next; app.render(); };
@@ -803,6 +805,7 @@ test('editing saves metadata and surfaces server validation on the right field',
   try {
     const dom = await mountApp(f, 'editor', { hash: '#/sermons/' + ids.sermon1 });
     await settle();
+    await until(() => buttons(dom.root, 'Edit').length > 0, 'the sermon detail has rendered its Edit button');
     buttons(dom.root, 'Edit')[0].dispatch('click');
     const dialog = one(dom.document.body, e => e.tag === 'dialog');
     const field = name => one(dialog, e => e.getAttribute('name') === name);
@@ -810,8 +813,7 @@ test('editing saves metadata and surfaces server validation on the right field',
     assert.equal(field('scripture_references').value, 'John 3:16');
     field('title').value = '';
     one(dialog, e => e.tag === 'form').dispatch('submit');
-    await settle();
-    assert.equal(field('title').getAttribute('aria-invalid'), 'true');
+    await until(() => field('title').getAttribute('aria-invalid') === 'true', 'the empty title is flagged on the field');
     field('title').value = 'Alpha Hope, Revised';
     field('series_name').value = 'Hope Series';
     field('scripture_references').value = 'John 3:16\n\nRomans 5:1-5\n';
@@ -855,8 +857,7 @@ test('logging a repeat preaching honours date precision and adds a new place on 
     field('display_name').value = 'Riverside Hall';
     field('occasion').value = 'Easter';
     submit();
-    await settle(); await settle(); await settle();
-    assert.ok(!dialog.open);
+    await until(() => !dialog.open && /April 2026 \(month only\)/.test(textOf(dom.root)), 'the preaching is saved and listed');
     const events = f.db.query('SELECT preached_on, date_precision, occasion, place_id FROM preaching_events WHERE sermon_id = ? ORDER BY preached_on', [ids.sermon1]);
     assert.equal(events.length, 2);
     assert.deepEqual([events[1].preached_on, events[1].date_precision, events[1].occasion], ['2026-04-01', 'month', 'Easter']);
@@ -871,8 +872,7 @@ test('logging a repeat preaching honours date precision and adds a new place on 
     const sel = one(second, e => e.getAttribute('name') === 'date_precision');
     sel.value = 'unknown'; sel.dispatch('change');
     one(second, e => e.tag === 'form').dispatch('submit');
-    await settle(); await settle(); await settle();
-    assert.equal(f.db.query("SELECT COUNT(*) AS n FROM preaching_events WHERE sermon_id = ? AND date_precision = 'unknown' AND preached_on IS NULL", [ids.sermon1])[0].n, 1);
+    await until(() => f.db.query("SELECT COUNT(*) AS n FROM preaching_events WHERE sermon_id = ? AND date_precision = 'unknown' AND preached_on IS NULL", [ids.sermon1])[0].n === 1, 'the undated preaching is saved');
   } finally { f.db.close(); }
 });
 
@@ -1262,7 +1262,7 @@ test('text from the API is rendered as text, never as markup', async () => {
     assert.ok(textOf(card).includes(nasty));
     assert.equal(all(dom.root, e => e.tag === 'img').length, 0);
     dom.go('#/sermons/' + ids.sermon1);
-    await until(() => textOf(dom.root).includes(nasty), 'the sermon page is drawn');
+    await until(() => all(dom.root, e => e.getAttribute('data-view') === 'sermon-detail').length === 1 && textOf(dom.root).includes(nasty), 'the detail is shown');
     assert.equal(all(dom.root, e => e.tag === 'img').length, 0);
   } finally { f.db.close(); }
 });
@@ -1666,7 +1666,7 @@ test('Add preaching: a duplicate occasion is a message on the form, the button c
 
 // ---------------------------------------------------------------- directory totals, sort and filter, pending save, thumbnails
 
-const { filterAndSortLocations, validateThumbnailFile } = await import(J('locations-model.js'));
+const { filterAndSortLocations, locationCountText, validateThumbnailFile } = await import(J('locations-model.js'));
 const SERMON_B = 'c0000000-0000-4000-8000-0000000000b3';
 function seedTotals(f) {
   f.db.execute('UPDATE places SET city = ?, country = ? WHERE id = ?', ['Manila', 'Philippines', ids.place1]);
@@ -1701,6 +1701,12 @@ test('Library shows unique sermons, preaching totals, city, country and dates in
     assert.equal(all(cards[1], e => e.hasClass('location-cover-place')).length, 0, 'the long Unassigned line is not put inside the cover');
     assert.match(textOf(one(cards[1], e => e.hasClass('card-place-sub'))), /Unassigned preaching history/, 'it stays under the headline');
     assert.match(textOf(cards[1]), /1 sermon · 1 preaching/);
+    // One count rule: the header and the "Showing" line both count named locations and name No location, a labelled system entry, beside the count.
+    const headerCount = textOf(one(dom.root, e => e.hasClass('page-summary'))).split(' · ')[0];
+    assert.equal(headerCount, '1 location plus the No location system entry');
+    assert.equal(textOf(one(dom.root, e => e.hasClass('result-count'))), `Showing ${headerCount}`, 'header and Showing line use one rule');
+    assert.equal(all(cards[0], e => e.hasAttribute('data-system-entry')).length, 0, 'a real location is not a system entry');
+    assert.match(textOf(one(cards[1], e => e.hasAttribute('data-system-entry'))), /^System entry$/);
     assert.equal(all(cards[0], e => e.getAttribute('data-action') === 'edit-location').length, 1, 'a real location can be edited');
     assert.equal(all(cards[1], e => e.getAttribute('data-action') === 'edit-location').length, 0, 'the fallback cannot');
 
@@ -1710,15 +1716,29 @@ test('Library shows unique sermons, preaching totals, city, country and dates in
     assert.match(textOf(rows[0]), /Manila, Philippines/);
     assert.match(textOf(rows[0]), /2 sermons/);
     assert.match(textOf(rows[0]), /3 preachings/);
+    assert.equal(all(rows[1], e => e.hasAttribute('data-system-entry')).length, 1, 'Quick rows label No location as a system entry');
+    assert.equal(all(rows[0], e => e.hasAttribute('data-system-entry')).length, 0);
 
     dom.go('#/library/table');
     const tr = all(dom.root, e => e.tag === 'tr' && e.hasClass('clickable-row'))[0];
     const cell = label => textOf(one(tr, e => e.getAttribute('data-label') === label)).trim();
     assert.deepEqual([cell('Unique sermons'), cell('Preachings'), cell('First preached'), cell('Last preached')], ['2', '3', 'Mar 9, 2025', 'Jun 1, 2025']);
+    const tableRows = all(dom.root, e => e.tag === 'tr' && e.hasClass('clickable-row'));
+    assert.equal(all(tableRows[1], e => e.hasAttribute('data-system-entry')).length, 1, 'the table labels No location as a system entry');
   } finally { f.db.close(); }
 });
 
-test('filterAndSortLocations sorts by recent, name and preaching count, filters by name, city and alias, and keeps No location last except in the count sort', () => {
+test('locationCountText counts named locations and names the No location system entry beside them', () => {
+  const named = id => ({ id, isFallback: false });
+  const system = { id: 'none', isFallback: true };
+  assert.equal(locationCountText([named('a'), named('b'), system]), '2 locations plus the No location system entry');
+  assert.equal(locationCountText([named('a'), system]), '1 location plus the No location system entry');
+  assert.equal(locationCountText([named('a'), named('b')]), '2 locations');
+  assert.equal(locationCountText([system]), 'the No location system entry');
+  assert.equal(locationCountText([]), '0 locations');
+});
+
+test('filterAndSortLocations sorts by recent, name and preaching count, filters by name, city and alias, and keeps No location last in the name sort', () => {
   const place = (id, display_name, event_count, sermon_count, last, extra = {}) => ({
     id, display_name, event_count, sermon_count, last_preached_on: last, last_date_precision: last ? 'exact' : 'unknown', isFallback: false, ...extra
   });
@@ -1730,7 +1750,7 @@ test('filterAndSortLocations sorts by recent, name and preaching count, filters 
     place('none', 'No location', 9, 9, '2027-01-01', { isFallback: true })
   ];
   const order = options => filterAndSortLocations(list(), options).map(p => p.id).join(',');
-  assert.equal(order({ sort: 'recent' }), 'a,c,b,d,none');
+  assert.equal(order({ sort: 'recent' }), 'none,a,c,b,d', 'Recently preached: every dated location (No location included) before the undated ones');
   assert.equal(order({ sort: 'name' }), 'a,b,c,d,none');
   assert.equal(order({ sort: 'count' }), 'none,b,c,a,d', 'Most preachings is strictly by count, the fallback included');
   const small = [place('h', 'Harborview', 0, 0, null), place('none', 'No location', 1, 1, '2025-01-01', { isFallback: true })];
@@ -1738,7 +1758,12 @@ test('filterAndSortLocations sorts by recent, name and preaching count, filters 
   assert.deepEqual(filterAndSortLocations(small, { sort: 'name' }).map(p => p.id), ['h', 'none']);
   const zion = [place('none', 'No location', 1, 1, '2025-01-01', { isFallback: true }), place('z', 'Zion Hall', 0, 0, null)];
   assert.deepEqual(filterAndSortLocations(zion, { sort: 'name' }).map(p => p.id), ['z', 'none'], 'name sort keeps the fallback last even after Z');
-  assert.deepEqual(filterAndSortLocations(zion, { sort: 'recent' }).map(p => p.id), ['z', 'none'], 'recent sort keeps the fallback last');
+  assert.deepEqual(filterAndSortLocations(zion, { sort: 'recent' }).map(p => p.id), ['none', 'z'], 'a dated No location precedes an undated location');
+  assert.deepEqual(filterAndSortLocations(small, { sort: 'recent' }).map(p => p.id), ['none', 'h'], 'Harborview has no preaching date, so it follows No location (last preached 2025)');
+  const undatedAll = [place('none', 'No location', 0, 0, null, { isFallback: true }), place('z', 'Zion Hall', 0, 0, null), place('h', 'Harborview', 0, 0, null)];
+  assert.deepEqual(filterAndSortLocations(undatedAll, { sort: 'recent' }).map(p => p.id), ['h', 'z', 'none'], 'among the undated, named locations come first by name and No location is last');
+  const unknownDate = [place('u', 'Unknown Day', 1, 1, '2026-05-01', { last_date_precision: 'unknown' }), place('d', 'Dated', 1, 1, '2020-01-01')];
+  assert.deepEqual(filterAndSortLocations(unknownDate, { sort: 'recent' }).map(p => p.id), ['d', 'u'], 'a date with unknown precision counts as undated');
   const tie = [place('none', 'No location', 2, 1, '2025-01-01', { isFallback: true }), place('t', 'Tied', 2, 1, '2025-01-01')];
   assert.deepEqual(filterAndSortLocations(tie, { sort: 'count' }).map(p => p.id), ['t', 'none'], 'a full tie keeps the fallback after');
   assert.equal(order({ query: 'charlie' }), 'c', 'by display name');
@@ -2044,6 +2069,92 @@ test('a rejected thumbnail or PDF centres its field, so the message is not hidde
   } finally { f.db.close(); }
 });
 
+test('Save stays off while a thumbnail or PDF is refused, and comes back when the file is replaced or cleared (U26)', async () => {
+  const f = await fixture();
+  try {
+    const dom = await mountApp(f, 'editor', { hash: '#/locations' });
+    one(dom.root, e => e.getAttribute('data-action') === 'new-location').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const submit = one(dialog, e => e.getAttribute('data-action') === 'submit');
+    const file = one(dialog, e => e.getAttribute('type') === 'file');
+    one(dialog, e => e.getAttribute('name') === 'display_name').value = 'Annex';
+    assert.ok(!submit.hasAttribute('disabled'));
+    file.files = [{ type: 'image/gif', size: 10, name: 'x.gif' }];
+    file.dispatch('change');
+    assert.ok(submit.hasAttribute('disabled'), 'a refused image turns Save off');
+    one(dialog, e => e.tag === 'form').dispatch('submit');
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.ok(dialog.open, 'a submit while the file is refused saves nothing');
+    assert.equal(f.db.query("SELECT COUNT(*) AS n FROM places WHERE display_name = 'Annex'")[0].n, 0);
+    file.files = [{ type: 'image/png', size: 10, name: 'ok.png' }];
+    file.dispatch('change');
+    assert.ok(!submit.hasAttribute('disabled'), 'a usable image turns Save back on');
+    file.files = [{ type: 'image/png', size: 2 * 1024 * 1024 + 1, name: 'big.png' }];
+    file.dispatch('change');
+    assert.ok(submit.hasAttribute('disabled'), 'a file that is too large turns Save off');
+    one(dialog, e => e.hasAttribute('data-cover-swatch')).dispatch('click');
+    assert.ok(!submit.hasAttribute('disabled'), 'choosing a cover style drops the refused file');
+    assert.equal(file.getAttribute('aria-invalid'), null);
+
+    const page = await mountApp(f, 'editor', { hash: '#/locations/' + ids.place1 });
+    one(page.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
+    const add = one(page.document.body, e => e.tag === 'dialog' && e.open);
+    const save = one(add, e => e.getAttribute('data-action') === 'submit');
+    const pdf = one(add, e => e.getAttribute('name') === 'pdf');
+    pdf.files = [{ type: 'text/plain', size: 10, name: 'notes.txt' }];
+    pdf.dispatch('change');
+    assert.ok(save.hasAttribute('disabled'), 'a refused PDF turns Save preaching off');
+    assert.match(textOf(add), /not a PDF/);
+    pdf.files = [{ type: 'application/pdf', size: 10, name: 'notes.pdf' }];
+    pdf.dispatch('change');
+    assert.ok(!save.hasAttribute('disabled'));
+    pdf.files = [{ type: 'application/pdf', size: 10 * 1024 * 1024 + 1, name: 'big.pdf' }];
+    pdf.dispatch('change');
+    assert.ok(save.hasAttribute('disabled'), 'a PDF that is too large turns Save preaching off');
+    pdf.files = [];
+    pdf.dispatch('change');
+    assert.ok(!save.hasAttribute('disabled'), 'clearing the field turns it back on');
+  } finally { f.db.close(); }
+});
+
+test('the thumbnail preview shows the chosen file under the card scrim and never a file that was replaced or refused (U25)', async () => {
+  const f = await fixture();
+  const readers = [];
+  const hadReader = Object.getOwnPropertyDescriptor(globalThis, 'FileReader');
+  globalThis.FileReader = class { readAsDataURL() { readers.push(this); } };
+  try {
+    const dom = await mountApp(f, 'editor', { hash: '#/locations' });
+    one(dom.root, e => e.getAttribute('data-action') === 'new-location').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const preview = one(dialog, e => e.hasAttribute('data-thumb-preview'));
+    const file = one(dialog, e => e.getAttribute('type') === 'file');
+    const photo = () => all(preview, e => e.tag === 'img');
+    file.files = [{ type: 'image/png', size: 10, name: 'a.png' }];
+    file.dispatch('change');
+    readers[0].result = 'data:image/png;base64,AAAA'; readers[0].onload();
+    assert.equal(photo().length, 1, 'the chosen file is previewed');
+    assert.equal(all(preview, e => e.hasClass('location-cover-scrim')).length, 1, 'under the same scrim the cards use');
+
+    // A slow read of file A must not repaint after file B was refused.
+    file.files = [{ type: 'image/png', size: 10, name: 'b.png' }];
+    file.dispatch('change');
+    file.files = [{ type: 'image/gif', size: 10, name: 'c.gif' }];
+    file.dispatch('change');
+    readers[1].result = 'data:image/png;base64,BBBB'; readers[1].onload();
+    assert.equal(photo().length, 0, 'a refused file leaves no stale photo behind');
+
+    // And not after the preview was cleared by choosing a cover style.
+    file.files = [{ type: 'image/png', size: 10, name: 'd.png' }];
+    file.dispatch('change');
+    one(dialog, e => e.hasAttribute('data-cover-swatch')).dispatch('click');
+    readers[2].result = 'data:image/png;base64,CCCC'; readers[2].onload();
+    assert.equal(photo().length, 0, 'a read that finishes after the choice changed is ignored');
+  } finally {
+    if (hadReader) Object.defineProperty(globalThis, 'FileReader', hadReader); else delete globalThis.FileReader;
+    f.db.close();
+  }
+});
+
 // ---------------------------------------------------------------- PDF notes availability comes from has_pdf
 
 const { sermonsForLocation } = await import(J('locations-model.js'));
@@ -2266,6 +2377,38 @@ test('Include archived: search shows the same switch and sends include_archived,
     idle.go('#/library');
     assert.equal(archivedSwitchOf(idle).hasAttribute('checked'), true, 'Library shows the same choice');
   } finally { f.db.close(); }
+});
+
+test('U23, U25, U26: Edit never wraps in the history table, the rail only animates after a toggle, and dialog buttons stay pinned at every width', async () => {
+  const strip = text => text.replace(/\/\*[\s\S]*?\*\//g, '');
+  const read = path => strip(readFileSync(join(root, 'public/assets', path), 'utf8'));
+  const app = read('app.css');
+  const layout = read('themes/layout.css');
+  // U23: the Edit label in the Actions column stays on one line.
+  assert.match(app, /\.history-table \.sermon-edit-btn\s*\{[^}]*white-space:\s*nowrap/);
+  // U25: a stored "expanded" choice is applied at start-up without a slide; only the person's own toggle opts in to the motion.
+  assert.match(layout, /html\[data-layout="a"\]\[data-rail-motion\] \.theme-rail[^{]*\{[^}]*transition:/);
+  assert.doesNotMatch(layout, /html\[data-layout="a"\](?!\[data-rail-motion\])[^}]*\.theme-rail[^{]*\{[^}]*transition:/);
+  const realStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const stored = new Map([['sb_rail', 'expanded']]);
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: k => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, String(v)) } });
+  const f = await fixture();
+  try {
+    const dom = await mountApp(f, 'owner', { hash: '#/library', layout: 'a' });
+    assert.equal(dom.document.documentElement.getAttribute('data-rail'), 'expanded', 'stored expanded state is restored on startup');
+    assert.equal(dom.document.documentElement.hasAttribute('data-rail-motion'), false, 'startup restore does not enable rail transition motion');
+    const toggle = one(dom.header, e => e.getAttribute('data-action') === 'toggle-rail');
+    toggle.dispatch('click');
+    assert.equal(dom.document.documentElement.hasAttribute('data-rail-motion'), true, 'clicking toggle opts into rail transition motion');
+    assert.equal(dom.document.documentElement.getAttribute('data-rail'), 'collapsed');
+  } finally {
+    f.db.close();
+    if (realStorage) Object.defineProperty(globalThis, 'localStorage', realStorage);
+    else delete globalThis.localStorage;
+  }
+  // U26: the form message and the Cancel and Save buttons are sticky at every width: one unconditioned .dialog-footer rule.
+  const pinned = /(^|\n)\.dialog-footer\s*\{[^}]*position:\s*sticky;[^}]*bottom:/;
+  assert.match(app, pinned);
 });
 
 // ---------------------------------------------------------------- places pager (F35)

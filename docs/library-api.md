@@ -17,7 +17,7 @@ All routes live under `/api/workspaces/:workspaceId`. Ids are UUIDs.
 |---|---|---|
 | GET | `/sermons` | `archived=exclude\|include\|only` (default exclude), `limit` 1-100, `offset`. Each row has `has_pdf` (see below) |
 | POST | `/sermons` | `title`, `scripture_references[]`, `series_name`, `description`, `tags[]` |
-| GET | `/sermons/:id` | sermon (with `has_pdf`) plus `versions[]` and `preaching_events[]` |
+| GET | `/sermons/:id` | sermon (with `has_pdf`) plus `versions[]`, `preaching_events[]`, `locations[]` (the preachings grouped by location, see Merging sermons) and `merged_sermons[]` (the old ids that now resolve here, see Merging sermons) |
 | PATCH | `/sermons/:id` | any of the create fields; `scripture_references` replaces the list |
 | POST | `/sermons/:id/archive`, `/restore` | `409` if already in that state |
 | GET/POST | `/sermons/:id/versions` | `label`, `source_type` (`google_doc`\|`pdf`\|`external`), `source_url` (https), `google_document_id` |
@@ -35,6 +35,9 @@ All routes live under `/api/workspaces/:workspaceId`. Ids are UUIDs.
 | DELETE | `/places/:id/thumbnail` | Editor and above; `404` when the place has none |
 | GET | `/places/:id/merge-preview?target=:id` | events and aliases that would move; changes nothing |
 | POST | `/places/:id/merge` | body `{"target_place_id"}`; source is deleted, its name becomes an alias, history goes to `place_merges` |
+| POST | `/sermons/:id/merge` | Editor and above. Body `{"target_sermon_id", "dry_run"?}`. Folds this sermon into the target; see Merging sermons |
+| GET | `/sermon-merges/:mergeId` | any member; the record of one merge |
+| POST | `/sermon-merges/:mergeId/unmerge` | Editor and above. Body `{"dry_run"?}`. Puts a merge back; see Merging sermons |
 
 New references are capped at 120 characters each. Migration 0004 copies legacy `scripture_passage` text verbatim as one reference, so a migrated reference can be longer; it is returned in full until the list is replaced.
 
@@ -70,6 +73,43 @@ A place with no events is listed with `event_count` 0, `sermon_count` 0 and null
 The fallback follows the same `include_archived` switch: archived sermons' null-place events and archived event-less sermons count only with `include_archived=true`.
 
 List the fallback's events with `GET /events?place_id=none`. A location's history, `GET /events?place_id=:id` or `place_id=none`, also leaves out events of archived sermons unless `include_archived=true`. Without a `place_id` filter the calendar still lists archived sermons' events, each flagged with `sermon_archived`.
+
+## Merging sermons
+
+One sermon is one record, with every preaching at every location on it. Duplicates are folded into a surviving sermon with `POST /sermons/:id/merge` (the path id is the duplicate, the **source**; `target_sermon_id` is the survivor, the **target**). Migration 0011 adds `sermon_merges`. Nothing is ever deleted.
+
+**What moves.** In one transaction the source's versions, preaching events, indexed note text and scripture references move to the target. Events are never merged or dropped: two events at the same location on the same date both stay (the `duplicate_occasion` rule only applies to creating an event). A reference whose text (ignoring case) the target already has is not moved and stays on the source. The target's `scripture_passage` is re-derived from its references and `updated_at` is set. Tags, series and description are untouched.
+
+**Version labels.** Labels are unique per sermon ignoring case. A moved version whose label collides with one of the target's is renamed, never overwritten: `Label (Location name)` using the location of its earliest event, `Label (merged)` when it has none, then ` 2`, ` 3` while the result is taken (also by the source's own labels). The result is at most 120 characters and is deterministic for the same data. Other labels keep their name.
+
+**The source row.** It stays in `sermons` with its title and its duplicate references, hidden through `deleted_at` (the same flag every list, calendar, location and search query already skips). It is not counted as a sermon with no events. A source must be a live sermon (archived is allowed) and the target must be live and not archived (`409 target_archived`). A sermon that was merged away is neither: `404`. A missing or foreign source or target id is the bare `404`, `target_sermon_id` equal to the path id is `400 same_sermon`, and a malformed id or an unknown or mistyped field is `400`.
+
+**Dry run.** `"dry_run": true` returns the exact plan and writes nothing (no merge row, no audit row). It needs the same role as the merge. The plan is the same object the real merge returns:
+
+| Field | Meaning |
+|---|---|
+| `source_sermon_id`, `target_sermon_id` | |
+| `versions_to_move[]` | `{id, label, new_label, renamed}` |
+| `events_to_move[]` | `{id, place_id, preached_on, date_precision, version_id}` |
+| `references_to_move[]` | `{text, position}`, the position it takes on the target |
+| `references_kept_on_source[]` | duplicate reference texts that stay on the source |
+| `note_texts_to_move` | indexed note texts that follow their versions |
+
+The real merge adds `merged: true`, `merge_id` and the updated `target` sermon. It is guarded: if any version, event or scripture reference of the source, or any version label or reference of the target, was added, removed, replaced or edited after the plan was read (compared by id and value, not by count), nothing moves and the answer is `409 sermon_changed`; a competing merge of the same source is `409 conflict`.
+
+**Alias redirect.** The source's id keeps working as an alias of the survivor for as long as the merge is active, and follows chains (A into B, B into C resolves A to C):
+
+- Any `GET` of a route with that sermon id in its path (`/sermons/:id`, `/sermons/:id/versions`, `/sermons/:id/events`, `.../pdf`, `find-in-notes`) answers `307` with `Location` set to the same path and query under the survivor's id, `Cache-Control: no-store` and a body `{"merged_into", "redirect"}`. It is temporary because an unmerge makes the old id live again. Clients that follow redirects (`fetch` does) need no change and can read `response.url` or `merged_into` to learn the new id.
+- A write through the old id is refused with `409 {"error":"sermon_merged","merged_into"}` and changes nothing. Viewers still get `403` first.
+- The `sermon_id` filter of `GET /events` resolves the old id silently.
+- `GET /sermons/:id` also returns `locations[]`, the sermon's preachings grouped by location: `{place_id, name, dates[]}` with `place_id` and `name` both `null` for the group of events that have no location (always last). Each `dates[]` entry is `{event_id, preached_on, date_precision, raw_date, occasion, version_id, version_label}`, newest first, undated last. Groups are ordered by their newest dated preaching, then name. Every event is in exactly one group, so a merged sermon lists each location once, with the dates of both original sermons (two events at the same location on the same date are two entries). `preaching_events[]` still carries the flat list.
+- The survivor lists its active aliases in `merged_sermons[]` (`id`, `merge_id`, `title`, `merged_at`). The alias lookup is workspace-scoped, so it reveals nothing across workspaces.
+
+**Authorization.** Same as other writes: a non-member or another workspace's id is the bare `404`, a Viewer gets `403` before the body is read (dry runs included), Owner, Admin and Editor may merge and unmerge. Reading a merge record is open to any member. Each merge and each unmerge writes one `audit_events` row (`sermon.merge`, `sermon.unmerge`, target type `sermon`, target id the survivor) with ids and counts only.
+
+**Merge record.** `GET /sermon-merges/:mergeId` returns `{id, source_sermon_id, target_sermon_id, created_at, unmerged_at, active, moved_version_count, moved_event_count, moved_reference_count, renamed_versions[{version_id, from, to}]}`. The row keeps exactly what moved (`plan_json`), which is what makes a merge reversible.
+
+**Unmerge.** `POST /sermon-merges/:mergeId/unmerge` moves the recorded rows back, restores renamed labels (only a label still equal to the one the merge gave it), makes the source live again and ends the alias. The pair can be merged again afterwards. Work done since the merge is never undone or forced: events created on the survivor stay, an event the user repointed or a version that an event still uses stays on the survivor (a version and its events go back together or not at all, so no reference breaks), and references edited away are skipped. `dry_run` shows `versions_to_restore`, `versions_left_on_target`, `events_to_restore`, `events_left_on_target` and `references_to_restore`. Already unmerged is `409 already_unmerged`. If the survivor was itself merged away since, unmerge that merge first: `409 target_merged`. A second merge on top of another one unwinds in reverse order.
 
 ## Place thumbnails
 

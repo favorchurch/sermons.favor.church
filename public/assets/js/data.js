@@ -97,6 +97,9 @@ export function createLibraryClient(api, workspaceId) {
     placeThumbnailHref: (id, stamp) => `${base}/places/${id}/thumbnail${stamp === undefined || stamp === null || stamp === '' ? '' : `?v=${encodeURIComponent(stamp)}`}`,
     previewMerge: (id, targetId) => api.get(`${base}/places/${id}/merge-preview?target=${encodeURIComponent(targetId)}`),
     mergePlaces: (id, targetId) => api.post(`${base}/places/${id}/merge`, { target_place_id: targetId }),
+    /** The dry run of folding a duplicate sermon (id) into the survivor (targetId): what would move, nothing written. */
+    previewSermonMerge: (id, targetId) => api.post(`${base}/sermons/${id}/merge`, { target_sermon_id: targetId, dry_run: true }),
+    mergeSermon: (id, targetId) => api.post(`${base}/sermons/${id}/merge`, { target_sermon_id: targetId }),
 
     search: (q, { archived = false } = {}) => api.get(`${base}/search?${new URLSearchParams({ q, include_archived: archived ? 'true' : 'false', limit: '50' })}`),
     quickSearch: (q, { archived = false } = {}) => api.get(`${base}/search/quick?${new URLSearchParams({ q, include_archived: archived ? 'true' : 'false', limit: '50' })}`),

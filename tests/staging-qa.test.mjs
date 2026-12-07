@@ -123,6 +123,22 @@ test('QA stops before writing anything when migration 0010 (location metadata) i
   await assert.rejects(qa.main(), /missing migration 0010/);
   assert.deepEqual(writes, []);
 });
+test('QA stops before writing anything when migration 0011 (sermon merges) is not applied', async () => {
+  const qa = await import('../scripts/staging-qa.mjs');
+  const writes = [];
+  qa.transport.send = async () => { throw new Error('network is not allowed in tests'); };
+  qa.transport.tail = () => { throw new Error('tail is not allowed in tests'); };
+  qa.transport.sql = async sql => {
+    if (/pragma_table_info/.test(sql)) return [{ results: [{ n: 7 }] }];
+    if (/sqlite_master/.test(sql) && /sermon_merges/.test(sql)) return [{ results: [{ n: 0 }] }];
+    if (/sqlite_master/.test(sql) && /place_merges/.test(sql)) return [{ results: [{ n: 5 }] }];
+    writes.push(sql);
+    return [{ results: [] }];
+  };
+  await assert.rejects(qa.main(), /missing migration 0011/);
+  assert.deepEqual(writes, []);
+});
+
 test('the QA route table sweeps GET /search/quick for unauthenticated, Viewer and cross-workspace access', async () => {
   const source = await readFile(new URL('../scripts/staging-qa.mjs', import.meta.url), 'utf8');
   const table = source.slice(source.indexOf('const ROUTES = ['), source.indexOf('].map(([method, template, body, flag])'));
