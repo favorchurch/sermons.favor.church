@@ -159,6 +159,7 @@ Use the shared pieces. Do not build a second version of a chooser, uploader, bre
 30. Anything that needs a person to fill gaps (low-confidence locations) shows in an action list, not a silent default. Rico 2026-12-05.
 31. Every button in the phone title row is the same 44 px height, and the phone title row has no icon whose meaning is unclear (New location left it; it stays in Add preaching and on Locations). Why: "equalize height of all buttons please, especially map icon button (why is it there)?" Rico 2026-12-07.
 32. Nav icons depict the thing: Library is books on a shelf, Search is a list with a magnifier. No generic grid of boxes. Why: "ca it not be four boxes and search? come up with better icons" Rico 2026-12-07.
+33. On desktop the Recent sermons float never covers the page: the Library leaves room on its right for the float (open or minimized), and the toolbar wraps to a second row rather than squeezing. Why: it covered the toolbar and Add preaching at 1655px. Rico 2026-12-07.
 
 ### Don'ts
 
