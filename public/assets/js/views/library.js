@@ -399,8 +399,8 @@ export function libraryPage(ctx) {
           title: filterLabels.length ? 'No locations match your filters' : 'No locations match your search',
           body: 'Try other filters, or another location name, city, or alias.',
           actions: [
-            // No location answers the query: offer the wider search, which also covers sermons and notes.
-            cleanQuery(query) ? h('button', {
+            // No location answers the query (filters aside, a filtered-out match is not a miss): offer the wider search, which also covers sermons and notes.
+            cleanQuery(query) && !filterAndSortLocations(allLocations, { query, sort, filters: NO_FILTERS }).length ? h('button', {
               type: 'button', class: 'btn btn-primary btn-touch', 'data-action': 'search-everything', onclick: openEverything
             }, lineIcon('book', 16), `Search everything for '${cleanQuery(query)}'`) : null,
             query ? h('button', { type: 'button', class: 'btn', onclick: clearSearch }, 'Clear search') : null,

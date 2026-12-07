@@ -185,6 +185,16 @@ test('A12: the Search everything action is absent while a location matches, and 
   });
 });
 
+test('A12: a location hidden only by the place filters is not a miss, so no Search everything action', async () => {
+  await withApp(async (f, seeded, dom) => {
+    dom.go('#/library?continent=oceania');
+    await settle();
+    await type(dom, 'harbor');
+    assert.match(textOf(one(dom.root, e => e.hasClass('state-empty'))), /No locations match your filters/);
+    assert.equal(all(dom.root, e => e.getAttribute('data-action') === 'search-everything').length, 0);
+  });
+});
+
 test('Everything with nothing typed opens an empty Search page, and Include archived is carried along', async () => {
   await withApp(async (f, seeded, dom) => {
     modeButton(dom, 'everything').dispatch('click');
