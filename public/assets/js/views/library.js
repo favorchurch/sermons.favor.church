@@ -33,17 +33,18 @@ const PRIORITY_QUICK_ROWS = 6;
 
 function locationCard(loc, order, { client, editor, editLocation, priority = false }) {
   const subtitle = placeSubtitle(loc);
-  const titleNode = h('h2', { class: 'location-cover-title' },
-    h('a', { class: 'card-link', href: locationHref(loc.id) }, loc.display_name));
+  // A real location shows "City, Country" inside its cover; the No location card's longer line stays under its name.
+  const placeNode = subtitle && !loc.isFallback ? h('p', { class: 'location-cover-place' }, subtitle) : null;
   return h('article', {
     class: 'sermon-card location-card',
     'data-location-card': '',
     'data-location-id': loc.id,
     style: { '--order': Math.min(order, 24) }
   },
-  locationCoverArt(loc, client, titleNode, { priority }),
+  locationCoverArt(loc, client, placeNode, { priority }),
   h('div', { class: 'card-body' },
-    subtitle ? h('p', { class: 'card-place-sub' }, subtitle) : null,
+    h('h2', { class: 'location-card-title' }, h('a', { class: 'card-link', href: locationHref(loc.id) }, loc.display_name)),
+    subtitle && loc.isFallback ? h('p', { class: 'card-place-sub' }, subtitle) : null,
     h('p', { class: 'card-meta' }, `${plural(loc.sermon_count, 'sermon')} · ${plural(loc.event_count, 'preaching')}`),
     h('p', { class: 'card-meta' }, lastPreachedLine(loc))),
   editor && !loc.isFallback

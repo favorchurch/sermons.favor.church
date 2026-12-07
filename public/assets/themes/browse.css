@@ -1371,13 +1371,22 @@ html[data-layout="a"] .location-cover, html[data-layout="c"] .location-cover {
   height: 155px;
   padding: 14px;
 }
-html[data-layout="a"] .location-cover-title, html[data-layout="c"] .location-cover-title {
+html[data-layout="a"] .location-cover-place, html[data-layout="c"] .location-cover-place {
+  font-size: 14px;
+  font-weight: 400;
+}
+html[data-layout="a"] .card-body h2.location-card-title, html[data-layout="c"] .card-body h2.location-card-title {
   font-size: 17px;
   font-weight: 700;
+  color: var(--theme-text);
+}
+html[data-layout="a"] .location-card-title .card-link, html[data-layout="c"] .location-card-title .card-link {
+  color: var(--theme-text);
 }
 html[data-layout="a"] .card-place-sub, html[data-layout="c"] .card-place-sub {
   font-size: 14px;
-  color: var(--theme-text);
+  font-weight: 400;
+  color: var(--theme-muted);
 }
 html[data-layout="a"] .card-meta, html[data-layout="c"] .card-meta {
   font-size: 13px;
@@ -1467,8 +1476,11 @@ html[data-layout="a"] .manage-footnote, html[data-layout="c"] .manage-footnote {
     height: 118px;
     padding: 11px;
   }
-  html[data-layout="a"] .location-cover-title, html[data-layout="c"] .location-cover-title {
-    font-size: 14px;
+  html[data-layout="a"] .location-cover-place, html[data-layout="c"] .location-cover-place {
+    font-size: 13px;
+  }
+  html[data-layout="a"] .card-body h2.location-card-title, html[data-layout="c"] .card-body h2.location-card-title {
+    font-size: 15px;
   }
 }
 
