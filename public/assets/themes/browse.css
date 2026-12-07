@@ -1529,7 +1529,9 @@ html[data-layout="a"] .filter-sheet .select, html[data-layout="c"] .filter-sheet
   html[data-layout="a"] .library .page-head-left, html[data-layout="c"] .library .page-head-left { flex: 1 1 auto; min-width: 0; }
   html[data-layout="a"] .library .page-title, html[data-layout="c"] .library .page-title { font-size: 22px; }
   html[data-layout="a"] .library .page-head-actions, html[data-layout="c"] .library .page-head-actions { flex: none; flex-wrap: nowrap; gap: 8px; }
-  html[data-layout="a"] .library .page-head-actions .btn, html[data-layout="c"] .library .page-head-actions .btn { width: 44px; min-width: 44px; padding: 0; }
+  html[data-layout="a"] .library .page-head-actions .btn, html[data-layout="c"] .library .page-head-actions .btn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; box-sizing: border-box; }
+  html[data-layout="a"] .library .page-head-actions .view-switcher.segmented, html[data-layout="c"] .library .page-head-actions .view-switcher.segmented { height: 44px; box-sizing: border-box; }
+  html[data-layout="a"] .library .page-head-actions .view-switcher.segmented button, html[data-layout="c"] .library .page-head-actions .view-switcher.segmented button { height: 42px; min-height: 42px; }
   html[data-layout="a"] .library .page-head-actions .btn-quiet, html[data-layout="c"] .library .page-head-actions .btn-quiet { border-color: var(--control-edge); background: var(--paper); }
   html[data-layout="a"] .library .filter-search .input, html[data-layout="c"] .library .filter-search .input { font-size: 14px; padding-left: 34px; padding-right: 8px; }
   html[data-layout="a"] .library .filters-btn, html[data-layout="c"] .library .filters-btn { padding: 0 10px; font-size: 14px; }

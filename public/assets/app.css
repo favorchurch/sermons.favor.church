@@ -347,10 +347,10 @@ body:has(.filter-sheet[open]) { overflow: hidden; }
 .filter-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 10px 8px 18px; border-bottom: 1px solid var(--line); }
 .sheet-title { font-family: var(--serif); font-size: 19px; font-weight: 500; }
 .sheet-close { display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; color: var(--muted); font-size: 0; }
-.filter-sheet-body { display: grid; gap: 14px; padding: 14px 18px 6px; overflow-y: auto; overscroll-behavior: contain; }
-.sheet-label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 650; color: var(--muted); }
+.filter-sheet-body { display: grid; gap: 8px; padding: 10px 18px 4px; overflow-y: auto; overscroll-behavior: contain; }
+.sheet-label { display: block; margin-bottom: 3px; font-size: 13px; font-weight: 650; color: var(--muted); }
 .filter-sheet .select { display: block; width: 100%; min-height: 44px; font-size: 16px; }
-.filter-sheet .archived-switch { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; }
+.filter-sheet .archived-switch { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 15px; }
 .filter-sheet-foot { display: flex; gap: 10px; padding: 12px 16px 16px; border-top: 1px solid var(--line); }
 .filter-sheet-foot .btn { min-height: 44px; }
 .filter-sheet-foot .sheet-done { flex: 1; }
@@ -365,7 +365,10 @@ body:has(.filter-sheet[open]) { overflow: hidden; }
   .library .icon-phone { display: inline-flex; }
   .library .page-head { flex-wrap: nowrap; }
   .library .page-head-actions { flex: none; flex-wrap: nowrap; }
-  .library .page-head-actions .btn { width: 44px; min-width: 44px; padding: 0; justify-content: center; }
+  .library .page-head-actions .btn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; box-sizing: border-box; }
+  /* Rico 12-07: every button in the phone title row is the same 44px height, the view switch included. */
+  .library .page-head-actions .view-switcher { height: 44px; box-sizing: border-box; }
+  .library .page-head-actions .view-switcher button { height: 42px; min-height: 42px; }
   .library .page-head-actions .btn-label { display: none; }
   .library .filter-bar { flex-wrap: nowrap; }
   .library .filter-left { flex-wrap: nowrap; width: 100%; }
