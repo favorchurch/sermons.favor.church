@@ -294,6 +294,8 @@ export function libraryPage(ctx) {
       ? filterAndSortLocations(stage.data.locations.map(hit => byId.get(hit.place_id)).filter(Boolean), { sort, filters })
       : filterAndSortLocations(allLocations, { query, sort, filters });
     const withSermons = stage.phase !== 'idle';
+    // A hook for tests and captures: the stage the search box is in (idle, loading, ready, failed, too-long).
+    results.setAttribute('data-search-phase', stage.phase);
     const sermonPart = withSermons ? sermonsGroup(stage, shown, query) : { node: null, hits: [], note: '' };
 
     const counted = [plural(shown.length, 'location'), ...(stage.phase === 'ready' ? [plural(sermonPart.hits.length, 'sermon')] : [])];
