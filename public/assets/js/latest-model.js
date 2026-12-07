@@ -49,3 +49,28 @@ export function weekendLabel({ saturday, sunday }) {
   const month = n => new Date(y, n - 1, 1).toLocaleDateString('en-US', { month: 'short' });
   return sm === um ? `${month(sm)} ${sd}–${ud}` : `${month(sm)} ${sd} – ${month(um)} ${ud}`;
 }
+
+/** Today as a local YYYY-MM-DD day. */
+export function todayIso(now = new Date()) {
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+const dayMs = day => { const [y, m, d] = day.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+
+/** "today", "yesterday", "3 days ago", "3 weeks ago", "5 months ago" for a past YYYY-MM-DD day. */
+export function agoLabel(day, today) {
+  const days = Math.max(0, Math.round((dayMs(today) - dayMs(day)) / DAY));
+  const unit = (n, word) => `${n} ${word}${n === 1 ? '' : 's'} ago`;
+  if (days === 0) return 'today';
+  if (days === 1) return 'yesterday';
+  if (days < 14) return unit(days, 'day');
+  if (days < 60) return unit(Math.floor(days / 7), 'week');
+  if (days < 730) return unit(Math.floor(days / 30), 'month');
+  return unit(Math.floor(days / 365), 'year');
+}
+
+/** The newest `limit` sermons preached at one place (null for no location), each once, by exact date. */
+export function latestForPlace(items, events, placeId, limit = 3) {
+  const here = (events || []).filter(event => (event.place_id || null) === (placeId || null));
+  return latestSermons(items, here, limit);
+}
