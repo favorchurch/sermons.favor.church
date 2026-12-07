@@ -7,6 +7,7 @@ import { describeError, ApiError } from '../api.js';
 import { PRECISION_OPTIONS, localToday, plural } from '../format.js';
 import { COVER_PALETTES, NO_LOCATION_ID, locationCover, validateThumbnailFile } from '../locations-model.js';
 import { lineIcon, thumbnailSrc } from './covers.js';
+import { placeCombobox, NEW_PLACE } from './place-combobox.js';
 
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
 
@@ -220,20 +221,21 @@ async function attachPdfAsNewVersion(client, sermonId, file, dateStr) {
 export function addPreachingDialog({ client, places = [], sermons = [], defaultPlaceId = null, defaultSermonId = null, defaultDate = localToday(), onSaved, onPartial }) {
   const initialPlace = defaultPlaceId && defaultPlaceId !== NO_LOCATION_ID ? defaultPlaceId : '';
   let knownPlaces = [...places];
-  const placeChoices = list => [
-    h('option', { value: '' }, 'No location'),
-    ...list.map(p => h('option', { value: p.id, selected: p.id === initialPlace }, p.display_name)),
-    h('option', { value: '__new__' }, 'Add a new location\u2026')
-  ];
-  const place = field({
+  const place = placeCombobox({
     label: 'Location', name: 'place_id', autofocus: !defaultPlaceId,
-    hint: 'Use No location if unknown.',
-    children: placeChoices(knownPlaces)
+    hint: 'Use No location if unknown.', places: knownPlaces, value: initialPlace
   });
-  if (initialPlace) place.control.value = initialPlace;
   const newPlace = field({ label: 'New location name', name: 'display_name', maxlength: 120 });
   newPlace.wrapper.setAttribute('hidden', '');
-  place.control.addEventListener('change', () => setHidden(newPlace.wrapper, place.control.value !== '__new__'));
+  place.control.addEventListener('change', () => {
+    const adding = place.control.value === NEW_PLACE;
+    setHidden(newPlace.wrapper, !adding);
+    if (adding) {
+      // What was typed in the search becomes the start of the new name.
+      if (place.typed && !newPlace.control.value) newPlace.control.value = place.typed;
+      newPlace.control.focus();
+    }
+  });
 
   const sortedSermons = [...sermons].sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
   const initialSermon = defaultSermonId && sortedSermons.some(s => s.id === defaultSermonId) ? defaultSermonId : '__new__';
@@ -277,7 +279,7 @@ export function addPreachingDialog({ client, places = [], sermons = [], defaultP
 
   const occasion = field({ label: 'Occasion', name: 'occasion', maxlength: 200, hint: 'Optional, for example Sunday gathering.' });
   const pdf = field({
-    label: 'PDF notes (optional)', name: 'pdf', type: 'file',
+    label: 'PDF notes (optional)', name: 'pdf', type: 'file', prompt: 'Choose a PDF',
     hint: 'Attaches as a new version. Existing notes are never replaced.'
   });
   pdf.control.setAttribute('accept', 'application/pdf');
@@ -304,9 +306,7 @@ export function addPreachingDialog({ client, places = [], sermons = [], defaultP
   if (!knownPlaces.length && client?.listPlaces) {
     client.listPlaces().then(list => {
       knownPlaces = [...list, ...knownPlaces.filter(k => !list.some(p => p.id === k.id))];
-      const current = place.control.value;
-      place.control.replaceChildren(...placeChoices(knownPlaces));
-      if (current) place.control.value = current;
+      place.setPlaces(knownPlaces);
     }).catch(error => place.setError(describeError(error))); // a short location list must not pass for the whole one
   }
 
@@ -348,12 +348,12 @@ export function addPreachingDialog({ client, places = [], sermons = [], defaultP
         throw new Handled();
       }
       let placeId = place.control.value || null;
-      if (placeId === '__new__') {
+      if (placeId === NEW_PLACE) {
         const created = await client.createPlace(newPlace.control.value);
         wrote = true;
         knownPlaces = [...knownPlaces, created];
-        place.control.replaceChildren(...placeChoices(knownPlaces));
-        place.control.value = placeId = created.id;
+        place.setPlaces(knownPlaces);
+        place.select(placeId = created.id);
         setHidden(newPlace.wrapper, true);
       }
       let sermonId = chosenSermon === '__new__' ? createdSermonId : chosenSermon;
@@ -537,7 +537,8 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
     pendingFile = null;
     previewDataUrl = null;
     thumbInput.control.value = '';
-    thumbGuard.set('');
+    thumbGuard.set(''); // clears the field error, which also redraws the file picker
+    thumbInput.refresh();
   };
   const swatches = COVER_PALETTES.map((palette, index) => h('button', {
     type: 'button',
@@ -554,7 +555,7 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
   }));
 
   const thumbInput = field({
-    label: 'Upload thumbnail (optional)', name: 'thumbnail', type: 'file',
+    label: 'Upload thumbnail (optional)', name: 'thumbnail', type: 'file', prompt: 'Choose an image',
     hint: 'PNG, JPEG or WebP up to 2 MB. The server verifies the image.'
   });
   thumbInput.control.setAttribute('accept', 'image/png,image/jpeg,image/webp');

@@ -51,6 +51,10 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
     ['d1000000-0000-4000-8000-000000000002', workspaces[0].id, 'Lakeside Hall', 'Brisbane', 'Australia', 1],
     ['d1000000-0000-4000-8000-000000000003', workspaces[0].id, 'Hilltop Community Center', 'Seoul', 'South Korea', 2],
     ['d1000000-0000-4000-8000-000000000006', workspaces[0].id, 'Harborview Hall', 'Cebu', 'Philippines', 3],
+    // Locations with no country: the "Locations to complete" list. They keep an ordinary place row, so the Library still lists them (as Unknown in the place filters).
+    ['d1000000-0000-4000-8000-000000000007', workspaces[0].id, 'Mountain View Fellowship', 'Baguio', null, 0],
+    ['d1000000-0000-4000-8000-000000000008', workspaces[0].id, 'Greenfield Gym', null, null, 2],
+    ['d1000000-0000-4000-8000-000000000009', workspaces[0].id, 'Seaside Retreat House', 'La Union', '', 4],
     ['d1000000-0000-4000-8000-000000000004', workspaces[1].id, 'BGC Loft', 'Taguig', 'Philippines', 4],
     ['d1000000-0000-4000-8000-000000000005', workspaces[1].id, 'Tagaytay Camp Hall', 'Tagaytay', 'Philippines', 5]
   ];
@@ -140,6 +144,17 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
     [workspaces[0].id, PREVIEW_DUPLICATE_SERMON_ID, duplicateVersion, 'An earlier draft of the same message.']);
   db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,'2026-09-27','exact')",
     [uuid(++eventSeq), workspaces[0].id, PREVIEW_DUPLICATE_SERMON_ID, duplicateVersion, placeId('Hilltop Community Center')]);
+  // Two of the country-less locations have preaching: Mountain View Fellowship hosts two sermons, Greenfield Gym one. Seaside Retreat House has none.
+  // These are added after the merge fixtures so the merge fixtures' event ids stay the same. Mountain View hosts Hope in the Waiting
+  // (sermon 6), not Walking on Water: that sermon is merged away and must hold no preaching of its own.
+  const versionOf = n => `e1000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  for (const [liveSermonNo, place, date] of [[6, 'Mountain View Fellowship', '2026-10-04'], [5, 'Mountain View Fellowship', '2026-11-01'], [8, 'Greenfield Gym', '2026-03-22']]) {
+    db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?,'exact')",
+      [uuid(++eventSeq), workspaces[0].id, uuid(liveSermonNo), versionOf(liveSermonNo), placeId(place), date]);
+  }
+  // Seeds and Soil (preached only at Riverbend Chapel) carries a Riverbend tag, so searching "riverbend" in the Library
+  // finds a location and a sermon at once. A place filter outside Asia still leaves no match for it.
+  db.execute('UPDATE sermons SET tags_json = ? WHERE workspace_id = ? AND title = ?', [JSON.stringify(['Riverbend']), workspaces[0].id, 'Seeds and Soil']);
   // Prototype fixture float-covered: a preaching on last weekend's Sunday (the Sunday before today), so the floating panel shows its covered state.
   if (lastWeekend) {
     const now = new Date(); const back = now.getDay() || 7;

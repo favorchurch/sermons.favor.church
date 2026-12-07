@@ -1,16 +1,17 @@
 // Library page (#/library): the location directory. Covers by default, plus Quick rows and Table.
 // No Calendar option anywhere. The toolbar is built once and only the results region updates while
 // typing, so the search input keeps focus.
-import { h } from '../dom.js';
-import { VIEWS, VIEW_LABELS, locationHref } from '../router.js';
+import { FOCUSABLE, focusWithRing, h, wrapFocus } from '../dom.js';
+import { VIEWS, VIEW_LABELS, cleanQuery, hrefFor, locationHref } from '../router.js';
 import {
   DEFAULT_LOCATION_SORT, FILTER_LEVELS, LOCATION_SORTS, NO_FILTERS, directoryLocations, directoryTotals,
-  filterAndSortLocations, hasLocationFilters, locationCountText, locationFilterOptions, placeSubtitle, visibleLibrary
+  filterAndSortLocations, hasLocationFilters, locationCountText, locationFilterOptions, locationsToComplete, placeSubtitle, visibleLibrary
 } from '../locations-model.js';
 import { formatWhenShort, plural } from '../format.js';
 import { canEdit } from '../permissions.js';
 import { lineIcon, locationCoverArt, locationMiniArt } from './covers.js';
 import { emptyState } from './states.js';
+import { completeLink } from './locations-complete.js';
 import { wireLocationPeek } from './location-peek.js';
 
 function lastPreachedLine(loc) {
@@ -36,10 +37,22 @@ function openCardLink(event) {
   }));
 }
 
-function locationCard(loc, order, { client, editor, editLocation, state }) {
+/**
+ * How many cards sit in the first row of the Covers grid: two up to the phone breakpoint (720px), else as many 195px
+ * columns as the window holds, at most six. An estimate that errs high only loads a few more photos at once.
+ */
+export function firstRowCount() {
+  const width = globalThis.innerWidth || 0;
+  return width <= 720 ? 2 : Math.max(2, Math.min(6, Math.floor(width / 209)));
+}
+
+/** Quick rows with a photo that sit near the top of the list: the ones a phone shows without scrolling. */
+const PRIORITY_QUICK_ROWS = 6;
+
+function locationCard(loc, order, { client, editor, editLocation, priority = false, state }) {
   const subtitle = placeSubtitle(loc);
-  const titleNode = h('h2', { class: 'location-cover-title' },
-    h('a', { class: 'card-link', href: locationHref(loc.id) }, loc.display_name));
+  // A real location shows "City, Country" inside its cover; the No location card's longer line stays under its name.
+  const placeNode = subtitle && !loc.isFallback ? h('p', { class: 'location-cover-place' }, subtitle) : null;
   return wireLocationPeek(h('article', {
     class: 'sermon-card location-card',
     'data-location-card': '',
@@ -47,9 +60,10 @@ function locationCard(loc, order, { client, editor, editLocation, state }) {
     style: { '--order': Math.min(order, 24) },
     onclick: openCardLink
   },
-  locationCoverArt(loc, client, titleNode),
+  locationCoverArt(loc, client, placeNode, { priority }),
   h('div', { class: 'card-body' },
-    loc.isFallback ? h('p', { class: 'card-place-sub' }, systemEntryBadge(loc), ' ', subtitle) : subtitle ? h('p', { class: 'card-place-sub' }, subtitle) : null,
+    h('h2', { class: 'location-card-title' }, h('a', { class: 'card-link', href: locationHref(loc.id) }, loc.display_name)),
+    loc.isFallback ? h('p', { class: 'card-place-sub' }, systemEntryBadge(loc), subtitle ? [' ', subtitle] : null) : null,
     h('p', { class: 'card-meta' }, `${plural(loc.sermon_count, 'sermon')} · ${plural(loc.event_count, 'preaching')}`),
     h('p', { class: 'card-meta' }, lastPreachedLine(loc))),
   editor && !loc.isFallback
@@ -65,14 +79,14 @@ function locationCard(loc, order, { client, editor, editLocation, state }) {
     : null), loc, state);
 }
 
-function locationQuickRow(loc, { client }) {
+function locationQuickRow(loc, { client, priority = false }) {
   const subtitle = placeSubtitle(loc);
   const activity = loc.last_preached_on
     ? `Last ${formatWhenShort(loc.last_preached_on, loc.last_date_precision)}`
     : 'No preachings yet';
   return h('li', null,
     h('a', { class: 'quick-row location-quick-row', href: locationHref(loc.id) },
-      locationMiniArt(loc, client),
+      locationMiniArt(loc, client, { priority }),
       h('span', { class: 'row-main' },
         h('strong', null, loc.display_name, loc.isFallback ? [' ', systemEntryBadge(loc)] : null),
         h('span', { class: 'row-sub' }, [subtitle, activity].filter(Boolean).join(' · '))),
@@ -118,15 +132,23 @@ export function archivedSwitch({ checked, onChange, id = 'include-archived' }) {
   return h('label', { class: 'check archived-switch', for: id }, input, ' Include archived');
 }
 
+/** Covers, Quick rows and Table as icon-only buttons: the name is the aria-label (and the tooltip), the active one is aria-pressed. */
 export function viewSwitcher(active, onChange, ariaLabel = 'Display mode') {
   return h('div', { class: 'segmented view-switcher', role: 'group', 'aria-label': ariaLabel },
     ...VIEWS.map(view => h('button', {
       type: 'button',
       'data-view-option': view,
+      'aria-label': VIEW_LABELS[view],
+      title: VIEW_LABELS[view],
       'aria-pressed': String(view === active),
       onclick: () => onChange(view)
-    }, lineIcon(view, 15), VIEW_LABELS[view])));
+    }, lineIcon(view, 20))));
 }
+
+/** Phones (640px and narrower) keep the sort, archived and place controls in a sheet behind one Filters button. */
+export const COMPACT_QUERY = '(max-width: 640px)';
+let stopWatchingWidth = null;
+const SEARCH_LABEL = 'Search locations';
 
 export function libraryPage(ctx) {
   const { state, client, view } = ctx;
@@ -138,17 +160,40 @@ export function libraryPage(ctx) {
 
   const results = h('div', { class: 'results', id: 'results' });
   const count = h('p', { class: 'result-count', id: 'result-count' });
+  const searchActions = h('span', { class: 'results-search-actions' });
 
   const search = h('input', {
     id: 'location-search',
     class: 'input',
     type: 'search',
-    placeholder: 'Find a location…',
+    placeholder: SEARCH_LABEL,
     value: state.locationQuery || '',
     autocomplete: 'off',
     'aria-controls': 'results',
     oninput: event => { state.locationQuery = event.target.value; refresh(); }
   });
+  function clearSearch() {
+    state.locationQuery = '';
+    search.value = '';
+    refresh();
+    search.focus();
+  }
+
+  // Locations mode (the default) filters the locations on this page. Everything mode is the Search page: choosing it
+  // opens #/search with what is typed, so the Library never lists sermons itself.
+  // Beside the box on a wide screen; on a phone it moves inside the box, icon-only, so the search row stays one line.
+  const openEverything = () => ctx.setHash(hrefFor({ name: 'search', q: cleanQuery(state.locationQuery || ''), archived: state.includeArchived }));
+  const modeButton = (mode, label, icon, onclick) => h('button', {
+    type: 'button', 'data-search-mode': mode, 'aria-pressed': String(mode === 'locations'), 'aria-label': label, title: label, onclick
+  }, lineIcon(icon, 16), h('span', { class: 'mode-label' }, label));
+  const searchMode = h('div', { class: 'segmented search-mode', role: 'group', 'aria-label': 'Search in' },
+    modeButton('locations', 'Locations', 'pin', () => {}),
+    modeButton('everything', 'Everything', 'book', openEverything));
+  const searchWrap = h('div', { class: 'search-input-wrap filter-search' },
+    h('label', { class: 'sr-only', for: 'location-search' }, SEARCH_LABEL),
+    lineIcon('search', 16),
+    search);
+  const filterLeft = h('div', { class: 'filter-left' }, searchWrap);
 
   // Continent, Country and City filters. They keep the address in step through ctx.setLocationFilters.
   let filters = { ...NO_FILTERS, ...state.locationFilters };
@@ -175,7 +220,8 @@ export function libraryPage(ctx) {
     filters = { ...NO_FILTERS };
     refresh();
     ctx.setLocationFilters?.(filters);
-    filterSelects.continent.focus();
+    // On a phone the selects sit in the closed sheet, which is not on the page: focus the search box instead.
+    (isCompact() ? search : filterSelects.continent).focus();
   }
 
   /** Rebuild each select from the current options and drop a selection that no longer fits. Returns the option labels in use. */
@@ -202,16 +248,160 @@ export function libraryPage(ctx) {
     onchange: event => { state.locationSort = event.target.value; refresh(); }
   }, ...LOCATION_SORTS.map(([value, label]) => h('option', { value, selected: (state.locationSort || DEFAULT_LOCATION_SORT) === value }, label)));
 
+  // Filters sheet (phones): the sort, archived and place controls move between their desktop spots and the sheet
+  // as the viewport crosses COMPACT_QUERY, so there is one set of controls and one set of ids at any width.
+  const media = globalThis.matchMedia?.(COMPACT_QUERY);
+  const isCompact = () => Boolean(media?.matches);
+  // Safari does not focus a checkbox when it is tapped, so the switch records itself as the control to return to after the redraw.
+  const archived = archivedSwitch({
+    checked: state.includeArchived,
+    onChange: on => { state.filterSheetFocus = 'include-archived'; ctx.setIncludeArchived?.(on); }
+  });
+  const viewSwitch = viewSwitcher(activeView, next => ctx.setLocationView(next), 'Library display mode');
+  const addAction = editor
+    ? h('button', {
+      type: 'button', class: 'btn btn-primary', 'data-action': 'add-preaching', 'aria-label': 'Add preaching', title: 'Add preaching',
+      onclick: () => ctx.addPreaching()
+    }, lineIcon('plus', 18), h('span', { class: 'btn-label' }, 'Add preaching'))
+    : h('span', { class: 'pill' }, 'View-only access');
+  // New location sits beside the count on wide screens. Rico 12-07 removed it from the phone title row: on a phone, New location stays in Add preaching and on the Locations page.
+  const newLocation = editor
+    ? h('button', {
+      type: 'button', class: 'btn btn-quiet btn-sm', 'data-action': 'new-location', 'aria-label': 'New location', title: 'New location',
+      onclick: () => ctx.newLocation()
+    }, lineIcon('plus', 15), h('span', { class: 'btn-label' }, 'New location'))
+    : null;
+  const headActions = h('div', { class: 'page-head-actions' });
+  const resultsActions = h('div', { class: 'results-actions' });
+  const selectsHost = h('div', { class: 'filter-selects' });
+  const rightHost = h('div', { class: 'filter-right' });
+  const placesHost = h('div', { class: 'filter-places', role: 'group', 'aria-label': 'Filter by place' });
+
+  const sheetTitleId = 'library-filter-sheet-title';
+  const sheetSlot = (label, forId) => {
+    const slot = h('div', { class: 'sheet-slot' });
+    return { slot, field: h('div', { class: 'sheet-field' }, label ? h('label', { class: 'sheet-label', for: forId }, label) : null, slot) };
+  };
+  const sheetFields = {
+    sort: sheetSlot('Sort by', 'location-sort'),
+    archived: sheetSlot(null),
+    continent: sheetSlot('Continent', 'location-filter-continent'),
+    country: sheetSlot('Country', 'location-filter-country'),
+    city: sheetSlot('City', 'location-filter-city')
+  };
+  const filtersCount = h('span', { class: 'filters-count', id: 'library-filters-count', 'aria-hidden': 'true', hidden: true }, '0');
+  const filtersButton = h('button', {
+    type: 'button', class: 'btn filters-btn', id: 'library-filters-button', 'data-action': 'open-filters',
+    'aria-haspopup': 'dialog', 'aria-controls': 'library-filter-sheet', onclick: () => openSheet()
+  }, lineIcon('sliders', 18), h('span', { class: 'filters-label' }, 'Filters'), filtersCount);
+  const sheetTitle = h('h2', { id: sheetTitleId, class: 'sheet-title', tabindex: '-1' }, 'Filters');
+  const sheetDone = h('button', { type: 'button', class: 'btn btn-primary sheet-done', 'data-action': 'apply-filters', onclick: () => sheet.close() }, 'Show locations');
+  const sheet = h('dialog', {
+    id: 'library-filter-sheet', class: 'filter-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': sheetTitleId, 'data-dialog': 'library-filters',
+    onclick: event => { if (event.target === sheet) sheet.close(); }, // a click on the backdrop lands on the dialog itself
+    onkeydown: event => {
+      if (event.key === 'Escape') { event.preventDefault(); sheet.close(); return; }
+      if (event.key !== 'Tab') return;
+      const items = [...sheet.querySelectorAll(FOCUSABLE)].filter(item => !item.closest('[hidden]'));
+      const target = wrapFocus(items.indexOf(document.activeElement), items.length, event.shiftKey);
+      if (target !== null) { event.preventDefault(); items[target]?.focus(); }
+    },
+    onfocusin: event => { const id = event.target?.getAttribute?.('id'); if (id) state.filterSheetFocus = id; },
+    onclose: () => { state.filterSheetOpen = false; sheet.remove(); focusWithRing(filtersButton); }
+  },
+  h('div', { class: 'filter-sheet-panel' },
+    h('div', { class: 'filter-sheet-head' },
+      sheetTitle,
+      h('button', { type: 'button', class: 'icon-btn sheet-close', 'aria-label': 'Close filters', 'data-action': 'close-filters', onclick: () => sheet.close() }, lineIcon('close', 18))),
+    h('div', { class: 'filter-sheet-body' }, ...Object.values(sheetFields).map(entry => entry.field)),
+    h('div', { class: 'filter-sheet-foot' },
+      h('button', { type: 'button', class: 'btn sheet-clear', id: 'library-filters-clear', 'data-action': 'clear-all-filters', onclick: clearAll }, 'Clear all'),
+      sheetDone)));
+
+  // The sheet joins the page only while it is open, so a closed page holds no second dialog.
+  function openSheet(focusId) {
+    if (sheet.open) return;
+    state.filterSheetOpen = true;
+    page.append(sheet);
+    sheet.showModal();
+    (focusId && sheet.querySelector(`[id="${focusId}"]`) || sheetTitle).focus();
+  }
+
+  /** Put every control where the current width wants it. A no-op while the width has not crossed the breakpoint. */
+  let arranged = null;
+  function arrange() {
+    const compact = isCompact();
+    if (compact === arranged) return;
+    arranged = compact;
+    if (compact) {
+      searchWrap.append(searchMode);
+      filterLeft.replaceChildren(searchWrap, filtersButton);
+      sheetFields.sort.slot.replaceChildren(sortSelect);
+      sheetFields.archived.slot.replaceChildren(archived);
+      for (const level of FILTER_LEVELS) sheetFields[level].slot.replaceChildren(filterSelects[level]);
+      selectsHost.replaceChildren();
+      rightHost.replaceChildren();
+      placesHost.replaceChildren();
+      headActions.replaceChildren(...[addAction, viewSwitch].filter(Boolean));
+      resultsActions.replaceChildren(searchActions);
+    } else {
+      filterLeft.replaceChildren(searchWrap, searchMode, filtersButton);
+      for (const entry of Object.values(sheetFields)) entry.slot.replaceChildren();
+      selectsHost.replaceChildren(sortSelect);
+      rightHost.replaceChildren(selectsHost, archived, viewSwitch);
+      placesHost.replaceChildren(...FILTER_LEVELS.map(level => filterSelects[level]), clearFilters);
+      headActions.replaceChildren(addAction);
+      resultsActions.replaceChildren(...[searchActions, newLocation].filter(Boolean));
+    }
+  }
+  /** The sheet's Clear all: place filters, sort and Include archived back to their defaults. */
+  function clearAll() {
+    filters = { ...NO_FILTERS };
+    state.locationSort = DEFAULT_LOCATION_SORT;
+    sortSelect.value = DEFAULT_LOCATION_SORT;
+    state.filterSheetFocus = 'location-sort';
+    refresh();
+    ctx.setLocationFilters?.(filters);
+    sortSelect.focus();
+    // Turning archived off redraws the page (the counts change), which reopens the sheet on the sort.
+    if (state.includeArchived) ctx.setIncludeArchived?.(false);
+  }
+  /** How many of the sheet's controls are off their default: shown on the Filters button, hidden at 0. */
+  function activeFilterCount() {
+    return FILTER_LEVELS.filter(level => filters[level]).length
+      + ((state.locationSort || DEFAULT_LOCATION_SORT) !== DEFAULT_LOCATION_SORT ? 1 : 0)
+      + (state.includeArchived ? 1 : 0);
+  }
+
+  /** The locations as Covers, Quick rows or Table, whichever view is chosen. */
+  function locationsView(shown) {
+    if (activeView === 'rows') return h('ul', { class: 'quick-rows location-quick-rows' }, ...shown.map((loc, order) => locationQuickRow(loc, { client, priority: order < PRIORITY_QUICK_ROWS })));
+    if (activeView === 'table') return locationTable(shown, { navigate: href => ctx.setHash(href) });
+    const firstRow = firstRowCount();
+    return h('div', { class: 'cards-grid locations-grid' },
+      ...shown.map((loc, order) => locationCard(loc, order, { client, editor, editLocation: ctx.editLocation, priority: order < firstRow, state })));
+  }
+
   function refresh() {
     const filterLabels = syncFilters();
-    const shown = filterAndSortLocations(allLocations, {
-      query: state.locationQuery || '',
-      sort: state.locationSort || DEFAULT_LOCATION_SORT,
-      filters
-    });
-    count.textContent = `Showing ${locationCountText(shown)}` + (state.locationQuery ? ` matching “${state.locationQuery}”` : '') +
+    const query = state.locationQuery || '';
+    const sort = state.locationSort || DEFAULT_LOCATION_SORT;
+    const shown = filterAndSortLocations(allLocations, { query, sort, filters });
+    const active = activeFilterCount();
+    filtersCount.textContent = String(active);
+    if (active) filtersCount.removeAttribute('hidden'); else filtersCount.setAttribute('hidden', '');
+    filtersButton.setAttribute('aria-label', active ? `Filters, ${active} active` : 'Filters');
+    sheetDone.textContent = `Show ${plural(shown.length, 'location')}`;
+
+    // With nothing typed or filtered the count only repeats the page summary: a phone shows it to screen readers alone.
+    if (query || filterLabels.length) count.removeAttribute('data-idle'); else count.setAttribute('data-idle', '');
+    count.textContent = `Showing ${locationCountText(shown)}` + (query ? ` matching “${query}”` : '') +
       (filterLabels.length ? ` in ${filterLabels.join(' / ')}` : '');
+    searchActions.replaceChildren(...(query ? [h('button', {
+      type: 'button', class: 'btn btn-quiet btn-sm', 'data-action': 'clear-search', onclick: clearSearch
+    }, 'Clear search')] : []));
     ctx.announce?.(count.textContent);
+
     if (!shown.length) {
       if (allLocations.length === 0) {
         results.replaceChildren(emptyState({
@@ -228,12 +418,13 @@ export function libraryPage(ctx) {
       } else {
         results.replaceChildren(emptyState({
           title: filterLabels.length ? 'No locations match your filters' : 'No locations match your search',
-          body: filterLabels.length ? 'Try other filters, or another location name, city, or alias.' : 'Try another location name, city, or alias.',
+          body: 'Try other filters, or another location name, city, or alias.',
           actions: [
-            state.locationQuery ? h('button', {
-              type: 'button', class: 'btn',
-              onclick: () => { state.locationQuery = ''; search.value = ''; refresh(); search.focus(); }
-            }, 'Clear search') : null,
+            // No location answers the query (filters aside, a filtered-out match is not a miss): offer the wider search, which also covers sermons and notes.
+            cleanQuery(query) && !filterAndSortLocations(allLocations, { query, sort, filters: NO_FILTERS }).length ? h('button', {
+              type: 'button', class: 'btn btn-primary btn-touch', 'data-action': 'search-everything', onclick: openEverything
+            }, lineIcon('book', 16), `Search everything for '${cleanQuery(query)}'`) : null,
+            query ? h('button', { type: 'button', class: 'btn', onclick: clearSearch }, 'Clear search') : null,
             filterLabels.length ? h('button', {
               type: 'button', class: 'btn',
               onclick: resetFilters
@@ -243,14 +434,7 @@ export function libraryPage(ctx) {
       }
       return;
     }
-    if (activeView === 'rows') {
-      results.replaceChildren(h('ul', { class: 'quick-rows location-quick-rows' }, ...shown.map(loc => locationQuickRow(loc, { client }))));
-    } else if (activeView === 'table') {
-      results.replaceChildren(locationTable(shown, { navigate: href => ctx.setHash(href) }));
-    } else {
-      results.replaceChildren(h('div', { class: 'cards-grid locations-grid' },
-        ...shown.map((loc, order) => locationCard(loc, order, { client, editor, editLocation: ctx.editLocation, state }))));
-    }
+    results.replaceChildren(locationsView(shown));
   }
 
   const page = h('div', { class: `library library-${activeView} browse-page`, 'data-view': 'locations' },
@@ -261,28 +445,34 @@ export function libraryPage(ctx) {
           h('h1', { class: 'page-title', id: 'page-title', tabindex: '-1' }, 'Library'),
           h('p', { class: 'page-summary' },
             `${locationCountText(allLocations)} · ${plural(totals.sermons, 'unique sermon')} · ${plural(totals.preachings, 'preaching')}`))),
-      h('div', { class: 'page-head-actions' },
-        editor
-          ? h('button', { type: 'button', class: 'btn btn-primary', 'data-action': 'add-preaching', onclick: () => ctx.addPreaching() }, lineIcon('plus', 18), 'Add preaching')
-          : h('span', { class: 'pill' }, 'View-only access'))),
+      headActions),
     h('div', { class: 'filter-bar' },
-      h('div', { class: 'filter-left' },
-        h('div', { class: 'search-input-wrap filter-search' },
-          h('label', { class: 'sr-only', for: 'location-search' }, 'Find a location'),
-          lineIcon('search', 16),
-          search)),
-      h('div', { class: 'filter-right' },
-        h('div', { class: 'filter-selects' }, sortSelect),
-        archivedSwitch({ checked: state.includeArchived, onChange: ctx.setIncludeArchived }),
-        viewSwitcher(activeView, next => ctx.setLocationView(next), 'Library display mode'))),
-    h('div', { class: 'filter-places', role: 'group', 'aria-label': 'Filter by place' },
-      ...FILTER_LEVELS.map(level => filterSelects[level]), clearFilters),
+      filterLeft,
+      rightHost),
+    placesHost,
+    // Editors can always reach the list of locations with no country; the badge counts them and is hidden at 0.
+    editor ? h('div', { class: 'complete-row' }, completeLink(locationsToComplete(state.places).length)) : null,
     h('div', { class: 'results-meta' },
       count,
-      editor
-        ? h('button', { type: 'button', class: 'btn btn-quiet btn-sm', 'data-action': 'new-location', onclick: () => ctx.newLocation() }, lineIcon('plus', 15), 'New location')
-        : null),
+      resultsActions),
     results);
+
+  arrange();
+  const onWidthChange = () => {
+    if (page.isConnected === false) { stopWatchingWidth?.(); stopWatchingWidth = null; return; }
+    if (!isCompact() && sheet.open) sheet.close();
+    arrange();
+  };
+  // One Library page is live at a time: the page this one replaces stops listening, so redraws do not pile up listeners.
+  stopWatchingWidth?.();
+  if (media?.addEventListener) {
+    media.addEventListener('change', onWidthChange);
+    stopWatchingWidth = () => media.removeEventListener('change', onWidthChange);
+  }
+  // A redraw while the sheet was open (Include archived reloads the counts) puts it back where the person was.
+  if (state.filterSheetOpen && isCompact()) {
+    queueMicrotask(() => { if (page.isConnected !== false) openSheet(state.filterSheetFocus); });
+  } else state.filterSheetOpen = false;
 
   refresh();
   return page;

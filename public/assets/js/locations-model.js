@@ -167,6 +167,22 @@ export function locationFilterOptions(list, filters) {
   return { options: { continent, country, city }, filters: picked };
 }
 
+/**
+ * A location needs attention when it has no country. The No location entry is not a place to fill in, and an archived
+ * location is out of the way (places carry no archive flag today, so this only guards a future one).
+ */
+export function needsCountry(place) {
+  if (!place || place.isFallback || place.id === NO_LOCATION_ID || place.archived_at) return false;
+  return !String(place.country ?? '').trim();
+}
+
+/** The locations that need a country, those with the most sermons first, then A to Z. */
+export function locationsToComplete(places) {
+  return (Array.isArray(places) ? places : []).filter(needsCountry).sort((a, b) =>
+    (b.sermon_count || 0) - (a.sermon_count || 0) ||
+    a.display_name.localeCompare(b.display_name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id));
+}
+
 function compareDatedDesc(aDate, aPrec, bDate, bPrec) {
   const aValid = Boolean(parseDay(aDate) && aPrec !== 'unknown');
   const bValid = Boolean(parseDay(bDate) && bPrec !== 'unknown');

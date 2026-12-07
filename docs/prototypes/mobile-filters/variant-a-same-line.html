@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Variant A: same-line filter row (Library, mobile prototype)</title>
+<link rel="stylesheet" href="shared/library.css">
+<style>
+  /* Variant A: one same-line row. Continent, Country and City are compact dropdowns;
+     Sort and Include archived share one control. Clear sits on the result line, shown only when a filter is set. */
+  .filter-row { position: relative; display: flex; align-items: center; gap: 4px; margin-top: 8px; }
+  select.pick { min-width: 0; height: 36px; padding: 0 16px 0 8px; appearance: none; -webkit-appearance: none; border: 1px solid var(--control-edge); border-radius: 999px; background: var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23335a3e' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 6px center / 10px 6px; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+  select.pick.picked { background-color: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
+
+  /* Widths fit the longest label in each list (Continent, New Zealand, Quezon City) at 13px. City takes the rest. */
+  #continent { flex: 0 1 92px; }
+  #country { flex: 0 1 110px; }
+  #city { flex: 1 1 0; }
+  .sort { position: static; flex: none; }
+  .sort summary { position: relative; width: 36px; padding: 0; justify-content: center; list-style: none; cursor: pointer; }
+  .sort summary::-webkit-details-marker { display: none; }
+  .sort[open] summary { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
+  .dot { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-strong); }
+
+  .menu { position: absolute; right: 0; top: calc(100% + 4px); width: min(280px, calc(100vw - 32px)); z-index: 30; padding: 6px 14px 10px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 14px 40px #1d2f2224; }
+  .menu fieldset { display: grid; gap: 0; padding-top: 6px; }
+  .menu legend { padding: 6px 0 2px; font-size: 13px; font-weight: 650; color: var(--muted); }
+  .opt { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 15px; }
+  .opt input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+  .menu .switch-row { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<div class="phone">
+  <header class="appbar">
+    <span class="brand">Sermon Bank</span>
+    <a class="proto-link" href="index.html">Variant A</a>
+  </header>
+
+  <main class="page">
+    <div class="title-row">
+      <h1>Library</h1>
+      <div class="segmented" role="group" aria-label="Library view">
+        <button type="button" data-view="covers" aria-pressed="true">Covers</button>
+        <button type="button" data-view="rows" aria-pressed="false">Quick rows</button>
+        <button type="button" data-view="table" aria-pressed="false">Table</button>
+      </div>
+    </div>
+
+    <label class="search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span class="sr-only">Find a location</span>
+      <input id="search" type="search" placeholder="Find a location…" autocomplete="off">
+    </label>
+
+    <div class="filter-row" role="group" aria-label="Filter by place, sort and archived">
+      <select id="continent" class="pick" aria-label="Continent"></select>
+      <select id="country" class="pick" aria-label="Country"></select>
+      <select id="city" class="pick" aria-label="City"></select>
+
+      <details class="sort" id="sort-menu">
+        <summary class="chip" aria-label="Sort and include archived" title="Sort and include archived">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.6" fill="#fff"/><circle cx="15" cy="17" r="2.6" fill="#fff"/></svg>
+          <span class="dot" id="sort-dot" hidden></span>
+        </summary>
+        <div class="menu">
+          <fieldset>
+            <legend>Sort by</legend>
+            <label class="opt"><input type="radio" name="sort" value="unique"> Most unique sermons</label>
+            <label class="opt"><input type="radio" name="sort" value="recent"> Recently preached</label>
+            <label class="opt"><input type="radio" name="sort" value="name"> Location A–Z</label>
+            <label class="opt"><input type="radio" name="sort" value="preachings"> Most preachings</label>
+          </fieldset>
+          <label class="switch-row">
+            <span>Include archived</span>
+            <input class="switch" id="archived" type="checkbox" role="switch">
+          </label>
+        </div>
+      </details>
+    </div>
+
+    <div class="result-row">
+      <p id="result" aria-live="polite"></p>
+      <button type="button" class="clear" id="clear" hidden>Clear</button>
+    </div>
+
+    <div id="list" class="list view-covers" aria-label="Locations"></div>
+  </main>
+</div>
+
+<script src="shared/mock-data.js"></script>
+<script src="shared/library.js"></script>
+<script>
+(function () {
+  'use strict';
+  var L = window.Library;
+  var open = new URLSearchParams(location.search).get('state') === 'open';
+  var s = L.create(open ? { continent: 'Asia' } : {});
+  var $ = function (id) { return document.getElementById(id); };
+  var el = {
+    search: $('search'), continent: $('continent'), country: $('country'), city: $('city'),
+    menu: $('sort-menu'), dot: $('sort-dot'), archived: $('archived'), clear: $('clear'),
+    list: $('list'), result: $('result'),
+    views: document.querySelectorAll('[data-view]'),
+    sorts: document.querySelectorAll('input[name="sort"]')
+  };
+
+  function paint() {
+    L.normalise(s);
+    L.setOptions(el.continent, L.places(s, 'continent'), 'Continent', s.continent);
+    L.setOptions(el.country, L.places(s, 'country'), 'Country', s.country);
+    L.setOptions(el.city, L.places(s, 'city'), 'City', s.city);
+    el.views.forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.view === s.view)); });
+    el.sorts.forEach(function (r) { r.checked = r.value === s.sort; });
+    el.archived.checked = s.archived;
+    el.dot.hidden = !s.archived;
+    el.clear.hidden = L.activeCount(s) === 0;
+    el.result.textContent = L.resultText(s, L.render(el.list, s));
+  }
+
+  el.search.addEventListener('input', function () { s.query = el.search.value; paint(); });
+  el.continent.addEventListener('change', function () { s.continent = el.continent.value; paint(); });
+  el.country.addEventListener('change', function () { s.country = el.country.value; paint(); });
+  el.city.addEventListener('change', function () { s.city = el.city.value; paint(); });
+  el.views.forEach(function (b) { b.addEventListener('click', function () { s.view = b.dataset.view; paint(); }); });
+  el.sorts.forEach(function (r) { r.addEventListener('change', function () { s.sort = r.value; paint(); }); });
+  el.archived.addEventListener('change', function () { s.archived = el.archived.checked; paint(); });
+  el.clear.addEventListener('click', function () {
+    s.continent = ''; s.country = ''; s.city = ''; s.archived = false; paint();
+  });
+
+  el.menu.open = open;
+  paint();
+})();
+</script>
+</body>
+</html>
