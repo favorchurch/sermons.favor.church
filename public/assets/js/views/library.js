@@ -23,6 +23,18 @@ function systemEntryBadge(loc) {
   return loc.isFallback ? h('span', { class: 'pill pill-neutral system-entry', 'data-system-entry': '' }, 'System entry') : null;
 }
 
+// The title link only covers the title (its cover is a positioned stacking layer), so the card
+// forwards clicks on any non-interactive area to that link. Keyboard users still tab to the link.
+function openCardLink(event) {
+  if (event.defaultPrevented || event.target.closest('a, button')) return;
+  const link = event.currentTarget.querySelector('a.card-link');
+  if (!link) return;
+  link.dispatchEvent(new MouseEvent('click', {
+    bubbles: true, cancelable: true, button: event.button,
+    ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey, altKey: event.altKey
+  }));
+}
+
 function locationCard(loc, order, { client, editor, editLocation }) {
   const subtitle = placeSubtitle(loc);
   const titleNode = h('h2', { class: 'location-cover-title' },
@@ -31,7 +43,8 @@ function locationCard(loc, order, { client, editor, editLocation }) {
     class: 'sermon-card location-card',
     'data-location-card': '',
     'data-location-id': loc.id,
-    style: { '--order': Math.min(order, 24) }
+    style: { '--order': Math.min(order, 24) },
+    onclick: openCardLink
   },
   locationCoverArt(loc, client, titleNode),
   h('div', { class: 'card-body' },
