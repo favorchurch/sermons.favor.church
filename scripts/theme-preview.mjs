@@ -15,7 +15,7 @@ const LAYOUTS = ['a', 'c', 'original'];
 // The preview session never expires (9999-12-31). A full visual capture can run for over an hour, and a session that
 // lapsed mid-run would send every later state to the sign-in screen.
 export const PREVIEW_SESSION_EXPIRES_AT = 253402300799;
-export const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'editor', 'slow', 'denied', 'blank', 'save-error', 'fresh', 'many'];
+export const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'editor', 'slow', 'denied', 'blank', 'save-error', 'fresh', 'many', 'float-covered'];
 /** These fixtures start from the seeded data on every page load, so a write captured at one width can be captured again at the next. */
 const RESETTING_FIXTURES = ['slow', 'fresh', 'editor'];
 /** The slow fixture holds every write for this long, so the pending state of a form can be captured. */
@@ -168,7 +168,7 @@ export async function createPreviewServer(options = {}) {
 
   async function openFixture(store, layout) {
     const db = new DatabaseMock();
-    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store === 'blank', many: store === 'many', role: ['viewer', 'editor'].includes(store) ? store : 'owner' });
+    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store === 'blank', many: store === 'many', lastWeekend: store === 'float-covered', role: ['viewer', 'editor'].includes(store) ? store : 'owner' });
     const token = randomToken();
     db.execute('INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES (?,?,?)', [await sha256(token), PREVIEW_OWNER.id, PREVIEW_SESSION_EXPIRES_AT]);
     const bucket = memoryBucket();
@@ -194,7 +194,7 @@ export async function createPreviewServer(options = {}) {
   const primary = await openFixture(defaultStore, settings.layout);
   const stores = new Map([[defaultStore, primary]]);
   const fixtureFor = (name, layout) => {
-    const store = ['empty', 'no-workspace', 'viewer', 'editor', 'slow', 'blank', 'fresh', 'save-error', 'many'].includes(name) ? name : defaultStore;
+    const store = ['empty', 'no-workspace', 'viewer', 'editor', 'slow', 'blank', 'fresh', 'save-error', 'many', 'float-covered'].includes(name) ? name : defaultStore;
     if (!stores.has(store)) stores.set(store, openFixture(store, layout));
     return stores.get(store);
   };

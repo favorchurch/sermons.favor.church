@@ -31,7 +31,7 @@ const SERMONS = [
   ['Named Before You Achieved Anything', 'Unshaken', 'Matthew 3:16-17', '2026-12-06', 'Tagaytay Camp Hall', 'The Father speaks delight before a single miracle is performed.']
 ];
 
-export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace = false, blank = false, many = false, role = 'owner' } = {}) {
+export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace = false, blank = false, many = false, lastWeekend = false, role = 'owner' } = {}) {
   if (!['a', 'c', 'original'].includes(layout)) throw new Error('Unsupported preview layout');
   if (!['owner', 'editor', 'viewer'].includes(role)) throw new Error('Unsupported preview role');
   const owner = PREVIEW_OWNER;
@@ -140,6 +140,14 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
     [workspaces[0].id, PREVIEW_DUPLICATE_SERMON_ID, duplicateVersion, 'An earlier draft of the same message.']);
   db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,'2026-09-27','exact')",
     [uuid(++eventSeq), workspaces[0].id, PREVIEW_DUPLICATE_SERMON_ID, duplicateVersion, placeId('Hilltop Community Center')]);
+  // Prototype fixture float-covered: a preaching on last weekend's Sunday (the Sunday before today), so the floating panel shows its covered state.
+  if (lastWeekend) {
+    const now = new Date(); const back = now.getDay() || 7;
+    const sun = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
+    const day = `${sun.getFullYear()}-${String(sun.getMonth() + 1).padStart(2, '0')}-${String(sun.getDate()).padStart(2, '0')}`;
+    db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?,'exact')",
+      [uuid(++eventSeq), workspaces[0].id, firstSermon, firstVersion, placeId('Riverbend Chapel'), day]);
+  }
   // An archived sermon preached at Riverbend Chapel: counted and listed only with the Include archived switch on.
   const archivedId = uuid(++sermonNo);
   const archivedVersion = `e1000000-0000-4000-8000-${String(sermonNo).padStart(12, '0')}`;
