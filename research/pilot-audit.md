@@ -1,7 +1,7 @@
 # Pilot audit: which pilot-scope features already work on main and preview?
 
 Ticket: favorchurch/sermons.favor.church#58 (map #54). Facts only, no decisions.
-Audited 2026-12-07. Main = origin/main at 8092b00 (2026-12-06). Preview = https://sermons-preview.favor.church.
+Audited 2026-12-07. Main = origin/main at c141020 (2026-12-06, merge of PR #52). Preview = https://sermons-preview.favor.church.
 Baseline docs: docs/PRD.md, docs/pilot.md, docs/search.md, docs/library-api.md, docs/sources.md.
 
 ## How preview was checked
@@ -99,6 +99,6 @@ Preview: `settings-import.js` matches main. Import Review page renders for the O
 
 ## Other facts relevant to the map
 
-- Preview lags main in UI. Open PRs #47-#53 (Office runs, location/search/library work) are not merged. None touch invites, Docs links, PDF or import.
+- Preview lags main in UI. Open PRs #47-#51 and #53 (Office runs on library, locations, search and sermon merge, by title) are not merged. Their diffs were not inspected.
 - Main `docs/pilot.md` says staging holds synthetic data only. The preview workspace "James Aiton Sermons" holds 100 or more sermons (listing capped at 100) and is owned by another account; its content was counted, not read.
 - Cloudflare-side items the repo says it does not configure: rate limiting for `/auth/*`, budget alerts (pilot.md Known limits and Deferred).
