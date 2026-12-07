@@ -563,7 +563,7 @@ const ROUTES = [
   ['GET', '/sermons'], ['GET', '/sermons/:s'], ['GET', '/sermons/:s/versions'], ['GET', '/sermons/:s/events'],
   ['GET', '/events?year=2026'], ['GET', '/events/:e'], ['GET', '/places'], ['GET', '/places/:p'], ['GET', '/places/:p/thumbnail', null, 'noFile'], ['GET', '/events?place_id=none'],
   ['GET', '/places/:p/merge-preview?target=:p2'], ['GET', '/sermon-merges/:mg', null, 'noFile'],
-  ['GET', '/search?q=grace'], ['GET', '/sermons/:s/find-in-notes?q=grace'], ['GET', '/sermons/:s/versions/:vp/pdf', null, 'noFile'],
+  ['GET', '/search?q=grace'], ['GET', '/search/quick?q=grace'], ['GET', '/sermons/:s/find-in-notes?q=grace'], ['GET', '/sermons/:s/versions/:vp/pdf', null, 'noFile'],
   ['GET', '/imports/:b/summary', null, 'ownerOnly'], ['GET', '/imports/:b/rows', null, 'ownerOnly'], ['GET', '/members', null, 'adminOnly'],
   ['POST', '/sermons', { title: 'QA rejected write' }], ['PATCH', '/sermons/:s', { title: 'QA rejected rename' }],
   ['POST', '/sermons/:s/archive', {}], ['POST', '/sermons/:s/restore', {}],

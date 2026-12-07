@@ -19,12 +19,20 @@ class BucketMock {
     if (!bytes) return null;
     return { size: bytes.byteLength, body: new Blob([bytes]).stream() };
   }
+  /** Optional async hooks that let a test hold a request mid-flight: onPut runs after the object is stored, onDelete before it is removed. */
+  onPut = null;
+  onDelete = null;
   async put(key, value, options = {}) {
     this.objects.set(key, new Uint8Array(value));
     this.types.set(key, options.httpMetadata?.contentType);
+    if (this.onPut) await this.onPut(key);
     return { key };
   }
-  async delete(key) { this.deletes.push(key); this.objects.delete(key); }
+  async delete(key) {
+    if (this.onDelete) await this.onDelete(key);
+    this.deletes.push(key);
+    this.objects.delete(key);
+  }
   keys() { return [...this.objects.keys()]; }
 }
 
@@ -633,4 +641,168 @@ test('location history leaves archived sermons out by default and takes them wit
   // The unfiltered calendar is not a location history: it keeps listing archived sermons, flagged.
   assert.ok((await ids_('')).includes(eventId(2)));
   assert.equal((await f.call('GET', f.w('/events?include_archived=maybe'), 'viewer')).status, 400);
+}));
+
+// ---------------------------------------------------------------- places pagination (A29 / F35)
+
+/** Follows next_cursor until it is null; returns every page body. */
+async function walkPlaces(f, query = '') {
+  const pages = [];
+  let cursor = null;
+  do {
+    const path = f.w('/places') + '?' + [query, cursor ? 'cursor=' + encodeURIComponent(cursor) : ''].filter(Boolean).join('&');
+    const res = await f.call('GET', path, 'viewer');
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    pages.push(res.json);
+    cursor = res.json.next_cursor;
+  } while (cursor);
+  return pages;
+}
+const placeNo = n => ({ id: placeId(n), name: `${n % 3 === 0 ? 'alpha' : 'Alpha'} ${String(n).padStart(4, '0')}` });
+
+test('GET /places pages past 500 with next_cursor; every location is reachable and in stable order', () => withFixture(async f => {
+  for (let n = 1; n <= 523; n++) f.seed.place(n + 10, placeNo(n).name);
+  const pages = await walkPlaces(f);
+  assert.deepEqual(pages.map(p => p.places.length), [500, 24], 'default page is 500, then the rest (523 new + Harbor Chapel)');
+  assert.equal(typeof pages[0].next_cursor, 'string');
+  assert.equal(pages[1].next_cursor, null);
+  for (const page of pages) assert.ok(page.fallback && 'event_count' in page.fallback, 'every page keeps the response shape');
+  const all = pages.flatMap(p => p.places);
+  assert.equal(new Set(all.map(p => p.id)).size, 524, 'no place repeats');
+  const stored = f.db.query('SELECT id FROM places WHERE workspace_id = ?', [ids.w1]).map(r => r.id).sort();
+  assert.deepEqual(all.map(p => p.id).sort(), stored, 'no place is missing');
+  const names = all.map(p => p.display_name.toLowerCase());
+  assert.deepEqual(names, [...names].sort(), 'ordered by name ignoring case');
+  const last = all[all.length - 1];
+  assert.equal((await f.call('GET', f.w(`/places/${last.id}`), 'viewer')).json.id, last.id, 'a place beyond the first 500 opens its detail');
+}));
+
+test('sermon detail and /sermons/:id/events return every occasion past 500, including the latest and its location', () => withFixture(async f => {
+  f.seed.place(90, 'Late Chapel');
+  for (let n = 1; n <= 501; n++) {
+    const day = new Date(Date.UTC(2090, 0, n)).toISOString().slice(0, 10);
+    f.seed.event(1000 + n, 1, n === 501 ? 90 : null, day, 'exact');
+  }
+  const total = one(f, 'SELECT COUNT(*) AS n FROM preaching_events WHERE sermon_id = ?', [ids.sermon1]).n;
+  const detail = await f.call('GET', f.w(`/sermons/${ids.sermon1}`), 'viewer');
+  const listed = await f.call('GET', f.w(`/sermons/${ids.sermon1}/events`), 'viewer');
+  for (const events of [detail.json.preaching_events, listed.json.events]) {
+    assert.equal(events.length, total, 'every stored event is returned');
+    assert.equal(new Set(events.map(e => e.id)).size, total, 'no event repeats across pages');
+    assert.equal(events[events.length - 1].place_name, 'Late Chapel', 'the latest occasion and its location are present');
+  }
+}));
+
+test('GET /places takes limit and cursor, and a walk survives inserts between pages', () => withFixture(async f => {
+  for (let n = 1; n <= 12; n++) f.seed.place(n + 10, placeNo(n).name);
+  const first = await f.call('GET', f.w('/places?limit=5'), 'viewer');
+  assert.equal(first.json.places.length, 5);
+  f.seed.place(50, 'AAA inserted before the cursor');
+  f.seed.place(51, 'zzz inserted after the cursor');
+  const seen = first.json.places.map(p => p.id);
+  let cursor = first.json.next_cursor;
+  while (cursor) {
+    const res = await f.call('GET', f.w('/places?limit=5&cursor=' + encodeURIComponent(cursor)), 'viewer');
+    seen.push(...res.json.places.map(p => p.id));
+    cursor = res.json.next_cursor;
+  }
+  assert.equal(new Set(seen).size, seen.length, 'nothing is repeated');
+  assert.ok(seen.includes(placeId(51)), 'a place added after the cursor shows up');
+  assert.ok(!seen.includes(placeId(50)), 'one sorted before the cursor was already passed');
+  for (let n = 1; n <= 12; n++) assert.ok(seen.includes(placeId(n + 10)), 'no existing place skipped');
+  const exact = await f.call('GET', f.w('/places?limit=15'), 'viewer'); // Harbor Chapel + 12 + 2 inserted
+  assert.equal(exact.json.next_cursor, null, 'a page that holds everything has no next cursor');
+  await f.call('POST', f.w('/places'), 'editor', { display_name: 'Café Zürich 日本' });
+  let walked = 0, c2 = null;
+  do {
+    const res = await f.call('GET', f.w('/places?limit=1' + (c2 ? '&cursor=' + encodeURIComponent(c2) : '')), 'viewer');
+    walked += res.json.places.length; c2 = res.json.next_cursor;
+  } while (c2);
+  assert.equal(walked, one(f, 'SELECT COUNT(*) AS n FROM places WHERE workspace_id = ?', [ids.w1]).n, 'a one-at-a-time walk visits every place, including one with a non-ASCII name');
+}));
+
+test('GET /places refuses a bad limit or cursor and never mixes workspaces across pages', () => withFixture(async f => {
+  const b64url = value => btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const bad = ['limit=0', 'limit=501', 'limit=-1', 'limit=abc', 'limit=', 'cursor=', 'cursor=%%%', 'cursor=' + b64url('x'), 'cursor=' + b64url([1, 2]),
+    'cursor=' + b64url(['a', 'not-a-uuid']), 'cursor=' + b64url(['a', placeId(1), 'extra'])];
+  for (const query of bad) assert.equal((await f.call('GET', f.w('/places?' + query), 'viewer')).status, 400, query);
+  const forged = await f.call('GET', f.w('/places?cursor=' + b64url(['', ids.place2])), 'viewer');
+  assert.equal(forged.status, 200);
+  assert.ok(!forged.json.places.some(p => p.id === ids.place2), 'a cursor naming a foreign place leaks nothing');
+}));
+
+// ---------------------------------------------------------------- thumbnail concurrency (A29 / F36)
+
+test('two uploads at once: one wins, the other gets 409, and the current row always has its object', () => withFixture(async f => {
+  assert.equal((await f.thumb('POST', 'editor', { bytes: PNG })).status, 200);
+  let arrived = 0, open;
+  const gate = new Promise(resolve => { open = resolve; });
+  f.bucket.onPut = async () => { if (++arrived === 2) open(); await gate; };
+  // Both read the same current image (A). One replaces it with B, the other re-uploads A.
+  const [b, again] = await Promise.all([f.thumb('POST', 'editor', { bytes: JPEG, type: 'image/jpeg' }), f.thumb('POST', 'editor', { bytes: PNG })]);
+  f.bucket.onPut = null;
+  assert.deepEqual([b.status, again.status].sort(), [200, 409]);
+  const loser = b.status === 409 ? b : again;
+  assert.equal(loser.json.error, 'thumbnail_changed');
+  const winnerBytes = b.status === 200 ? JPEG : PNG;
+  const row = one(f, 'SELECT thumbnail_key AS k, thumbnail_version AS v FROM places WHERE id = ?', [ids.place1]);
+  assert.equal(row.v, 2, 'exactly one replacement committed');
+  assert.ok(f.bucket.objects.has(row.k), 'the object the row points at exists');
+  assert.deepEqual(f.bucket.keys(), [row.k], 'the loser object and the replaced one are gone, nothing else lingers');
+  const got = await f.thumb('GET', 'viewer');
+  assert.equal(got.status, 200);
+  assert.deepEqual([...got.body], [...winnerBytes]);
+  assert.equal(f.auditActions().filter(a => a === 'place.thumbnail_set').length, 2, 'the loser is not audited');
+}));
+
+test('a DELETE that is still cleaning up cannot remove an image uploaded in the meantime', () => withFixture(async f => {
+  assert.equal((await f.thumb('POST', 'editor', { bytes: PNG })).status, 200);
+  let reached, release;
+  const atDelete = new Promise(resolve => { reached = resolve; });
+  const hold = new Promise(resolve => { release = resolve; });
+  f.bucket.onDelete = async () => { f.bucket.onDelete = null; reached(); await hold; };
+  const removing = f.thumb('DELETE', 'editor');
+  await atDelete; // the row is already cleared; the old object is not yet removed
+  const upload = await f.thumb('POST', 'editor', { bytes: PNG }); // the very same bytes as before
+  assert.equal(upload.status, 200);
+  release();
+  assert.equal((await removing).status, 200);
+  const row = one(f, 'SELECT thumbnail_key AS k FROM places WHERE id = ?', [ids.place1]);
+  assert.ok(row.k && f.bucket.objects.has(row.k), 'the new image survives the old delete');
+  assert.deepEqual(f.bucket.keys(), [row.k]);
+  assert.equal((await f.thumb('GET', 'viewer')).status, 200);
+}));
+
+test('an upload that loses to a DELETE removes only its own object and returns 409', () => withFixture(async f => {
+  assert.equal((await f.thumb('POST', 'editor', { bytes: PNG })).status, 200);
+  let reached, release;
+  const atPut = new Promise(resolve => { reached = resolve; });
+  const hold = new Promise(resolve => { release = resolve; });
+  f.bucket.onPut = async () => { f.bucket.onPut = null; reached(); await hold; };
+  const uploading = f.thumb('POST', 'editor', { bytes: JPEG, type: 'image/jpeg' });
+  await atPut; // the new object is stored, the row not yet swapped
+  assert.equal((await f.thumb('DELETE', 'editor')).status, 200);
+  release();
+  const lost = await uploading;
+  assert.deepEqual([lost.status, lost.json.error], [409, 'thumbnail_changed']);
+  assert.equal(f.bucket.keys().length, 0, 'no object is left behind');
+  assert.equal((await f.thumb('GET', 'viewer')).status, 404);
+  assert.deepEqual(f.auditActions().filter(a => a.startsWith('place.thumbnail')), ['place.thumbnail_set', 'place.thumbnail_delete']);
+}));
+
+test('a DELETE that finds the image replaced under it returns 409 and keeps the new object', () => withFixture(async f => {
+  assert.equal((await f.thumb('POST', 'editor', { bytes: PNG })).status, 200);
+  const replacement = 'workspaces/' + ids.w1 + '/places/' + ids.place1 + '/thumbnail-replacement.jpg';
+  const real = f.env.DB.batch.bind(f.env.DB);
+  f.env.DB.batch = async statements => {
+    f.env.DB.batch = real; // once: the competing upload lands between the DELETE's read and its write
+    f.bucket.objects.set(replacement, JPEG);
+    f.db.execute("UPDATE places SET thumbnail_key = ?, thumbnail_content_type = 'image/jpeg', thumbnail_version = thumbnail_version + 1 WHERE id = ?", [replacement, ids.place1]);
+    return real(statements);
+  };
+  const res = await f.thumb('DELETE', 'editor');
+  assert.deepEqual([res.status, res.json.error], [409, 'thumbnail_changed']);
+  assert.ok(f.bucket.objects.has(replacement), 'the current image was not removed');
+  assert.equal(one(f, 'SELECT thumbnail_key AS k FROM places WHERE id = ?', [ids.place1]).k, replacement);
+  assert.equal(f.auditActions().filter(a => a === 'place.thumbnail_delete').length, 0);
 }));

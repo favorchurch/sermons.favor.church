@@ -12,7 +12,10 @@ const root = resolve(fileURLToPath(new URL('../public/', import.meta.url)));
 const mime = { '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
 
 const LAYOUTS = ['a', 'c', 'original'];
-const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'editor', 'slow', 'denied', 'blank', 'save-error', 'fresh'];
+// The preview session never expires (9999-12-31). A full visual capture can run for over an hour, and a session that
+// lapsed mid-run would send every later state to the sign-in screen.
+export const PREVIEW_SESSION_EXPIRES_AT = 253402300799;
+export const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'editor', 'slow', 'denied', 'blank', 'save-error', 'fresh', 'many'];
 /** These fixtures start from the seeded data on every page load, so a write captured at one width can be captured again at the next. */
 const RESETTING_FIXTURES = ['slow', 'fresh', 'editor'];
 /** The slow fixture holds every write for this long, so the pending state of a form can be captured. */
@@ -28,7 +31,6 @@ const FIXTURE_COOKIE = 'sb_preview';
 const LAYOUT_COOKIE = 'sb_layout';
 /** The library list calls the Library view makes: GET /api/workspaces/<id>/sermons and /events. */
 const LIBRARY_LIST = /^\/api\/workspaces\/[^/]+\/(?:sermons|events)\/?$/;
-
 // The loading fixture holds the library list in the browser, never on the server: a script placed ahead of the app
 // swaps fetch for one whose library list calls never settle. No server request stays open, so the page reaches load
 // and network idle while the loading screen stays up. It is a same-origin file because the app CSP is script-src 'self'.
@@ -47,7 +49,10 @@ export const FOCUS_TARGETS = {
   'rail-toggle': '[data-action=toggle-rail]',
   'quick-layout': '[data-quick-layout]',
   'library-location': '[data-view=locations] a[href^="#/locations/"]',
-  'history-row': '[data-view=location-history] a[href^="#/sermons/"]'
+  'history-row': '[data-view=location-history] a[href^="#/sermons/"]',
+  // Settings > Layout: the first card that is not the chosen one, and the chosen one, so selected and focused can be told apart.
+  'layout-card': '[data-layout-option][aria-pressed="false"]',
+  'layout-card-selected': '[data-layout-option][aria-pressed="true"]'
 };
 const focusStubPath = target => `/__preview/focus-${target}.js`;
 // ?preview_file=<kind> chooses a file for the next thumbnail or PDF notes input that opens in a dialog, so a capture can show the
@@ -163,9 +168,9 @@ export async function createPreviewServer(options = {}) {
 
   async function openFixture(store, layout) {
     const db = new DatabaseMock();
-    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store === 'blank', role: ['viewer', 'editor'].includes(store) ? store : 'owner' });
+    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store === 'blank', many: store === 'many', role: ['viewer', 'editor'].includes(store) ? store : 'owner' });
     const token = randomToken();
-    db.execute('INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES (?,?,?)', [await sha256(token), PREVIEW_OWNER.id, Math.floor(Date.now() / 1000) + 3600]);
+    db.execute('INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES (?,?,?)', [await sha256(token), PREVIEW_OWNER.id, PREVIEW_SESSION_EXPIRES_AT]);
     const bucket = memoryBucket();
     if (store !== 'empty' && store !== 'no-workspace') await seedThumbnail(db, bucket);
     if (db.query('SELECT 1 FROM sermon_versions WHERE r2_object_key = ?', [PREVIEW_PDF_KEY]).length) {
@@ -189,7 +194,7 @@ export async function createPreviewServer(options = {}) {
   const primary = await openFixture(defaultStore, settings.layout);
   const stores = new Map([[defaultStore, primary]]);
   const fixtureFor = (name, layout) => {
-    const store = ['empty', 'no-workspace', 'viewer', 'editor', 'slow', 'blank', 'fresh', 'save-error'].includes(name) ? name : defaultStore;
+    const store = ['empty', 'no-workspace', 'viewer', 'editor', 'slow', 'blank', 'fresh', 'save-error', 'many'].includes(name) ? name : defaultStore;
     if (!stores.has(store)) stores.set(store, openFixture(store, layout));
     return stores.get(store);
   };

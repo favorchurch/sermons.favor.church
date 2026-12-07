@@ -644,19 +644,25 @@ test('error messages are fixed text and never echo the server', async () => {
 // ---------------------------------------------------------------- app under a fake DOM, real API
 
 const { createApp } = await import(J('app.js'));
-const { createLibraryClient } = await import(J('data.js'));
+const { createLibraryClient, IncompleteListError } = await import(J('data.js'));
 
 /** An api object whose requests run through the real Worker handler as `actor`. */
+let requestsInFlight = 0;
 function realApi(f, actor) {
-  const fetchImpl = async (path, init) => handleRequest(new Request(origin + path, {
-    method: init.method,
-    headers: { ...init.headers, ...(actor ? { cookie: SESSION_COOKIE + '=' + f.tokens[actor] } : {}), ...(init.method === 'GET' ? {} : { origin }) },
-    body: init.body
-  }), f.env);
+  const fetchImpl = async (path, init) => {
+    requestsInFlight++;
+    try {
+      return await handleRequest(new Request(origin + path, {
+        method: init.method,
+        headers: { ...init.headers, ...(actor ? { cookie: SESSION_COOKIE + '=' + f.tokens[actor] } : {}), ...(init.method === 'GET' ? {} : { origin }) },
+        body: init.body
+      }), f.env);
+    } finally { requestsInFlight--; }
+  };
   return createApi({ fetchImpl });
 }
 
-async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = '2026-11-13', layout = 'original', storage = { get: () => null, set() {} } } = {}) {
+async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = '2026-11-13', layout = 'original', storage = { get: () => null, set() {} }, scrollToTop } = {}) {
   if (layout !== 'original') f.db.execute('UPDATE user_accounts SET layout_theme = ?', [layout]);
   const document = new FakeDocument();
   document.documentElement.setAttribute('data-layout', layout);
@@ -668,16 +674,24 @@ async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = 
     api, root: dom.root, headerRoot: dom.header, announcer: dom.announcer, toastRoot: dom.toast,
     getHash: () => current, setHash: next => { current = next; app.render(); },
     storage, today: () => today, initialLayout: layout,
-    navigate: url => { dom.navigated = url; }
+    navigate: url => { dom.navigated = url; }, scrollToTop
   });
   dom.go = next => { current = next; app.render(); };
+  dom.hash = () => current;
   dom.app = app;
   document.body.append(dom.root);
   await app.start();
   return dom;
 }
 const buttons = (node, label) => all(node, e => e.tag === 'button' && textOf(e).trim() === label);
-const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+// Lets the app finish what a click or navigation started: one short pause, then for as long as any API request is still
+// running (a loaded host can take far longer than a fixed pause), then one more turn so the answer is drawn.
+async function settle() {
+  const pause = () => new Promise(resolve => setTimeout(resolve, 20));
+  await pause();
+  for (let i = 0; i < 1000 && requestsInFlight > 0; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  await pause();
+}
 async function until(check, message) {
   for (let i = 0; i < 100; i++) { if (check()) return; await new Promise(resolve => setTimeout(resolve, 10)); }
   assert.fail(message);
@@ -748,8 +762,7 @@ test('Viewer sees no edit controls anywhere, and the server still refuses writes
     assert.equal(buttons(dom.root, 'New location').length, 0);
     assert.match(textOf(dom.root), /view-only access/i);
     dom.go('#/sermons/' + ids.sermon1);
-    await settle();
-    assert.match(textOf(dom.root), /Alpha Hope Sermon/);
+    await until(() => /Alpha Hope Sermon/.test(textOf(dom.root)), 'the sermon page is drawn');
     assert.match(textOf(dom.root), /View-only access/);
     for (const label of ['Edit', 'Add preaching', 'Archive', 'Restore']) assert.equal(buttons(dom.root, label).length, 0, label);
     assert.equal(all(dom.root, e => e.getAttribute('data-action')).length, 0);
@@ -1224,9 +1237,8 @@ test('text from the API is rendered as text, never as markup', async () => {
     assert.ok(textOf(card).includes(nasty));
     assert.equal(all(dom.root, e => e.tag === 'img').length, 0);
     dom.go('#/sermons/' + ids.sermon1);
-    await until(() => all(dom.root, e => e.getAttribute('data-view') === 'sermon-detail').length === 1, 'the detail is shown');
+    await until(() => all(dom.root, e => e.getAttribute('data-view') === 'sermon-detail').length === 1 && textOf(dom.root).includes(nasty), 'the detail is shown');
     assert.equal(all(dom.root, e => e.tag === 'img').length, 0);
-    assert.ok(textOf(dom.root).includes(nasty));
   } finally { f.db.close(); }
 });
 
@@ -1850,6 +1862,38 @@ test('Add preaching: a failed log after creating a sermon locks the draft, and c
   } finally { f.db.close(); }
 });
 
+test('Add preaching: Cancel, Close and Escape wait for a running save; a route change mid-save refreshes the lists and does not navigate away', async () => {
+  const f = await fixture();
+  try {
+    const real = realApi(f, 'editor');
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const api = { ...real, post: async (path, ...rest) => { if (/\/events$/.test(path)) await gate; return real.post(path, ...rest); } };
+    const dom = await mountApp(f, 'editor', { hash: '#/library', api });
+    const before = dom.app.state.items.length;
+    one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const named = name => one(dialog, e => e.getAttribute('name') === name);
+    named('title').value = 'Saved Mid Route';
+    named('preached_on').value = '2026-03-01';
+    one(dialog, e => e.tag === 'form').dispatch('submit');
+    await until(() => f.db.query("SELECT COUNT(*) AS n FROM sermons WHERE title = 'Saved Mid Route'")[0].n === 1, 'the sermon was created');
+    one(dialog, e => e.tag === 'button' && textOf(e) === 'Cancel').dispatch('click');
+    one(dialog, e => e.getAttribute('data-action') === 'close-dialog').dispatch('click');
+    let prevented = false;
+    dialog.dispatch('cancel', { preventDefault() { prevented = true; } });
+    assert.ok(dialog.open, 'Cancel and Close wait for the save');
+    assert.ok(prevented, 'Escape waits for the save');
+    dom.go('#/locations');
+    await settle();
+    assert.equal(dialog.open, false, 'a route change still closes the dialog');
+    release();
+    await until(() => dom.app.state.items.length === before + 1, 'the new sermon is listed once the save settles');
+    await settle();
+    assert.match(dom.hash(), /^#\/locations$/, 'the finished save does not navigate away from the page the person moved to');
+  } finally { f.db.close(); }
+});
+
 test('a location whose thumbnail upload failed is still listed after the dialog is closed', async () => {
   const f = await fixture();
   try {
@@ -1988,6 +2032,92 @@ test('a rejected thumbnail or PDF centres its field, so the message is not hidde
   } finally { f.db.close(); }
 });
 
+test('Save stays off while a thumbnail or PDF is refused, and comes back when the file is replaced or cleared (U26)', async () => {
+  const f = await fixture();
+  try {
+    const dom = await mountApp(f, 'editor', { hash: '#/locations' });
+    one(dom.root, e => e.getAttribute('data-action') === 'new-location').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const submit = one(dialog, e => e.getAttribute('data-action') === 'submit');
+    const file = one(dialog, e => e.getAttribute('type') === 'file');
+    one(dialog, e => e.getAttribute('name') === 'display_name').value = 'Annex';
+    assert.ok(!submit.hasAttribute('disabled'));
+    file.files = [{ type: 'image/gif', size: 10, name: 'x.gif' }];
+    file.dispatch('change');
+    assert.ok(submit.hasAttribute('disabled'), 'a refused image turns Save off');
+    one(dialog, e => e.tag === 'form').dispatch('submit');
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.ok(dialog.open, 'a submit while the file is refused saves nothing');
+    assert.equal(f.db.query("SELECT COUNT(*) AS n FROM places WHERE display_name = 'Annex'")[0].n, 0);
+    file.files = [{ type: 'image/png', size: 10, name: 'ok.png' }];
+    file.dispatch('change');
+    assert.ok(!submit.hasAttribute('disabled'), 'a usable image turns Save back on');
+    file.files = [{ type: 'image/png', size: 2 * 1024 * 1024 + 1, name: 'big.png' }];
+    file.dispatch('change');
+    assert.ok(submit.hasAttribute('disabled'), 'a file that is too large turns Save off');
+    one(dialog, e => e.hasAttribute('data-cover-swatch')).dispatch('click');
+    assert.ok(!submit.hasAttribute('disabled'), 'choosing a cover style drops the refused file');
+    assert.equal(file.getAttribute('aria-invalid'), null);
+
+    const page = await mountApp(f, 'editor', { hash: '#/locations/' + ids.place1 });
+    one(page.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
+    const add = one(page.document.body, e => e.tag === 'dialog' && e.open);
+    const save = one(add, e => e.getAttribute('data-action') === 'submit');
+    const pdf = one(add, e => e.getAttribute('name') === 'pdf');
+    pdf.files = [{ type: 'text/plain', size: 10, name: 'notes.txt' }];
+    pdf.dispatch('change');
+    assert.ok(save.hasAttribute('disabled'), 'a refused PDF turns Save preaching off');
+    assert.match(textOf(add), /not a PDF/);
+    pdf.files = [{ type: 'application/pdf', size: 10, name: 'notes.pdf' }];
+    pdf.dispatch('change');
+    assert.ok(!save.hasAttribute('disabled'));
+    pdf.files = [{ type: 'application/pdf', size: 10 * 1024 * 1024 + 1, name: 'big.pdf' }];
+    pdf.dispatch('change');
+    assert.ok(save.hasAttribute('disabled'), 'a PDF that is too large turns Save preaching off');
+    pdf.files = [];
+    pdf.dispatch('change');
+    assert.ok(!save.hasAttribute('disabled'), 'clearing the field turns it back on');
+  } finally { f.db.close(); }
+});
+
+test('the thumbnail preview shows the chosen file under the card scrim and never a file that was replaced or refused (U25)', async () => {
+  const f = await fixture();
+  const readers = [];
+  const hadReader = Object.getOwnPropertyDescriptor(globalThis, 'FileReader');
+  globalThis.FileReader = class { readAsDataURL() { readers.push(this); } };
+  try {
+    const dom = await mountApp(f, 'editor', { hash: '#/locations' });
+    one(dom.root, e => e.getAttribute('data-action') === 'new-location').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const preview = one(dialog, e => e.hasAttribute('data-thumb-preview'));
+    const file = one(dialog, e => e.getAttribute('type') === 'file');
+    const photo = () => all(preview, e => e.tag === 'img');
+    file.files = [{ type: 'image/png', size: 10, name: 'a.png' }];
+    file.dispatch('change');
+    readers[0].result = 'data:image/png;base64,AAAA'; readers[0].onload();
+    assert.equal(photo().length, 1, 'the chosen file is previewed');
+    assert.equal(all(preview, e => e.hasClass('location-cover-scrim')).length, 1, 'under the same scrim the cards use');
+
+    // A slow read of file A must not repaint after file B was refused.
+    file.files = [{ type: 'image/png', size: 10, name: 'b.png' }];
+    file.dispatch('change');
+    file.files = [{ type: 'image/gif', size: 10, name: 'c.gif' }];
+    file.dispatch('change');
+    readers[1].result = 'data:image/png;base64,BBBB'; readers[1].onload();
+    assert.equal(photo().length, 0, 'a refused file leaves no stale photo behind');
+
+    // And not after the preview was cleared by choosing a cover style.
+    file.files = [{ type: 'image/png', size: 10, name: 'd.png' }];
+    file.dispatch('change');
+    one(dialog, e => e.hasAttribute('data-cover-swatch')).dispatch('click');
+    readers[2].result = 'data:image/png;base64,CCCC'; readers[2].onload();
+    assert.equal(photo().length, 0, 'a read that finishes after the choice changed is ignored');
+  } finally {
+    if (hadReader) Object.defineProperty(globalThis, 'FileReader', hadReader); else delete globalThis.FileReader;
+    f.db.close();
+  }
+});
+
 // ---------------------------------------------------------------- PDF notes availability comes from has_pdf
 
 const { sermonsForLocation } = await import(J('locations-model.js'));
@@ -2110,6 +2240,19 @@ const recording = (f, actor) => {
 };
 const flipArchived = (dom, on) => { const box = archivedSwitchOf(dom); box.checked = on; box.dispatch('change'); };
 
+test('Include archived: a failed reload of the counts says so, without claiming anything was saved', async () => {
+  const f = await fixture();
+  try {
+    const real = realApi(f, 'editor');
+    const api = { ...real, get: path => (/include_archived=true/.test(path) ? Promise.reject(new ApiError(500, 'server_error')) : real.get(path)) };
+    const dom = await mountApp(f, 'editor', { hash: '#/library', api });
+    flipArchived(dom, true);
+    await until(() => textOf(dom.toast).length > 0, 'a message appears');
+    assert.match(textOf(dom.toast), /counts could not be reloaded/);
+    assert.doesNotMatch(textOf(dom.toast), /Saved/);
+  } finally { f.db.close(); }
+});
+
 test('Include archived: a labelled switch, off by default, drives Library counts and history through include_archived', async () => {
   const f = await fixture();
   try {
@@ -2204,18 +2347,6 @@ test('U23, U25, U26: Edit never wraps in the history table, the rail only animat
   const read = path => strip(readFileSync(join(root, 'public/assets', path), 'utf8'));
   const app = read('app.css');
   const layout = read('themes/layout.css');
-  const extractMedia = (css, query) => {
-    const start = css.indexOf(query);
-    assert.notEqual(start, -1, query + ' exists');
-    const open = css.indexOf('{', start);
-    let depth = 1;
-    let i = open + 1;
-    for (; i < css.length && depth > 0; i++) {
-      if (css[i] === '{') depth++;
-      else if (css[i] === '}') depth--;
-    }
-    return css.slice(open + 1, i - 1);
-  };
   // U23: the Edit label in the Actions column stays on one line.
   assert.match(app, /\.history-table \.sermon-edit-btn\s*\{[^}]*white-space:\s*nowrap/);
   // U25: a stored "expanded" choice is applied at start-up without a slide; only the person's own toggle opts in to the motion.
@@ -2238,8 +2369,140 @@ test('U23, U25, U26: Edit never wraps in the history table, the rail only animat
     if (realStorage) Object.defineProperty(globalThis, 'localStorage', realStorage);
     else delete globalThis.localStorage;
   }
-  // U26: the form message and the Cancel and Save buttons are sticky on a phone (the 720px block) and on desktop (min-width 721px).
-  const pinned = /\.dialog-footer\s*\{[^}]*position:\s*sticky;[^}]*bottom:/;
-  assert.match(extractMedia(app, '@media (min-width: 721px)'), pinned);
-  assert.match(extractMedia(app, '@media (max-width: 720px)'), pinned);
+  // U26: the form message and the Cancel and Save buttons are sticky at every width: one unconditioned .dialog-footer rule.
+  const pinned = /(^|\n)\.dialog-footer\s*\{[^}]*position:\s*sticky;[^}]*bottom:/;
+  assert.match(app, pinned);
+});
+
+// ---------------------------------------------------------------- places pager (F35)
+
+const placeUuid = i => i.toString(16).padStart(8, '0') + '-0000-4000-8000-000000000000';
+const syntheticPlace = i => ({
+  id: placeUuid(i), display_name: 'Place ' + String(i).padStart(4, '0'), city: null, country: null, cover: null,
+  created_at: '2026-01-01T00:00:00Z', updated_at: null, has_thumbnail: false, thumbnail_version: null, aliases: [],
+  event_count: 0, sermon_count: 0, first_preached_on: null, first_date_precision: null, last_preached_on: null, last_date_precision: null
+});
+/** The agreed contract: GET /places answers one page with a top-level next_cursor (string, or null on the last page). */
+function pagedPlaces(real, { total, pageSize = 250, field = true } = {}) {
+  const requests = [];
+  const get = async (path, ...rest) => {
+    if (!/\/places\?/.test(path)) return real.get(path, ...rest);
+    requests.push(path);
+    const params = new URLSearchParams(path.split('?')[1]);
+    const start = params.has('cursor') ? parseInt(params.get('cursor').replace('after:', ''), 10) : 0;
+    const end = Math.min(start + pageSize, total);
+    const body = { places: Array.from({ length: end - start }, (_, k) => syntheticPlace(start + k + 1)), fallback: { event_count: 0, sermon_count: 0, eventless_sermon_count: 0 } };
+    if (field) body.next_cursor = end < total ? 'after:' + end + '&x=1' : null; // a value that needs URL encoding
+    return body;
+  };
+  return { api: { ...real, get }, requests };
+}
+const fakeApi = (pages, extra = {}) => ({
+  get: async path => {
+    if (/\/places(\?|$)/.test(path)) return pages(path);
+    return /\/sermons/.test(path) ? { sermons: [] } : /\/events/.test(path) ? { events: [] } : extra;
+  }
+});
+
+test('the shared places helper pages until next_cursor is null, sends each cursor back encoded, and keeps the first page\'s No location summary', async () => {
+  const seen = [];
+  const api = fakeApi(path => {
+    seen.push(path);
+    const cursor = new URLSearchParams(path.split('?')[1]).get('cursor');
+    const n = cursor === null ? 0 : cursor === 'a b&c' ? 1 : 2;
+    return { places: [syntheticPlace(n * 2 + 1), syntheticPlace(n * 2 + 2)], fallback: { event_count: 10 - n }, next_cursor: n === 0 ? 'a b&c' : n === 1 ? 'last' : null };
+  });
+  const client = createLibraryClient(api, 'w');
+  const library = await client.loadLibrary({ includeArchived: true });
+  assert.equal(library.places.length, 6);
+  assert.deepEqual(library.places.map(p => p.display_name), [1, 2, 3, 4, 5, 6].map(i => 'Place ' + String(i).padStart(4, '0')));
+  assert.equal(library.fallback.event_count, 10, 'the first page\'s summary');
+  const asked = seen.map(p => p.split('?')[1]);
+  assert.deepEqual(asked, ['include_archived=true', 'include_archived=true&cursor=a%20b%26c', 'include_archived=true&cursor=last']);
+  assert.equal((await client.loadPlaces()).places.length, 6);
+  assert.equal((await client.listPlaces()).length, 6);
+});
+
+test('a places answer without next_cursor, or with null, is the whole list in one request', async () => {
+  for (const tail of [{}, { next_cursor: null }, { next_cursor: '' }]) {
+    let requests = 0;
+    const api = fakeApi(() => { requests++; return { places: [syntheticPlace(1), syntheticPlace(2)], ...tail }; });
+    const { places, fallback } = await createLibraryClient(api, 'w').loadPlaces();
+    assert.equal(requests, 1, JSON.stringify(tail));
+    assert.equal(places.length, 2);
+    assert.ok(fallback && typeof fallback === 'object', 'an absent summary still gives the empty fallback');
+  }
+});
+
+test('a repeating cursor or an endless chain is an error after a bounded number of requests, never a short list', async () => {
+  let stuckAsked = 0;
+  const stuck = createLibraryClient(fakeApi(() => { stuckAsked++; return { places: [syntheticPlace(stuckAsked)], next_cursor: 'same' }; }), 'w');
+  await assert.rejects(() => stuck.loadPlaces(), IncompleteListError);
+  assert.equal(stuckAsked, 2, 'the repeated cursor is asked once more, then the loop stops');
+  let n = 0;
+  const endless = createLibraryClient(fakeApi(() => ({ places: [syntheticPlace(++n)], next_cursor: 'c' + n })), 'w');
+  await assert.rejects(() => endless.loadPlaces(), IncompleteListError);
+  assert.equal(n, 10000, 'an endless chain is cut off at the page limit, far past 60');
+  let sermonPages = 0;
+  const fullPage = Array(100).fill({ id: 's' }); // a server that answers every offset with a full page never ends the list
+  const endlessRows = createLibraryClient({ get: async path => /\/places/.test(path) ? { places: [] } : /\/sermons/.test(path) ? (sermonPages++, { sermons: fullPage }) : { events: [] } }, 'w');
+  await assert.rejects(() => endlessRows.loadLibrary(), IncompleteListError);
+  assert.equal(sermonPages, 1001, 'offsets 0 to 100000, the highest the server accepts, then an error rather than a 400');
+  let page = 0;
+  const failing = createLibraryClient(fakeApi(() => { if (++page === 2) throw new ApiError(500, 'server_error'); return { places: [syntheticPlace(1)], next_cursor: 'next' }; }), 'w');
+  await assert.rejects(() => failing.listPlaces(), ApiError);
+});
+
+test('with more than 500 locations the Library, Locations, Add preaching and a location detail all see every one', async () => {
+  const f = await fixture();
+  try {
+    const { api, requests } = pagedPlaces(realApi(f, 'editor'), { total: 620, pageSize: 250 });
+    const dom = await mountApp(f, 'editor', { hash: '#/library', api });
+    assert.equal(dom.app.state.places.length, 620, 'the app holds every page');
+    assert.ok(requests.length >= 3 && requests.every(r => /include_archived=false/.test(r)));
+    const last = locationHref(placeUuid(620));
+    const first = locationHref(placeUuid(1));
+    const linked = href => all(dom.root, e => e.tag === 'a' && e.getAttribute('href') === href).length > 0;
+    assert.ok(linked(first) && linked(last), 'the Library directory has a card for the first and the 620th');
+    dom.go('#/locations');
+    await settle();
+    assert.ok(linked(first) && linked(last), 'Locations management lists the first and the 620th');
+    assert.ok(all(dom.root, e => e.hasAttribute('data-location-row')).length >= 620, 'a row for every location');
+    // Add preaching picker.
+    dom.go('#/library');
+    one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const options = all(one(dialog, e => e.getAttribute('name') === 'place_id'), e => e.tag === 'option').map(o => o.getAttribute('value'));
+    assert.ok(options.includes(placeUuid(501)) && options.includes(placeUuid(620)), 'the picker offers locations past the first 500');
+  } finally { f.db.close(); }
+});
+
+test('a location from past the first 500 opens its own detail, not Location not found', async () => {
+  const f = await fixture();
+  try {
+    const { api } = pagedPlaces(realApi(f, 'editor'), { total: 620, pageSize: 500 });
+    const dom = await mountApp(f, 'editor', { hash: locationHref(placeUuid(601)), api });
+    assert.equal(dom.document.title.startsWith('Place 0601'), true, 'the page is that location');
+    assert.equal(all(dom.root, e => e.tag === 'h1' && textOf(e) === 'Place 0601').length, 1);
+    // Without the next_cursor field (the server not yet paging) the same app still loads whatever the first answer holds.
+    const old = pagedPlaces(realApi(f, 'editor'), { total: 40, field: false });
+    const small = await mountApp(f, 'editor', { hash: '#/locations', api: old.api });
+    assert.equal(small.app.state.places.length, 40);
+    assert.equal(old.requests.length, 1);
+  } finally { f.db.close(); }
+});
+
+test('moving to another page scrolls to the top once, and re-drawing the same page does not', async () => {
+  const f = await fixture();
+  try {
+    let scrolls = 0;
+    const dom = await mountApp(f, 'owner', { hash: '#/library', scrollToTop: () => { scrolls++; } });
+    assert.equal(scrolls, 0, 'the first render stays where the browser put it');
+    dom.go('#/locations');
+    assert.equal(scrolls, 1);
+    dom.go('#/locations');
+    assert.equal(scrolls, 1, 'the same page again');
+    dom.go('#/search');
+    assert.equal(scrolls, 2);
+  } finally { f.db.close(); }
 });

@@ -138,3 +138,10 @@ test('QA stops before writing anything when migration 0011 (sermon merges) is no
   await assert.rejects(qa.main(), /missing migration 0011/);
   assert.deepEqual(writes, []);
 });
+
+test('the QA route table sweeps GET /search/quick for unauthenticated, Viewer and cross-workspace access', async () => {
+  const source = await readFile(new URL('../scripts/staging-qa.mjs', import.meta.url), 'utf8');
+  const table = source.slice(source.indexOf('const ROUTES = ['), source.indexOf('].map(([method, template, body, flag])'));
+  assert.match(table, /\['GET', '\/search\/quick\?q=grace'\]/);
+  assert.doesNotMatch(table.match(/\['GET', '\/search\/quick[^\]]*\]/)[0], /ownerOnly|adminOnly|noFile/, 'a plain read: Viewer 200, others 401/404');
+});

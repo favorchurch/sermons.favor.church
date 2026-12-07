@@ -49,31 +49,37 @@ function occurrencesList(sermonId, occasions, route, toNotes) {
     }));
 }
 
-function sermonItem(hit, placeId, route) {
+/** One card per sermon: its metadata match (if any) and every notes match, with the locations it was preached at. */
+function resultItem({ sermonId, sermon, notes }, placeId, route) {
   const searchReturn = searchReturnFor(route);
-  const details = [hit.series_name ? `Series: ${hit.series_name}` : '', ...(hit.scripture_references || []), hit.archived ? 'Archived' : '']
-    .filter(Boolean).join(' · ');
-  return h('li', { class: 'result-item', 'data-result-kind': 'metadata' },
-    h('a', { class: 'result-title', href: sermonHref(hit.sermon_id, { loc: placeId, from: 'search', searchReturn }) }, hit.sermon_title),
+  const first = sermon || notes[0];
+  const details = sermon
+    ? [sermon.series_name ? `Series: ${sermon.series_name}` : '', ...(sermon.scripture_references || []), sermon.archived ? 'Archived' : '']
+      .filter(Boolean).join(' · ')
+    : '';
+  const titleHref = sermon
+    ? sermonHref(sermonId, { loc: placeId, from: 'search', searchReturn })
+    : notesHref(sermonId, route.q, { loc: placeId, from: 'search', searchReturn });
+  return h('li', {
+    class: 'result-item', 'data-result-kind': 'sermon',
+    'data-has-metadata': sermon ? '' : null, 'data-has-notes': notes.length ? '' : null
+  },
+    h('a', { class: 'result-title', href: titleHref }, first.sermon_title),
     details ? h('p', { class: 'muted' }, details) : null,
-    h('p', { class: 'result-meta' },
-      hit.passage ? [h('span', { class: 'pill' }, 'Sermon passage'), ' '] : null,
+    sermon ? h('p', { class: 'result-meta' },
+      sermon.passage ? [h('span', { class: 'pill' }, 'Sermon passage'), ' '] : null,
       h('span', { class: 'muted' },
-        matchedOn(hit.matched_on),
-        hit.passage ? ` (${hit.passage}). Its notes were not read for this result.` : '')),
-    occurrencesList(hit.sermon_id, hit.occasions, route, false));
-}
-
-function noteItem(hit, placeId, route) {
-  const searchReturn = searchReturnFor(route);
-  return h('li', { class: 'result-item', 'data-result-kind': 'notes' },
-    h('a', { class: 'result-title', href: notesHref(hit.sermon_id, route.q, { loc: placeId, from: 'search', searchReturn }) }, hit.sermon_title),
-    h('p', { class: 'result-meta' },
-      h('span', { class: 'pill pill-good' }, 'Found in notes'), ' ',
-      h('strong', null, hit.version_label), ' ',
-      h('span', { class: 'muted' }, `· ${SOURCE_LABELS[hit.source_type] || 'Source'} · ${plural(hit.match_count, 'match', 'matches')}`)),
-    hit.excerpt ? excerptNode(hit.excerpt) : null,
-    occurrencesList(hit.sermon_id, hit.occasions, route, true));
+        matchedOn(sermon.matched_on),
+        sermon.passage ? ` (${sermon.passage}). Its notes were not read for this result.` : '')) : null,
+    ...notes.flatMap(hit => [
+      h('p', { class: 'result-meta' },
+        h('span', { class: 'pill pill-good' }, 'Found in notes'), ' ',
+        h('strong', null, hit.version_label), ' ',
+        h('span', { class: 'muted' }, `· ${SOURCE_LABELS[hit.source_type] || 'Source'} · ${plural(hit.match_count, 'match', 'matches')} · `),
+        h('a', { href: notesHref(sermonId, route.q, { loc: placeId, from: 'search', searchReturn }), 'data-notes-link': '' }, 'Open in notes')),
+      hit.excerpt ? excerptNode(hit.excerpt) : null
+    ]),
+    occurrencesList(sermonId, first.occasions, route, !sermon));
 }
 
 /**
@@ -123,7 +129,7 @@ function locationGroupSection(group, route) {
     [group.city, group.country].filter(Boolean).join(', '),
     group.matchedOn === 'alias' && group.matchedAlias ? `Matched alias: ${group.matchedAlias}` : ''
   ].filter(Boolean);
-  const hitCount = group.sermons.length + group.notes.length;
+  const hitCount = group.results.length;
   const headingId = `search-loc-${group.placeId}`;
 
   return h('section', { class: 'result-group location-search-group', 'data-search-location': group.placeId, 'aria-labelledby': headingId },
@@ -137,16 +143,8 @@ function locationGroupSection(group, route) {
       ? h('p', { class: 'muted search-group-empty' },
         group.eventCount === 0 ? 'No sermons preached here yet.' : 'Matching location. Open to view its preaching history.')
       : h('div', { class: 'search-group-body' },
-        group.sermons.length
-          ? h('div', { class: 'search-subgroup', 'data-result-section': 'sermons' },
-            h('h3', { class: 'search-subgroup-title' }, 'Sermon metadata'),
-            h('ul', { class: 'result-list' }, ...group.sermons.map(hit => sermonItem(hit, group.placeId, route))))
-          : null,
-        group.notes.length
-          ? h('div', { class: 'search-subgroup', 'data-result-section': 'notes' },
-            h('h3', { class: 'search-subgroup-title' }, 'Found in notes'),
-            h('ul', { class: 'result-list' }, ...group.notes.map(hit => noteItem(hit, group.placeId, route))))
-          : null));
+        h('div', { class: 'search-subgroup', 'data-result-section': 'sermons' },
+          h('ul', { class: 'result-list' }, ...group.results.map(result => resultItem(result, group.placeId, route))))));
 }
 
 function resultsView(shaped, route, ctx) {

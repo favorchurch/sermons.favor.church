@@ -22,10 +22,12 @@ const app = createApp({
   toastRoot: document.getElementById('toast'),
   getHash: () => location.hash,
   setHash: hash => { location.hash = hash; },
-  // The old address of a merged sermon only leads to the right page, so it is replaced and Back never returns to it.
-  replaceHash: hash => location.replace(hash),
+  // Rewrites the address without a hashchange: the page does not re-render under the person typing, and the old
+  // address of a merged sermon is replaced so Back never returns to it (the app renders the survivor itself).
+  replaceHash: hash => { history.replaceState(history.state, '', hash); },
   today: () => localToday(),
   navigate: url => location.assign(url),
+  scrollToTop: () => window.scrollTo(0, 0),
   initialLayout
 });
 

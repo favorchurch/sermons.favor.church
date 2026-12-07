@@ -38,7 +38,8 @@ export function layoutSection({ state, changeLayout, setLocationView, setHistory
         onclick: () => changeLayout(value, 'settings')
       },
       h('span', { class: 'layout-option-title' }, LAYOUT_LABELS[value]),
-      h('span', { class: 'layout-option-description' }, DESCRIPTIONS[value])))),
+      h('span', { class: 'layout-option-description' }, DESCRIPTIONS[value]),
+      state.layout === value ? h('span', { class: 'layout-option-mark', 'data-layout-selected-mark': '', 'aria-hidden': 'true' }, 'Selected') : null))),
     state.layoutSaving ? h('p', { class: 'layout-saving', role: 'status' }, 'Saving layout…') : null,
     state.layoutError ? h('p', { class: 'form-error', role: 'alert' }, describeError(state.layoutError)) : null,
     showViews ? h('div', { class: 'view-prefs-panel' },

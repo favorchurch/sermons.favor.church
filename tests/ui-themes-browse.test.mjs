@@ -325,7 +325,7 @@ test('Sermon detail and Find in notes tab render under layouts A and C with acti
       assert.match(links[0].getAttribute('href'), /^https:\/\/docs\.google\.com\/document\/d\/doc1\/edit$/);
       assert.equal(links[1].getAttribute('href'), 'https://example.test/outline');
 
-      // Notes tab keeps Log preaching button as secondary (btn without btn-primary) and marks Find in notes active.
+      // Both tabs show the same action layout (#35 item 12), and Find in notes is the active tab.
       const notes = notesPanel({
         sermon: sampleSermon,
         route: { id: sampleSermon.id, tab: 'notes', q: 'grace' },
@@ -345,7 +345,7 @@ test('Sermon detail and Find in notes tab render under layouts A and C with acti
       });
       assert.ok(findOne(notesPage, n => n.hasClass('notes-panel')));
       const notesLogBtn = findOne(notesPage, n => n.getAttribute('data-action') === 'log');
-      assert.ok(notesLogBtn.hasClass('btn') && !notesLogBtn.hasClass('btn-primary'));
+      assert.ok(notesLogBtn.hasClass('btn') && notesLogBtn.hasClass('btn-primary'));
       assert.equal(findOne(notesPage, n => n.hasClass('tab-bar')).querySelector('[aria-current="page"]').textContent, 'Find in notes');
       assert.equal(findOne(notesPage, n => n.tag === 'mark').textContent, 'grace');
 
@@ -546,6 +546,35 @@ test('F28: a quick-row thumbnail photo gets the same dark scrim as the card cove
   }
 });
 
+test('F40: an illustrated quick-row thumbnail carries the same motif pattern as its location card', async () => {
+  const { locationMiniArt, locationCoverArt, sermonMiniArt } = await import('../public/assets/js/views/covers.js');
+  installFakeDom('a');
+  try {
+    const wrap = node => ({ children: [node] });
+    const places = [{ id: 'p2', display_name: 'Harborview Hall' }, { id: 'p3', display_name: 'Hilltop Community Center' }, { id: 'none', isFallback: true, display_name: 'No location' }];
+    for (const place of places) {
+      const card = locationCoverArt(place, {});
+      const motif = (card.attrs.get('class') || '').split(/\s+/).find(c => c.startsWith('motif-'));
+      assert.ok(motif, `${place.display_name}: the card cover has a motif`);
+      for (const size of ['sm', 'lg']) {
+        const mini = locationMiniArt(place, {}, { size });
+        assert.ok(mini.hasClass(motif), `${place.display_name} ${size}: the thumbnail uses the card's ${motif}`);
+        const art = findOne(wrap(mini), n => n.hasClass('cover-art'), `${place.display_name} ${size}: the thumbnail draws the motif art`);
+        assert.equal(findAll(wrap(art), n => n.tag === 'i').length, 3, 'the motif art has its three strokes');
+        findOne(wrap(mini), n => n.hasClass('cover-edge'), 'the thumbnail has the cover spine edge');
+      }
+    }
+    const sermonMini = sermonMiniArt({ id: 's1', title: 'Grace Enough for Today' });
+    assert.ok((sermonMini.attrs.get('class') || '').split(/\s+/).some(c => c.startsWith('motif-')), 'a history quick-row thumbnail has its sermon cover motif');
+    findOne(wrap(sermonMini), n => n.hasClass('cover-art'), 'and draws it');
+  } finally {
+    delete globalThis.document;
+  }
+  // Scaled to thumbnail size with no animation.
+  const css = await readFile(join(root, 'public/assets/app.css'), 'utf8');
+  assert.match(css, /\.location-mini \.cover-art\s*\{[^}]*zoom:\s*\.\d+;[^}]*animation:\s*none;/);
+});
+
 test('F25, F27, F29: one centred column for every page, a sticky phone dialog footer, and a full-height rail panel', async () => {
   const strip = css => css.replace(/\/\*[\s\S]*?\*\//g, '');
   const [browse, layout, app] = await Promise.all(['themes/browse.css', 'themes/layout.css', 'app.css']
@@ -561,12 +590,17 @@ test('F25, F27, F29: one centred column for every page, a sticky phone dialog fo
     }
   }
 
-  // F27: on a phone the form message and the actions stick to the bottom of the dialog; on desktop they do not.
+  // F27 / U15: the form message and the actions stick to the bottom of the dialog's scroll area at every width, so
+  // Save is never below the fold of a tall form, and a phone's action row sits side by side to leave room for fields.
   const phone = extractMediaBlock(app, '@media (max-width: 720px)');
-  assert.match(phone, /\.dialog-footer\s*\{[^}]*position:\s*sticky;[^}]*bottom:/);
-  const desktopFooter = app.match(/(?:^|\n)\.dialog-footer\s*\{([^}]*)\}/);
-  assert.ok(desktopFooter, 'base footer rule');
-  assert.doesNotMatch(desktopFooter[1], /sticky/);
+  const footerRule = app.match(/(?:^|\n)\.dialog-footer\s*\{([^}]*)\}/);
+  assert.ok(footerRule, 'base footer rule');
+  assert.match(footerRule[1], /position:\s*sticky;[^}]*bottom:/);
+  assert.doesNotMatch(phone, /\.dialog-footer\s*\{[^}]*position:\s*static/);
+  const dialogRule = app.match(/(?:^|\n)\.dialog\s*\{([^}]*)\}/)[1];
+  assert.match(dialogRule, /max-height:\s*calc\(100dvh/);
+  assert.match(dialogRule, /overflow-y:\s*auto/);
+  assert.doesNotMatch(extractMediaBlock(await readFile(join(root, 'public/assets/themes/other.css'), 'utf8'), '@media (max-width: 720px)'), /\.dialog-actions\s*\{[^}]*flex-direction:\s*column/);
 
   // F29: the rail is full viewport height, its panel is painted down the whole page on desktop,
   // and the phone top bar does not inherit the full height.
@@ -576,4 +610,57 @@ test('F25, F27, F29: one centred column for every page, a sticky phone dialog fo
   assert.match(wide, /html\[data-layout="a"\] body\s*\{[^}]*linear-gradient\(to right, var\(--theme-paper\)[^}]*var\(--rail-w/);
   const narrow = extractMediaBlock(layout, '@media (max-width: 720px)');
   assert.match(narrow, /html\[data-layout="a"\] \.theme-rail\s*\{[^}]*min-height:\s*0;/);
+});
+
+test('#35 item 12: the sermon detail actions have one layout on the Details and Find in notes tabs', async () => {
+  const { sermonPage } = await import('../public/assets/js/views/sermon.js');
+  const actionsOf = tab => {
+    installFakeDom('a');
+    try {
+      const page = sermonPage({ sermon: sampleSermon, role: 'owner', tab, q: '', notes: document.createElement('div'), edit() {}, logPreaching() {}, archive() {}, restore() {} });
+      const bar = findOne(page, n => n.hasClass('detail-actions'));
+      return bar.children.map(button => [button.getAttribute('data-action'), button.getAttribute('class')]);
+    } finally { delete globalThis.document; }
+  };
+  const details = actionsOf('details');
+  assert.deepEqual(actionsOf('notes'), details, 'same buttons, same classes, whichever tab is open');
+  assert.ok(details.some(([action, cls]) => action === 'log' && /btn-primary/.test(cls)), 'Add preaching is the primary action');
+});
+
+test('#35 item 6: the themed loading page keeps its heading, the rows stay in the same column, and no id pulls focus to it', async () => {
+  const { loadingState } = await import('../public/assets/js/views/states.js');
+  for (const layout of ['a', 'c']) {
+    installFakeDom(layout);
+    try {
+      const page = loadingState('Loading library…', 'Library');
+      assert.ok(page.hasClass('browse-page'));
+      const heading = findOne(page, n => n.tag === 'h1', 'the page heading');
+      assert.ok(heading.hasClass('page-title'));
+      assert.equal(heading.getAttribute('id'), null);
+      const rows = findOne(page, n => n.hasClass('skeleton-list'));
+      assert.equal(rows.getAttribute('aria-busy'), 'true');
+      assert.equal(findAll(rows, n => n.hasClass('skeleton-row')).length, 6);
+      const bare = loadingState('Loading sermon…');
+      assert.ok(bare.hasClass('skeleton-list'), 'a page with no heading of its own gets the rows alone');
+      assert.equal(findAll(bare, n => n.tag === 'h1').length, 0);
+    } finally { delete globalThis.document; }
+  }
+});
+
+test('#35 U32: the Original loading screen keeps the page heading above its skeleton cards', async () => {
+  const { loadingState } = await import('../public/assets/js/views/states.js');
+  installFakeDom('original');
+  try {
+    const page = loadingState('Loading library…', 'Library');
+    const heading = findOne(page, n => n.tag === 'h1', 'the Original loading screen keeps the page heading');
+    assert.ok(heading.hasClass('page-title'));
+    assert.equal(heading.textContent, 'Library');
+    assert.equal(heading.getAttribute('id'), null, 'no id, so focus is not pulled to it');
+    const screen = findOne(page, n => n.hasClass('state-loading'), 'the skeleton screen under the heading');
+    assert.equal(screen.getAttribute('aria-busy'), 'true');
+    assert.equal(findAll(screen, n => n.hasClass('skeleton-card')).length, 8);
+    const bare = loadingState('Loading sermon…');
+    assert.ok(bare.hasClass('state-loading'), 'a page with no heading of its own gets the screen alone');
+    assert.equal(findAll(bare, n => n.tag === 'h1').length, 0);
+  } finally { delete globalThis.document; }
 });

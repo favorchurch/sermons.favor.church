@@ -26,11 +26,34 @@ export function actions(dialogApi, submitLabel, { danger = false, cancelFirst = 
   return { submit, cancel, node: h('div', { class: 'dialog-actions' }, status, cancel, submit) };
 }
 
-/** Wire a form: run `save`, map failures to inline messages, close on success. */
-export function wireForm({ form, submit, formError, fields, save, dialog, onDone, onError }) {
+/**
+ * Keep a dialog's submit button off while its file field holds a file that cannot be sent (wrong type or too large),
+ * so Save never looks available for a file the server would refuse. `check` returns a message, or '' for a usable file.
+ * Returns { invalid(), set(message) }: set('') after something else clears the field.
+ */
+export function guardFile({ submit, control, setError, check, onInvalid, busy = () => false }) {
+  let message = '';
+  const apply = next => {
+    message = next || '';
+    setError(message);
+    // While a save is running its button stays off whatever the field says.
+    if (message || busy()) submit.setAttribute('disabled', ''); else submit.removeAttribute('disabled');
+  };
+  control.addEventListener('change', () => {
+    apply(check(control.files?.[0] || null));
+    if (message) onInvalid?.();
+  });
+  return { invalid: () => Boolean(message), set: apply };
+}
+
+/**
+ * Wire a form: run `save`, map failures to inline messages, close on success. A dialog closed while the save
+ * was running (only a route change can do that) gets `onClosedMidSave` once the save settles, never `onDone`.
+ */
+export function wireForm({ form, submit, formError, fields, save, dialog, onDone, onClosedMidSave, onError, blocked = () => false }) {
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (form.getAttribute('aria-busy') === 'true') return; // a save is already running: Enter must not send it twice
+    if (form.getAttribute('aria-busy') === 'true' || blocked()) return; // a save is already running: Enter must not send it twice
     formError.textContent = '';
     formError.setAttribute('hidden', '');
     Object.values(fields).forEach(f => f.setError(''));
@@ -39,14 +62,18 @@ export function wireForm({ form, submit, formError, fields, save, dialog, onDone
     // A short visible status beside the disabled button while the save is pending, also read out by a screen reader.
     const status = form.querySelector('[data-form-status]');
     if (status) status.textContent = 'Saving…';
+    const closedMidSave = () => dialog.dialog?.open === false;
     try {
       await save();
+      form.removeAttribute('aria-busy');
+      if (closedMidSave()) { await onClosedMidSave?.(); return; }
       dialog.close();
       await onDone?.();
     } catch (error) {
       if (status) status.textContent = '';
-      submit.removeAttribute('disabled');
+      if (!blocked()) submit.removeAttribute('disabled');
       form.removeAttribute('aria-busy');
+      if (closedMidSave()) { await onClosedMidSave?.(); return; }
       onError?.(error);
       if (error instanceof Handled) return;
       const named = error instanceof ApiError && error.field && fields[error.field];
@@ -258,6 +285,11 @@ export function addPreachingDialog({ client, places = [], sermons = [], defaultP
   const formError = formErrorBox();
   const dialogApi = { close: () => {} };
   const { submit, node } = actions(dialogApi, 'Save preaching');
+  const pdfGuard = guardFile({
+    submit, control: pdf.control, setError: pdf.setError, check: validatePdfFile, busy: () => form.getAttribute('aria-busy') === 'true',
+    // On a phone the sticky action row can cover the field; centre it so the message is read with the field.
+    onInvalid: () => pdf.wrapper.scrollIntoView?.({ block: 'center' })
+  });
   const form = h('form', { novalidate: true },
     h('p', { class: 'hint' }, 'Use an existing sermon or create one with a location.'),
     place.wrapper, newPlace.wrapper,
@@ -275,7 +307,7 @@ export function addPreachingDialog({ client, places = [], sermons = [], defaultP
       const current = place.control.value;
       place.control.replaceChildren(...placeChoices(knownPlaces));
       if (current) place.control.value = current;
-    }).catch(() => {});
+    }).catch(error => place.setError(describeError(error))); // a short location list must not pass for the whole one
   }
 
   let savedResult = null;
@@ -283,10 +315,10 @@ export function addPreachingDialog({ client, places = [], sermons = [], defaultP
   let wrote = false; // a location, sermon or preaching exists on the server even if a later step failed
   let completed = false;
   // Closing after a partial save still refreshes the lists, so what was created is visible.
-  opened.dialog.addEventListener('close', () => { if (wrote && !completed) onPartial?.(); });
+  opened.dialog.addEventListener('close', () => { if (wrote && !completed && form.getAttribute('aria-busy') !== 'true') onPartial?.(); });
 
   wireForm({
-    form, submit, formError, dialog: opened,
+    form, submit, formError, dialog: opened, blocked: pdfGuard.invalid,
     fields: {
       place_id: place, display_name: newPlace, sermon_id: sermonSelect,
       title: newTitle, scripture_references: newScripture,
@@ -367,7 +399,9 @@ export function addPreachingDialog({ client, places = [], sermons = [], defaultP
       savedResult = { sermonId, placeId: placeId || NO_LOCATION_ID, event: logged, pdfFailed: null, pdfLinkFailed: null };
       completed = true;
     },
-    onDone: () => onSaved?.(savedResult)
+    onDone: () => onSaved?.(savedResult),
+    // Closed by a route change mid-save: refresh what was written, but do not navigate away from the new page.
+    onClosedMidSave: () => { if (wrote) onPartial?.(); }
   });
   return opened;
 }
@@ -492,10 +526,19 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
   let coverPicked = false; // an unset cover shows a derived default; it is only saved once someone picks one
   let pendingFile = null;
   let previewDataUrl = null;
+  let previewToken = 0; // a read that finishes after the choice changed must not repaint the preview
   let removeExisting = false;
   const existingSrc = editing ? thumbnailSrc(place, client) : null;
 
   const preview = h('div', { class: 'thumb-preview', 'data-thumb-preview': '' });
+  // Every way the file choice changes ends here, so the preview, the error and the Save button agree.
+  const clearChoice = () => {
+    previewToken++;
+    pendingFile = null;
+    previewDataUrl = null;
+    thumbInput.control.value = '';
+    thumbGuard.set('');
+  };
   const swatches = COVER_PALETTES.map((palette, index) => h('button', {
     type: 'button',
     class: `cover-swatch cover-${palette}`,
@@ -505,10 +548,7 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
     onclick: () => {
       selectedCover = index;
       coverPicked = true;
-      pendingFile = null;
-      previewDataUrl = null;
-      thumbInput.control.value = '';
-      thumbInput.setError('');
+      clearChoice();
       syncPreview();
     }
   }));
@@ -522,44 +562,48 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
   const removeButton = h('button', {
     type: 'button', class: 'btn btn-quiet', 'data-action': 'remove-thumbnail', hidden: true,
     onclick: () => {
-      pendingFile = null;
-      previewDataUrl = null;
-      thumbInput.control.value = '';
-      thumbInput.setError('');
+      clearChoice();
       if (existingSrc) removeExisting = true;
       syncPreview();
     }
   }, 'Remove thumbnail');
 
+  // The preview shows what the card will show: the chosen file, else the saved photo, else the cover style. A photo
+  // sits under the same dark scrim the cards use, so the preview matches the saved cover.
   const syncPreview = () => {
     const activeImg = previewDataUrl || (!removeExisting ? existingSrc : null);
     swatches.forEach((btn, i) => btn.setAttribute('aria-pressed', String(i === selectedCover && !activeImg)));
     setHidden(removeButton, !activeImg);
     preview.setAttribute('class', activeImg ? 'thumb-preview has-photo' : `thumb-preview cover-${COVER_PALETTES[selectedCover]}`);
-    if (activeImg) preview.replaceChildren(h('img', { class: 'thumb-preview-img', src: activeImg, alt: '' }));
+    if (activeImg) preview.replaceChildren(h('img', { class: 'thumb-preview-img', src: activeImg, alt: '' }), h('span', { class: 'location-cover-scrim' }));
     else preview.replaceChildren(lineIcon('church', 24));
   };
 
+  const formError = formErrorBox();
+  const dialogApi = { close: () => {} };
+  const { submit, node } = actions(dialogApi, editing ? 'Save location' : 'Create location');
+  const thumbGuard = guardFile({
+    submit, control: thumbInput.control, setError: thumbInput.setError, check: validateThumbnailFile, busy: () => form.getAttribute('aria-busy') === 'true',
+    // On a phone the sticky action row can cover the field; centre it so the message is read with the field.
+    onInvalid: () => thumbInput.wrapper.scrollIntoView?.({ block: 'center' })
+  });
   thumbInput.control.addEventListener('change', () => {
     const file = thumbInput.control.files?.[0] || null;
-    thumbInput.setError('');
-    if (!file) { pendingFile = null; previewDataUrl = null; syncPreview(); return; }
-    const err = validateThumbnailFile(file);
-    if (err) {
-      pendingFile = null;
-      previewDataUrl = null;
-      thumbInput.setError(err);
-      syncPreview();
-      // On a phone the sticky action row can cover the field; centre it so the message is read with the field.
-      thumbInput.wrapper.scrollIntoView?.({ block: 'center' });
-      return;
-    }
-    pendingFile = file;
-    removeExisting = false;
-    if (typeof FileReader === 'function') {
-      const reader = new FileReader();
-      reader.onload = () => { previewDataUrl = typeof reader.result === 'string' ? reader.result : null; syncPreview(); };
-      reader.readAsDataURL(file);
+    const token = ++previewToken;
+    pendingFile = null;
+    previewDataUrl = null;
+    if (file && !thumbGuard.invalid()) {
+      pendingFile = file;
+      removeExisting = false;
+      if (typeof FileReader === 'function') {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (token !== previewToken) return;
+          previewDataUrl = typeof reader.result === 'string' ? reader.result : null;
+          syncPreview();
+        };
+        reader.readAsDataURL(file);
+      }
     }
     syncPreview();
   });
@@ -571,9 +615,6 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
     h('div', { class: 'cover-swatches', role: 'group', 'aria-label': 'Illustrated cover styles' }, ...swatches),
     removeButton);
 
-  const formError = formErrorBox();
-  const dialogApi = { close: () => {} };
-  const { submit, node } = actions(dialogApi, editing ? 'Save location' : 'Create location');
   const form = h('form', { novalidate: true },
     h('p', { class: 'hint' }, editing ? 'Existing preaching history will be preserved.' : 'Create a location even if it has no sermons yet.'),
     name.wrapper, city.wrapper, country.wrapper, coverGroup, thumbInput.wrapper, dialogFooter(formError, node));
@@ -584,10 +625,10 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
   let wrote = false;
   let completed = false;
   // A saved location whose thumbnail failed still shows up after the dialog is closed.
-  opened.dialog.addEventListener('close', () => { if (wrote && !completed) onPartial?.(savedPlace); });
+  opened.dialog.addEventListener('close', () => { if (wrote && !completed && form.getAttribute('aria-busy') !== 'true') onPartial?.(savedPlace); });
 
   wireForm({
-    form, submit, formError, dialog: opened,
+    form, submit, formError, dialog: opened, blocked: thumbGuard.invalid,
     fields: { display_name: name, city, country, thumbnail: thumbInput },
     save: async () => {
       if (!name.control.value.trim()) {
@@ -640,7 +681,8 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
       }
       completed = true;
     },
-    onDone: () => onSaved?.(savedPlace)
+    onDone: () => onSaved?.(savedPlace),
+    onClosedMidSave: () => { if (wrote) onPartial?.(savedPlace); }
   });
   return opened;
 }

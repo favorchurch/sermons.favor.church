@@ -1,6 +1,6 @@
 // Hash routes, so the server only ever needs to serve "/" and the app never needs a
 // route table of its own on the Worker:
-//   #/library (location directory: covers | rows | table)
+//   #/library (location directory: covers | rows | table)[?continent=asia&country=philippines&city=manila]
 //   #/locations (location management)
 //   #/locations/<uuid> | #/locations/none (location preaching history)
 //   #/sermons/<uuid>[?loc=<uuid|none>&tab=notes&q=grace&from=search&sq=...&scope=...&archived=1]
@@ -8,6 +8,8 @@
 //   #/settings/workspace | people | import[?batch=<uuid>] | docs[?sermon=<uuid>] | layout
 // Legacy addresses (#/library/calendar..., #/library/rows, #/library/table, #/settings/places)
 // resolve to a current view instead of a dead end.
+import { foldText } from './text.js';
+
 export const VIEWS = ['covers', 'rows', 'table'];
 export const VIEW_LABELS = { covers: 'Covers', rows: 'Quick rows', table: 'Table' };
 const UUID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
@@ -16,6 +18,7 @@ export const SETTINGS_SECTIONS = [
   ['people', 'People & Access'], ['import', 'Import Review'], ['docs', 'Docs & Privacy'], ['workspace', 'Workspace'], ['layout', 'Layout']
 ];
 export const MAX_QUERY = 200;
+const LIBRARY_FILTERS = ['continent', 'country', 'city'];
 export const isUuid = value => typeof value === 'string' && UUID.test(value);
 const validScope = value => (SCOPES.some(([key]) => key === value) ? value : 'everything');
 
@@ -44,6 +47,16 @@ export function hasLibraryView(hash) {
 export function hasSearchScope(hash) {
   const { parts, params } = splitHash(hash);
   return parts[0] === 'search' && params.has('scope');
+}
+
+/** The Library's continent, country and city filters from the address (folded text), or null when none is set. */
+function parseLibraryFilters(params) {
+  const filters = {};
+  for (const level of LIBRARY_FILTERS) {
+    const value = foldText(cleanQuery(params.get(level)));
+    if (value) filters[level] = value;
+  }
+  return Object.keys(filters).length ? filters : null;
 }
 
 function parseLocParam(value) {
@@ -98,8 +111,10 @@ export function parseRoute(hash) {
     return route;
   }
   if (parts.length === 0 || parts[0] === 'library') {
-    if (parts.length <= 1) return { name: 'library', view: 'covers' };
-    if (parts.length === 2 && VIEWS.includes(parts[1])) return { name: 'library', view: parts[1] };
+    const filters = parseLibraryFilters(params);
+    const withFilters = route => (filters ? { ...route, filters } : route);
+    if (parts.length <= 1) return withFilters({ name: 'library', view: 'covers' });
+    if (parts.length === 2 && VIEWS.includes(parts[1])) return withFilters({ name: 'library', view: parts[1] });
     // Legacy calendar links (#/library/calendar...) land cleanly on the Library directory.
     if (parts.length === 2 && parts[1] === 'calendar') return { name: 'library', view: 'covers', legacy: 'calendar' };
     return { name: 'missing' };
@@ -138,9 +153,14 @@ export function hrefFor(route) {
     return `#/settings/${route.section || 'workspace'}${extra}`;
   }
   const view = VIEWS.includes(route.view) ? route.view : null;
-  return view ? `#/library/${view}` : LIBRARY_HREF;
+  const params = new URLSearchParams();
+  for (const level of LIBRARY_FILTERS) if (route.filters?.[level]) params.set(level, route.filters[level]);
+  const qs = params.toString();
+  return (view ? `#/library/${view}` : LIBRARY_HREF) + (qs ? `?${qs}` : '');
 }
 
+/** The Library address that keeps the given filters (and lets the saved view apply). */
+export const libraryHref = filters => hrefFor({ name: 'library', filters });
 export const locationHref = id => hrefFor({ name: 'location', id: id || 'none' });
 export const sermonHref = (id, context = {}) => hrefFor({ name: 'sermon', id, ...context });
 export const notesHref = (id, q, context = {}) => hrefFor({ name: 'sermon', id, tab: 'notes', q, ...context });

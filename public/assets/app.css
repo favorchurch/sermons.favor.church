@@ -14,7 +14,7 @@
   --warn-bg: #faf4e7;
   --danger: #9b2c2c;
   --danger-bg: #fbeeee;
-  --focus: #1d5fa8;
+  --focus: var(--accent-strong);
   --serif: Georgia, 'Times New Roman', serif;
   --sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --radius: 14px;
@@ -44,7 +44,7 @@ main:focus, #sermon-title:focus, #page-title:focus { outline: none; }
 .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .brand-mark { display: block; width: 38px; height: 38px; flex: none; }
 .brand-text { display: flex; flex-direction: column; min-width: 0; }
-.brand-name { font-family: var(--serif); font-size: 21px; letter-spacing: -.4px; line-height: 1.1; }
+.brand-name { white-space: nowrap; font-family: var(--serif); font-size: 21px; letter-spacing: -.4px; line-height: 1.1; }
 .brand-workspace { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .who { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; overflow-wrap: anywhere; }
@@ -220,19 +220,18 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .state-form { display: grid; gap: 12px; width: min(380px, 100%); text-align: left; }
 .state-loading { max-width: none; padding: 20px 0; }
 .skeleton-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 18px; width: 100%; }
-.skeleton-card { height: 250px; border-radius: var(--radius); background: linear-gradient(90deg, #eaf0e7 25%, #f6f9f4 50%, #eaf0e7 75%) 0 0 / 200% 100%; animation: shimmer 1.4s linear infinite; }
+/* The fill and pulse of the side-rail and top-bar skeleton bars (--browse-skeleton and skelPulse in themes/browse.css).
+   --browse-skeleton is scoped to layouts A and C, so its value is repeated here for Original. */
+.skeleton-card { height: 250px; border-radius: var(--radius); background: #cbd8c7; animation: skelPulse 1.5s ease-in-out infinite; }
 
 /* Dialogs and forms */
-.dialog { --dialog-pad: 24px; width: min(600px, calc(100vw - 24px)); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); border: 0; border-radius: 18px; padding: var(--dialog-pad); box-shadow: 0 25px 90px #101e1844; color: var(--ink); background: #fff; overflow-y: auto; animation: dialogIn .2s ease-out; }
+.dialog { --dialog-pad: 24px; width: min(600px, calc(100vw - 24px)); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); border: 0; border-radius: 18px; padding: var(--dialog-pad); box-shadow: 0 25px 90px #101e1844; color: var(--ink); background: #fff; overflow-y: auto; scroll-padding-bottom: 120px; animation: dialogIn .2s ease-out; }
 .dialog::backdrop { background: #16251bb3; backdrop-filter: blur(3px); }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .dialog-head h2 { font-family: var(--serif); font-weight: 500; font-size: 24px; letter-spacing: -.5px; }
 .dialog form { display: grid; gap: 14px; }
-.dialog-footer { display: grid; gap: 14px; }
-/* The form message and the action row stick to the bottom of the dialog at every width (phone rule in the 720px block below), so Save and Cancel stay on screen when a tall form (Add preaching) scrolls inside the dialog. */
-@media (min-width: 721px) {
-  .dialog-footer { position: sticky; bottom: calc(-1 * var(--dialog-pad)); z-index: 2; margin: 0 calc(-1 * var(--dialog-pad)) calc(-1 * var(--dialog-pad)); padding: 12px var(--dialog-pad) var(--dialog-pad); background: var(--dialog-bg, #fff); border-top: 1px solid var(--line); box-shadow: 0 -10px 18px -14px #10201640; }
-}
+/* The form message and the actions stay at the bottom of the dialog's own scroll area at every width, so Save is never below the fold of a tall form. */
+.dialog-footer { display: grid; gap: 14px; position: sticky; bottom: calc(-1 * var(--dialog-pad)); z-index: 2; margin: 0 calc(-1 * var(--dialog-pad)) calc(-1 * var(--dialog-pad)); padding: 12px var(--dialog-pad) var(--dialog-pad); background: var(--dialog-bg, #fff); border-top: 1px solid var(--line); box-shadow: 0 -10px 18px -14px #10201640; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
 .field { display: grid; gap: 5px; }
 .field label { font-weight: 700; font-size: 13.5px; }
@@ -249,7 +248,6 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 @keyframes dialogIn { from { opacity: 0; transform: translateY(14px) scale(.98); } to { opacity: 1; transform: none; } }
 @keyframes shelfSway { from { transform: rotateY(-8deg) rotateX(3deg) translateX(0); } to { transform: rotateY(-5deg) rotateX(2deg) translateX(6px); } }
 @keyframes slowTurn { to { transform: rotate(10deg) scale(1.06); } }
-@keyframes shimmer { to { background-position: -200% 0; } }
 
 @media (max-width: 1250px) {
   .cards-grid, .skeleton-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -279,15 +277,16 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
   .search { flex: 1 1 100%; }
   .search input { width: 100%; }
   .markers i { width: 6px; height: 6px; }
-  .dialog { --dialog-pad: 18px; scroll-padding-bottom: 150px; }
-  /* Phone dialogs: the form message and the action row stick to the bottom of the sheet, so the submit button and a
-     validation message such as a duplicate preaching are always on screen together. */
-  .dialog-footer { position: sticky; bottom: calc(-1 * var(--dialog-pad)); z-index: 2; margin: 0 calc(-1 * var(--dialog-pad)) calc(-1 * var(--dialog-pad)); padding: 12px var(--dialog-pad) var(--dialog-pad); background: var(--dialog-bg, #fff); border-top: 1px solid var(--line); box-shadow: 0 -10px 18px -14px #10201640; }
+  .dialog { --dialog-pad: 18px; }
   .sermon-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .sermon-table, .sermon-table tbody, .sermon-table tr, .sermon-table th, .sermon-table td { display: block; width: 100%; }
   .sermon-table tr { padding: 10px 12px; border-bottom: 1px solid var(--line); }
   .sermon-table th, .sermon-table td { border: 0; padding: 3px 0; }
   .sermon-table td::before { content: attr(data-label) ': '; font-weight: 700; color: var(--muted); }
+  /* Stacked values line up under their labels, and a row's actions always stack, whether or not they would fit side by side. */
+  .sermon-table th, .sermon-table td, .sermon-table td.num { text-align: left; }
+  .sermon-table .row-actions { flex-direction: column; align-items: stretch; }
+  .sermon-table .row-actions .btn { width: 100%; justify-content: center; }
 }
 @media (max-width: 520px) {
   .header-inner { padding: 10px 14px; }
@@ -320,6 +319,12 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .filter-left { display: flex; align-items: center; gap: 8px; flex: 1 1 200px; min-width: 0; }
 .filter-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .filter-selects { display: flex; align-items: center; gap: 8px; }
+.filter-places { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 0 13px; }
+.filter-places .select { width: auto; min-width: 150px; max-width: 100%; text-overflow: ellipsis; }
+@media (max-width: 720px) {
+  .filter-places { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .filter-places .select, .filter-places .btn { width: 100%; }
+}
 .search-input-wrap { position: relative; display: flex; align-items: center; flex: 1; min-width: 145px; }
 .search-input-wrap .ic { position: absolute; left: 11px; color: var(--muted); pointer-events: none; }
 .input, .select { min-height: 42px; padding: 0 12px; border: 1px solid var(--control-edge); border-radius: 8px; background: #fff; color: var(--ink); min-width: 0; }
@@ -345,6 +350,11 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .location-mini-lg { width: 63px; height: 62px; }
 .location-mini-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .location-mini.has-photo { background: #1e3326; }
+/* The card cover's motif at thumbnail scale: zoom shrinks the art with its own offsets, so each motif keeps its card layout. */
+.location-mini .cover-art { zoom: .26; animation: none; }
+.location-mini-lg .cover-art { zoom: .36; }
+.location-mini .cover-edge { width: 3px; }
+.location-mini > svg { position: relative; z-index: 1; }
 .location-quick-row, .history-quick-row { grid-template-columns: 43px minmax(0, 1fr) auto auto auto; gap: 12px; align-items: center; }
 .row-metric { text-align: right; font-size: 12.5px; color: var(--muted); min-width: 58px; font-variant-numeric: tabular-nums; }
 .row-metric strong { display: block; font-size: 14px; color: var(--ink); }
@@ -384,7 +394,8 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .timeline-content { min-width: 0; flex: 1; }
 .subfields { display: grid; gap: 14px; }
 .field-label { font-weight: 700; font-size: 13.5px; }
-.thumb-preview { height: 90px; border-radius: 8px; display: grid; place-items: center; overflow: hidden; border: 1px solid var(--line); }
+.thumb-preview { position: relative; height: 90px; border-radius: 8px; display: grid; place-items: center; overflow: hidden; border: 1px solid var(--line); }
+.thumb-preview.has-photo { background: #1e3326; }
 .thumb-preview-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .cover-swatches { display: flex; gap: 9px; flex-wrap: wrap; }
 .cover-swatch { width: 38px; height: 34px; border-radius: 6px; border: 1px solid rgba(36, 56, 42, .22); cursor: pointer; }
@@ -476,7 +487,10 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 .flag-list { display: flex; gap: 4px; flex-wrap: wrap; }
 .import-table td, .import-table th { font-size: 13.5px; }
 .pager { display: flex; gap: 12px; align-items: center; justify-content: center; margin-top: 12px; }
-.abilities td, .abilities th { text-align: center; }
+/* Centred values are the desktop table. At phone width the shared stacked rule (max-width: 720px) left-aligns them under their labels. */
+@media (min-width: 721px) {
+  .abilities td, .abilities th { text-align: center; }
+}
 .abilities th[scope='row'] { text-align: left; }
 .abilities caption { text-align: left; padding: 12px 14px; font-weight: 700; }
 .switch-list { display: grid; gap: 8px; }
@@ -493,8 +507,8 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
   /* The workspace and sign-out controls drop to a second row instead of pushing the page wider than the screen. */
   .header-right { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; }
   .brand { flex: none; }
-  .brand-text { display: none; }
-  .brand-workspace { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* The wordmark stays, on one line. The workspace name under it is hidden so the navigation icons keep the row. */
+  .brand-workspace { display: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .main-nav { order: 0; width: auto; flex: 1; gap: 4px; }
   .main-nav .nav-icon-link { width: 44px; height: 44px; }
   .who { display: none; }

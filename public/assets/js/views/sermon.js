@@ -39,7 +39,7 @@ function themedVersionRow(version) {
 }
 
 function breadcrumb(ctx) {
-  const { route = {}, places = [] } = ctx;
+  const { route = {}, places = [], libraryHref = LIBRARY_HREF } = ctx;
   const locId = route.loc || null;
   const locName = locId === NO_LOCATION_ID
     ? 'No location'
@@ -58,14 +58,14 @@ function breadcrumb(ctx) {
   }
   if (locId) {
     return h('nav', { class: 'breadcrumb', 'aria-label': 'Breadcrumb' },
-      h('a', { class: 'crumb-link', href: LIBRARY_HREF }, lineIcon('arrowLeft', 15), 'Library'),
+      h('a', { class: 'crumb-link', href: libraryHref }, lineIcon('arrowLeft', 15), 'Library'),
       h('span', { class: 'crumb-sep', 'aria-hidden': 'true' }, lineIcon('chevronRight', 14)),
       h('a', { class: 'crumb-link', href: locationHref(locId) }, locName),
       h('span', { class: 'crumb-sep', 'aria-hidden': 'true' }, lineIcon('chevronRight', 14)),
       h('span', { class: 'muted' }, 'Sermon details'));
   }
   return h('div', { class: 'back-bar' },
-    h('a', { class: 'back-link', href: LIBRARY_HREF },
+    h('a', { class: 'back-link', href: libraryHref },
       isThemed() ? lineIcon('arrowLeft', 16) : '← ', 'Library'));
 }
 
@@ -164,7 +164,7 @@ function themedSermonPage(ctx, { editor, history }) {
             : null)),
       editor
         ? h('div', { class: 'detail-actions' },
-          sermon.archived_at ? null : h('button', { type: 'button', class: onNotes ? 'btn' : 'btn btn-primary', 'data-action': 'log', onclick: ctx.logPreaching }, lineIcon('plus', 16), 'Add preaching'),
+          sermon.archived_at ? null : h('button', { type: 'button', class: 'btn btn-primary', 'data-action': 'log', onclick: ctx.logPreaching }, lineIcon('plus', 16), 'Add preaching'),
           h('button', { type: 'button', class: 'btn', 'data-action': 'edit', onclick: ctx.edit }, lineIcon('edit', 16), 'Edit'),
           ctx.mergeSermon ? mergeButton(ctx, true) : null,
           h('button', { type: 'button', class: 'btn', 'data-action': sermon.archived_at ? 'restore' : 'archive', onclick: sermon.archived_at ? ctx.restore : ctx.archive },

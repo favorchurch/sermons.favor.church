@@ -64,7 +64,9 @@ export function openDialog({ title, body, name }) {
   const saved = rememberFocus();
   const titleId = uid('dialog-title');
   let dialog;
-  const close = () => { if (dialog.open) dialog.close(); };
+  // While its form is saving, the dialog stays open: Escape, Close and Cancel wait for the save to settle.
+  const saving = () => Boolean(dialog.querySelector('form[aria-busy="true"]'));
+  const close = () => { if (dialog.open && !saving()) dialog.close(); };
   dialog = h('dialog', { class: 'dialog', 'aria-labelledby': titleId, 'data-dialog': name },
     h('div', { class: 'dialog-head' },
       h('h2', { id: titleId }, title),
@@ -76,6 +78,7 @@ export function openDialog({ title, body, name }) {
     const target = wrapFocus(items.indexOf(document.activeElement), items.length, event.shiftKey);
     if (target !== null) { event.preventDefault(); items[target]?.focus(); }
   });
+  dialog.addEventListener('cancel', event => { if (saving()) event.preventDefault(); });
   dialog.addEventListener('close', () => {
     openDialogs.delete(dialog);
     dialog.remove();

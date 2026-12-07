@@ -6,6 +6,7 @@
 
 html[data-layout="a"], html[data-layout="c"] {
   --browse-subtle: #f1f5ed;
+  --browse-skeleton: #cbd8c7;
   --browse-hover: #e7efe4;
   --browse-edge: #7a8d7c;
   --browse-rule-soft: #eaf0e8;
@@ -49,6 +50,10 @@ html[data-layout="a"] :is(.browse-page, .search-page, .settings), html[data-layo
 }
 html[data-layout="c"] :is(.browse-page, .search-page, .settings) {
   max-width: 1200px;
+}
+/* C's top bar sits right above the page, so every browse page gets the same breathing room the state views and Settings have. */
+html[data-layout="c"] .browse-page {
+  padding-top: 4px;
 }
 html[data-layout="a"] .ic, html[data-layout="c"] .ic {
   flex: none;
@@ -272,7 +277,8 @@ html[data-layout="a"] .filter-selects, html[data-layout="c"] .filter-selects {
   gap: 8px;
 }
 html[data-layout="a"] .filter-search, html[data-layout="c"] .filter-search {
-  flex: 1 1 200px;
+  flex: 1 1 220px;
+  min-width: min(100%, 220px);
   max-width: 340px;
 }
 html[data-layout="a"] .search-input-wrap, html[data-layout="c"] .search-input-wrap {
@@ -299,10 +305,28 @@ html[data-layout="a"] .select, html[data-layout="c"] .select {
 }
 html[data-layout="a"] .search-input-wrap .input, html[data-layout="c"] .search-input-wrap .input {
   padding-left: 38px;
+  text-overflow: ellipsis;
+}
+html[data-layout="a"] .filter-places, html[data-layout="c"] .filter-places {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding: 0;
+}
+html[data-layout="a"] .filter-places .select, html[data-layout="c"] .filter-places .select {
+  width: auto;
+  min-width: 154px;
+  max-width: 100%;
+  flex: none;
+  text-overflow: ellipsis;
 }
 html[data-layout="a"] .filter-selects .select, html[data-layout="c"] .filter-selects .select {
   width: auto;
   min-width: 154px;
+  flex: none;
+  text-overflow: ellipsis;
 }
 html[data-layout="a"] .segmented, html[data-layout="c"] .segmented {
   display: inline-flex;
@@ -472,7 +496,7 @@ html[data-layout="a"] .sermon-row:hover, html[data-layout="c"] .sermon-row:hover
   background: var(--theme-ground);
 }
 html[data-layout="a"] .sermon-row:has(.row-link:focus-visible), html[data-layout="c"] .sermon-row:has(.row-link:focus-visible) {
-  outline: 2.5px solid #1d5fa8;
+  outline: 2.5px solid var(--focus);
   outline-offset: -2px;
   z-index: 2;
 }
@@ -526,6 +550,7 @@ html[data-layout="a"] .row-scripture, html[data-layout="c"] .row-scripture {
   color: var(--theme-accent-strong);
   font-weight: 500;
 }
+html[data-layout="a"] .sermon-table td.tabular, html[data-layout="c"] .sermon-table td.tabular { white-space: nowrap; }
 html[data-layout="a"] .row-col, html[data-layout="c"] .row-col {
   font-size: 13px;
   color: var(--theme-text);
@@ -1017,10 +1042,17 @@ html[data-layout="a"] .skeleton-list, html[data-layout="c"] .skeleton-list {
   padding: 0;
   text-align: left;
   display: block;
+  /* .state centres its items. A block list that inherited it would shrink every row to its content (newer browsers
+     apply justify-items to block children), so the rows are told to stretch across the list. */
+  justify-items: stretch;
   background: var(--theme-paper);
   border: 1px solid var(--theme-line);
   border-radius: 10px;
   overflow: hidden;
+}
+/* In C the toolbar column is 1200px wide, so state cards and the skeleton match it. */
+html[data-layout="c"] .state-panel, html[data-layout="c"] .skeleton-list {
+  max-width: 1200px;
 }
 html[data-layout="a"] .skeleton-row, html[data-layout="c"] .skeleton-row {
   display: grid;
@@ -1037,10 +1069,15 @@ html[data-layout="a"] .skel-stack, html[data-layout="c"] .skel-stack {
   display: grid;
   gap: 8px;
 }
+/* The loading page keeps its heading, so the rows fill the same column as the page they stand in for. */
+html[data-layout="a"] .loading-page > .skeleton-list, html[data-layout="c"] .loading-page > .skeleton-list {
+  max-width: none;
+  margin: 0;
+}
 html[data-layout="a"] .skel-bar, html[data-layout="c"] .skel-bar {
   height: 14px;
   border-radius: 4px;
-  background: var(--browse-subtle);
+  background: var(--browse-skeleton);
   animation: skelPulse 1.5s ease-in-out infinite;
 }
 html[data-layout="a"] .skel-title, html[data-layout="c"] .skel-title {
@@ -1069,7 +1106,7 @@ html[data-layout="a"] .panel-body > .muted[role="status"], html[data-layout="c"]
 
 @keyframes skelPulse {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.45; }
+  50% { opacity: 0.6; }
 }
 
 /* Responsive: tablet */
@@ -1111,7 +1148,9 @@ html[data-layout="a"] .panel-body > .muted[role="status"], html[data-layout="c"]
     grid-row: 2;
     font-size: 13px;
     color: var(--theme-muted);
-    white-space: normal;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   html[data-layout="a"] .sermon-row .row-col-count,
   html[data-layout="a"] .sermon-row .row-col-versions {
@@ -1167,19 +1206,22 @@ html[data-layout="a"] .panel-body > .muted[role="status"], html[data-layout="c"]
     display: grid;
     gap: 8px;
   }
-  html[data-layout="a"] .filter-selects {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-    width: 100%;
-  }
-  html[data-layout="c"] .filter-selects {
+  html[data-layout="a"] .filter-selects, html[data-layout="c"] .filter-selects {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     width: 100%;
   }
   html[data-layout="a"] .filter-selects .select, html[data-layout="c"] .filter-selects .select {
+    width: 100%;
+  }
+  html[data-layout="a"] .filter-places, html[data-layout="c"] .filter-places {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    margin-bottom: 12px;
+  }
+  html[data-layout="a"] .filter-places .select, html[data-layout="c"] .filter-places .select,
+  html[data-layout="a"] .filter-places .btn, html[data-layout="c"] .filter-places .btn {
     width: 100%;
   }
   html[data-layout="a"] .segmented, html[data-layout="c"] .segmented,
@@ -1230,7 +1272,9 @@ html[data-layout="a"] .panel-body > .muted[role="status"], html[data-layout="c"]
     grid-row: 2;
     font-size: 13px;
     color: var(--theme-muted);
-    white-space: normal;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   html[data-layout="a"] .sermon-row .row-col-count, html[data-layout="c"] .sermon-row .row-col-count,
   html[data-layout="a"] .sermon-row .row-col-versions, html[data-layout="c"] .sermon-row .row-col-versions {

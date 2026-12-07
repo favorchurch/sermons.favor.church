@@ -267,7 +267,7 @@ export function locationCoverArt(place, client, titleNode = null) {
 
 /** Compact square location thumbnail for quick rows, heroes and management tables. */
 export function locationMiniArt(place, client, { size = 'sm' } = {}) {
-  const { palette } = locationCover(place);
+  const { palette, motif } = locationCover(place);
   const src = thumbnailSrc(place, client);
   const icon = place?.isFallback ? 'pin' : 'church';
   const cls = `location-mini location-mini-${size}${src ? ' has-photo' : ` cover-${palette}`}`;
@@ -277,12 +277,19 @@ export function locationMiniArt(place, client, { size = 'sm' } = {}) {
       h('img', { class: 'location-mini-img', src, alt: '' }),
       h('span', { class: 'location-cover-scrim' }));
   }
-  return h('span', { class: cls, 'aria-hidden': 'true' }, lineIcon(icon, size === 'lg' ? 24 : 18));
+  return miniPattern(cls, motif, lineIcon(icon, size === 'lg' ? 24 : 18));
+}
+
+/** The card cover's pattern (motif art and spine edge) scaled into a mini thumbnail, with the icon on top. */
+function miniPattern(cls, motif, icon) {
+  return h('span', { class: `${cls} motif-${motif}`, 'aria-hidden': 'true' },
+    h('span', { class: 'cover-art' }, h('i'), h('i'), h('i')),
+    h('span', { class: 'cover-edge' }),
+    icon);
 }
 
 /** Compact square sermon cover for location-history quick rows. */
 export function sermonMiniArt(sermon) {
   const cover = coverFor(sermon);
-  return h('span', { class: `location-mini location-mini-sm cover-${cover.palette}`, 'aria-hidden': 'true' },
-    lineIcon('book', 18));
+  return miniPattern(`location-mini location-mini-sm cover-${cover.palette}`, cover.motif, lineIcon('book', 18));
 }
