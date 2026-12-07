@@ -31,14 +31,17 @@ typography:
     letterSpacing: "-0.01em"
   body:
     fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "14px"
+    fontSize: "15px"
     fontWeight: 400
+    lineHeight: 1.55
   serif-original:
     fontFamily: "Georgia, 'Times New Roman', serif"
     fontWeight: 500
 rounded:
-  control: "9px"
+  control: "6px"
+  control-original: "9px"
   card: "14px"
+  card-theme: "10px"
   dialog: "18px"
   pill: "999px"
 spacing:
@@ -94,7 +97,7 @@ Plus Jakarta Sans for page titles, Inter for everything else, self-hosted. Georg
 
 ## Layout
 
-Left side rail by default. Cards run edge to edge on phones with normal card padding. Filters share one row where they fit. Every interactive target is at least 44 by 44 px.
+Left side rail by default. Cards run edge to edge on phones with normal card padding. Filters share one row where they fit. Interactive targets are 44 px by default; 42 px is the floor only for dense inline controls such as search and sort inputs.
 
 ## Elevation & Depth
 
@@ -102,7 +105,7 @@ Flat paper cards on the `--background` ground with a soft green shadow. Hover li
 
 ## Shapes
 
-9 px controls, 14 px cards, 18 px dialogs, pills for counts and tags. One button style per role: primary, default, quiet, danger.
+6 px controls and 10 px cards in the default side rail and top bar layouts (9 px and 14 px in the Original theme), 18 px dialogs, pills for counts and tags. One button style per role: primary, default, quiet, danger.
 
 ## Components
 
@@ -116,7 +119,7 @@ Use the shared pieces. Do not build a second version of a chooser, uploader, bre
 1. Plain, literal wording. No taglines or poetic lines ("Every message, kept and found" was removed). Rico 2026-11-22.
 2. Say "workspace", never "archive", in every label and message. Rico 2026-11-22.
 3. Neutral wording for gaps. Use "Recent sermons" and "Last preached 12 days ago", never "Last weekend missing" or other negative notes. Rico 2026-12-07.
-4. Never truncate sermon titles. Wrap them. Where a title is shown, show the church and location with it. Rico 2026-12-07.
+4. Never truncate sermon titles. Wrap them. In the Recent sermons list each row also shows the church and location. Rico 2026-12-07.
 
 **Navigation and layout**
 5. Left side rail is the default for everyone without a saved choice. Rico 2026-11-23.
@@ -124,7 +127,7 @@ Use the shared pieces. Do not build a second version of a chooser, uploader, bre
 7. A top bar never expands. It scrolls horizontally or uses a mobile-friendly form. Rico 2026-12-03.
 8. No top-bar layout switch icon in the nav. The layout choice lives only in account settings. Rico 2026-12-07.
 9. Breadcrumbs sit on the same row as the workspace title. The workspace title replaces "Library" as the first, linked crumb, and the role stays visible on that row. Rico 2026-12-07.
-10. Library is the locations view, so there is no separate "Locations" menu item. The index of every sermon is "All Sermons". Rico 2026-12-07.
+10. Library is the locations view, so there is no separate "Locations" menu item. Rico proposed replacing it with "All Sermons", a compact index of every sermon ("Perhaps"), so prototype it and get his sign-off before building fully. Rico 2026-12-07.
 11. Editing a sermon happens inside the Library, never by jumping to Settings. Rico 2026-12-03.
 12. In a blank workspace the left button adds a location and the right button adds a sermon. Rico 2026-12-03.
 13. A whole card is one click target for its primary action. Inner buttons and links stay usable above it. Rico 2026-12-07.
@@ -132,7 +135,7 @@ Use the shared pieces. Do not build a second version of a chooser, uploader, bre
 **Mobile**
 14. Tight spacing: cards edge to edge with normal card padding, no extra gutters. Rico 2026-12-07.
 15. Filters stay compact: continent, country and city share one line or one popover, never one full-width select per line. Sort and "Include archived" fold into the same control. Cards must not fall below the fold on a 390 px phone. Rico 2026-12-05, repeated 2026-12-07.
-16. View switches (Covers, Quick rows, Table) are icon-only with aria-labels. Rico 2026-12-05.
+16. View switches (Covers, Quick rows, Table) are icons, not text tabs. Give each an aria-label (accessibility requirement, not Rico's words). Rico 2026-12-05.
 17. A floating panel is closed by default on mobile and open by default on desktop. Open state saves to localStorage. Rico 2026-12-07.
 
 **Floating UI**
@@ -141,11 +144,11 @@ Use the shared pieces. Do not build a second version of a chooser, uploader, bre
 20. Hovering a location card shows its three latest sermons in a tooltip and mutes the other entries in the floating list. It also works on keyboard focus and tap. Rico 2026-12-07.
 
 **Forms and choosers**
-21. Search first. Any list longer than a handful (locations, sermons, people) is a search-as-you-type picker with a row per item showing icon and name. A native select is not acceptable. Rico 2026-12-07.
+21. Location and sermon choosers are search-as-you-type pickers with a row per item showing icon and name. Keep "No location" and "Add a new location…" in the location picker. A native select is not acceptable for these. Rico 2026-12-07. Extending this to other long lists is a recommendation, not a stated correction.
 22. A sermon chooser shows full title plus where and when it was last preached and the preaching count, so same-titled sermons can be told apart. Closest and recent matches come first. Rico 2026-12-07.
 23. Every file uploader is a styled drop zone or button with a filename chip and replace/remove. Never the raw browser "Choose File / No file chosen". Rico 2026-12-07.
 24. Make adding easy: prefill what is known (last-used location, most recent Sunday), hide the rest under "More details", remove fields the server can detect. A typed title that matches an existing sermon links to it with a visible "Adding to" line and an undo. Rico 2026-12-07.
-25. Generated data (tags, scripture) applies automatically and the owner can remove it afterwards. Rico 2026-12-07.
+25. Generated tags apply automatically and the owner can remove them afterwards. Scripture is detected from notes and the owner can correct it on the sermon page. Rico 2026-12-07.
 26. Archived items are excluded by default with a switch to include them. Rico 2026-12-03.
 
 **Behavior**
