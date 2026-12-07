@@ -14,6 +14,7 @@ import { DEFAULT_LOCATION_SORT, NO_FILTERS, NO_LOCATION_ID, emptyFallback, fallb
 import { header, workspaceBar } from './views/shell.js';
 import { hideTip } from './tooltip.js';
 import { libraryPage } from './views/library.js';
+import { latestFloat } from './views/latest-float.js';
 import { locationHistoryPage } from './views/location-history.js';
 import { locationsManagePage } from './views/locations.js';
 import { sermonPage } from './views/sermon.js';
@@ -425,14 +426,14 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     render();
   };
 
-  function openAddPreaching({ placeId = null, sermonId = null } = {}) {
+  function openAddPreaching({ placeId = null, sermonId = null, date = null } = {}) {
     return addPreachingDialog({
       client,
       places: state.places,
       sermons: state.items,
       defaultPlaceId: placeId,
       defaultSermonId: sermonId,
-      defaultDate: today(),
+      defaultDate: date || today(),
       onPartial: refreshAndRender,
       onSaved: async result => {
         if (result?.pdfFailed) toast(`Preaching saved, but the PDF could not be uploaded. ${result.pdfFailed}`);
@@ -646,7 +647,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       prefs.set({ locationView: route.view });
     }
     state.locationFilters = { ...NO_FILTERS, ...route.filters };
-    return libraryPage({
+    const page = libraryPage({
       state, client, view: route.view, announce, setHash,
       setLocationView, setLocationFilters, setIncludeArchived,
       addPreaching: () => openAddPreaching(),
@@ -654,6 +655,10 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       newLocation: () => openLocationDialog(null, { openOnCreate: true }),
       editLocation: target => openLocationDialog(target)
     });
+    // Floating latest-sermons card (editors get the + to log last weekend).
+    const float = latestFloat({ state, today: today(), search: typeof window === 'undefined' ? '' : window.location.search, logWeekend: date => openAddPreaching({ date }) });
+    page.append(float);
+    return page;
   }
 
   /** A result landing on the page already showing this search swaps only the results, so a half-typed query and its focus survive. */
