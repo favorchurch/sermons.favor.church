@@ -4,7 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request as httpRequest } from 'node:http';
-import { createPreviewServer, FOCUS_TARGETS, parseArgs } from '../scripts/theme-preview.mjs';
+import { createPreviewServer, FOCUS_TARGETS, parseArgs, SLOW_WRITE_MS } from '../scripts/theme-preview.mjs';
 import * as previewModule from '../scripts/theme-preview.mjs';
 import { runInNewContext } from 'node:vm';
 import { validateThumbnailFile } from '../public/assets/js/locations-model.js';
@@ -35,7 +35,8 @@ test('preview routes through the real handler, has prototype seed data, and reje
     assert.match(await shell.text(), /assets\/js\/main\.js/);
     assert.equal((await fetch(base + '/assets/fonts/inter-latin.woff2')).status, 200);
     assert.equal(db.query('SELECT COUNT(*) AS n FROM workspaces')[0].n, 2);
-    assert.equal(db.query('SELECT COUNT(*) AS n FROM sermons')[0].n, 13);
+    assert.equal(db.query('SELECT COUNT(*) AS n FROM sermons WHERE deleted_at IS NULL')[0].n, 13, 'live sermons');
+    assert.equal(db.query('SELECT COUNT(*) AS n FROM sermons WHERE deleted_at IS NOT NULL')[0].n, 1, 'one merged duplicate, hidden by deleted_at');
     assert.equal(db.query('SELECT COUNT(*) AS n FROM sermons WHERE archived_at IS NOT NULL')[0].n, 1, 'one archived sermon, for the Include archived switch');
     assert.ok(db.query("SELECT COUNT(DISTINCT substr(preached_on,1,7)) AS n FROM preaching_events WHERE preached_on LIKE '2026-%'")[0].n >= 4);
     assert.ok(db.query('SELECT COUNT(*) AS n FROM places')[0].n >= 4);
@@ -215,13 +216,112 @@ test('the fresh fixture writes at once and starts from fresh data on each page l
     const placesUrl = base + '/api/workspaces/c1000000-0000-4000-8000-000000000001/places';
     const names = async () => JSON.stringify(await (await fetch(placesUrl, { headers: { cookie: 'sb_preview=fresh' } })).json());
     await fetch(base + '/?preview=fresh');
-    const started = Date.now();
-    const created = await fetch(placesUrl, { method: 'POST', headers: { 'content-type': 'application/json', cookie: 'sb_preview=fresh' }, body: JSON.stringify({ display_name: 'Fresh Hall' }) });
+    // Record the timer delays requested while the write runs: the slow fixture holds a write with one multi-second
+    // timer, and this proves the fresh fixture sets none without depending on how busy the host is.
+    const realSetTimeout = globalThis.setTimeout;
+    const delays = [];
+    globalThis.setTimeout = (fn, ms, ...rest) => { delays.push(ms); return realSetTimeout(fn, ms, ...rest); };
+    let created;
+    try {
+      created = await fetch(placesUrl, { method: 'POST', headers: { 'content-type': 'application/json', cookie: 'sb_preview=fresh' }, body: JSON.stringify({ display_name: 'Fresh Hall' }) });
+    } finally { globalThis.setTimeout = realSetTimeout; }
     assert.equal(created.status, 201);
-    assert.ok(Date.now() - started < 2000, 'no slow-fixture delay');
+    assert.ok(!delays.includes(SLOW_WRITE_MS), 'no slow-fixture delay');
     assert.match(await names(), /Fresh Hall/);
     assert.doesNotMatch(JSON.stringify(db.query('SELECT display_name FROM places')), /Fresh Hall/, 'the default data is untouched');
     await fetch(base + '/?preview=fresh');
     assert.doesNotMatch(await names(), /Fresh Hall/, 'a page load resets the fresh data');
+  } finally { await new Promise(resolve => server.close(resolve)); db.close(); }
+});
+
+// The default data shows a merge that already happened: the survivor and the old address must agree with each other.
+const W1 = 'c1000000-0000-4000-8000-000000000001';
+const GRACE = 'b1000000-0000-4000-8000-000000000001';
+const WALKING = 'b1000000-0000-4000-8000-000000000002';
+const DRAFT = 'b1000000-0000-4000-8000-000000000900';
+const RIVERBEND = 'd1000000-0000-4000-8000-000000000001';
+const apiGet = (base, path, fixture = 'default') => fetch(`${base}/api/workspaces/${W1}${path}`, { headers: { cookie: `sb_preview=${fixture}` } });
+
+test('the default data holds a finished merge: the hidden duplicate is out of every list and its data reads on the survivor', async () => {
+  const { server, db } = await createPreviewServer({ layout: 'a' });
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const list = (await (await apiGet(base, '/sermons')).json()).sermons;
+    assert.ok(!list.some(s => s.id === WALKING), 'the merged duplicate is not a live sermon');
+    assert.ok(list.some(s => s.id === DRAFT), 'the unmerged duplicate is');
+    const survivor = await (await apiGet(base, `/sermons/${GRACE}`)).json();
+    assert.equal(survivor.preaching_events.length, 5, 'Oct 18, Jan 11, the moved Sep 20, Aug 23 and Nov 29');
+    assert.equal(survivor.preaching_events.filter(e => e.place_id === RIVERBEND).length, 3, 'Riverbend Chapel: Oct 18, Jan 11 and the moved Sep 20');
+    assert.deepEqual(survivor.versions.map(v => v.label).sort(), ['Guest edition', 'Original manuscript', 'Original manuscript (Riverbend Chapel)', 'PDF notes']);
+    assert.ok(survivor.scripture_references.includes('Matthew 14:22-33'), 'the moved Scripture reference');
+    assert.deepEqual(survivor.locations.map(l => l.dates.length).sort(), [1, 1, 3]);
+    // Nothing is left on the hidden row, so no history or count can still include it.
+    for (const table of ['preaching_events', 'sermon_versions', 'sermon_scripture_refs', 'note_texts']) {
+      assert.equal(db.query(`SELECT COUNT(*) AS n FROM ${table} WHERE sermon_id = ?`, [WALKING])[0].n, 0, table);
+    }
+    const old = await apiGet(base, `/sermons/${WALKING}`);
+    assert.ok(old.redirected, 'the old address redirects');
+    assert.equal(new URL(old.url).pathname.split('/').pop(), GRACE);
+    assert.equal((await old.json()).preaching_events.length, 5, 'the old address reads the same survivor');
+    const places = (await (await apiGet(base, '/places')).json()).places;
+    const riverbend = places.find(p => p.id === RIVERBEND);
+    assert.deepEqual([riverbend.sermon_count, riverbend.event_count], [3, 5], 'Grace (3), Love, Seeds; the moved preaching counts once');
+  } finally { await new Promise(resolve => server.close(resolve)); db.close(); }
+});
+
+test('the editor fixture is an Editor and starts from the seeded data on each page load', async () => {
+  const { server, db } = await createPreviewServer({ layout: 'a' });
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    await fetch(base + '/?preview=editor');
+    const workspaces = (await (await fetch(base + '/api/workspaces', { headers: { cookie: 'sb_preview=editor' } })).json()).workspaces;
+    assert.equal(workspaces.find(w => w.id === W1).role, 'editor');
+    const merge = (dryRun) => fetch(`${base}/api/workspaces/${W1}/sermons/${DRAFT}/merge`, {
+      method: 'POST', headers: { 'content-type': 'application/json', cookie: 'sb_preview=editor' },
+      body: JSON.stringify({ target_sermon_id: GRACE, ...(dryRun ? { dry_run: true } : {}) })
+    });
+    assert.equal((await merge(true)).status, 200, 'an Editor can preview');
+    assert.equal((await merge(false)).status, 200, 'and confirm');
+    const survivorEvents = async () => (await (await apiGet(base, `/sermons/${GRACE}`, 'editor')).json()).preaching_events.length;
+    assert.equal(await survivorEvents(), 6);
+    await fetch(base + '/?preview=editor');
+    assert.equal(await survivorEvents(), 5, 'a page load starts over, so the next width sees an unmerged duplicate');
+    const viewer = await fetch(`${base}/api/workspaces/${W1}/sermons/${DRAFT}/merge`, {
+      method: 'POST', headers: { 'content-type': 'application/json', cookie: 'sb_preview=viewer' }, body: JSON.stringify({ target_sermon_id: GRACE })
+    });
+    assert.equal(viewer.status, 403, 'a Viewer cannot');
+  } finally { await new Promise(resolve => server.close(resolve)); db.close(); }
+});
+
+test('the save-error fixture lets the merge dry run through and fails the confirm, writing nothing', async () => {
+  const { server, db } = await createPreviewServer({ layout: 'a' });
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    await fetch(base + '/?preview=save-error');
+    const post = body => fetch(`${base}/api/workspaces/${W1}/sermons/${DRAFT}/merge`, {
+      method: 'POST', headers: { 'content-type': 'application/json', cookie: 'sb_preview=save-error' }, body
+    });
+    const preview = await post(JSON.stringify({ target_sermon_id: GRACE, dry_run: true }));
+    assert.equal(preview.status, 200);
+    assert.ok((await preview.json()).versions_to_move.length > 0, 'a real preview');
+    for (const body of [JSON.stringify({ target_sermon_id: GRACE }), JSON.stringify({ target_sermon_id: GRACE, dry_run: false }), '{not json', '']) {
+      const confirm = await post(body);
+      assert.equal(confirm.status, 500, `confirm refused: ${body}`);
+      assert.deepEqual(await confirm.json(), { error: 'preview_error' });
+    }
+    const graceAfter = await (await apiGet(base, `/sermons/${GRACE}`, 'save-error')).json();
+    assert.equal(graceAfter.preaching_events.length, 5, 'no preaching moved on failed confirm');
+    const draftAfter = await apiGet(base, `/sermons/${DRAFT}`, 'save-error');
+    assert.equal(draftAfter.status, 200);
+    assert.equal(draftAfter.redirected, false, 'draft was not hidden/redirected');
+    assert.equal((await draftAfter.json()).id, DRAFT);
+    const other = await fetch(`${base}/api/workspaces/${W1}/sermons/${DRAFT}`, { method: 'PATCH', headers: { 'content-type': 'application/json', cookie: 'sb_preview=save-error' }, body: JSON.stringify({ title: 'X' }) });
+    assert.equal(other.status, 500, 'other writes are still refused');
+    assert.equal(previewModule.isSermonMergePreview('POST', `/api/workspaces/${W1}/sermons/${DRAFT}/merge`, Buffer.from('{"dry_run":"true"}')), false, 'only a boolean true');
+    assert.equal(previewModule.isSermonMergePreview('POST', `/api/workspaces/${W1}/places/${DRAFT}/merge`, Buffer.from('{"dry_run":true}')), false, 'only sermon merges');
+    assert.equal(previewModule.isSermonMergePreview('PATCH', `/api/workspaces/${W1}/sermons/${DRAFT}/merge`, Buffer.from('{"dry_run":true}')), false);
   } finally { await new Promise(resolve => server.close(resolve)); db.close(); }
 });

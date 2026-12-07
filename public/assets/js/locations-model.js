@@ -1,7 +1,7 @@
 // Pure helpers for location-first views: directory listing, sorting, filtering,
 // per-location sermon history grouping, cross-location grouping, and thumbnail validation.
 import { hash } from './covers.js';
-import { parseDay } from './format.js';
+import { parseDay, plural } from './format.js';
 
 export const NO_LOCATION_ID = 'none';
 export const LOCATION_VIEWS = ['covers', 'rows', 'table'];
@@ -109,8 +109,9 @@ function compareDatedDesc(aDate, aPrec, bDate, bPrec) {
 }
 
 /**
- * Filter and sort locations. Most preachings is strictly by count, the No location fallback included;
- * the recent and name sorts keep the fallback at the end.
+ * Filter and sort locations. Most preachings is strictly by count, the No location fallback included.
+ * Recently preached lists dated locations newest first and every undated one after them (the fallback after the
+ * named undated ones); Location A–Z keeps the fallback at the end.
  */
 export function filterAndSortLocations(list, { query = '', sort = 'recent' } = {}) {
   const shown = (list || []).filter(place => matchesLocationQuery(place, query));
@@ -122,11 +123,21 @@ export function filterAndSortLocations(list, { query = '', sort = 'recent' } = {
         compareDatedDesc(a.last_preached_on, a.last_date_precision, b.last_preached_on, b.last_date_precision) ||
         fallbackLast(a, b) || byName(a, b);
     }
-    const last = fallbackLast(a, b);
-    if (last) return last;
-    if (sort === 'name') return byName(a, b);
-    return compareDatedDesc(a.last_preached_on, a.last_date_precision, b.last_preached_on, b.last_date_precision) || byName(a, b);
+    if (sort === 'name') return fallbackLast(a, b) || byName(a, b);
+    return compareDatedDesc(a.last_preached_on, a.last_date_precision, b.last_preached_on, b.last_date_precision) ||
+      fallbackLast(a, b) || byName(a, b);
   });
+}
+
+/**
+ * The one count rule for the Library: named locations are counted, and the No location system entry is named
+ * beside the count instead of being added to it. The header uses the unfiltered count, the "Showing" line the shown list.
+ */
+export function locationCountText(list) {
+  const named = (list || []).filter(place => !place.isFallback).length;
+  const system = (list || []).some(place => place.isFallback);
+  if (!system) return plural(named, 'location');
+  return named ? `${plural(named, 'location')} plus the No location system entry` : 'the No location system entry';
 }
 
 /** Sermons and events with archived sermons left out unless includeArchived (the "Include archived" switch). */
@@ -208,39 +219,21 @@ export function sermonsForLocation(locationId, sermons, events) {
 }
 
 /**
- * Group a sermon's full cross-location preaching history by location.
- * Current context location (if provided) appears first, then newest activity first, No location last.
+ * The sermon detail's locations[] (see docs/library-api.md) as list groups. The API already groups by place,
+ * newest first, with No location last, so this only names the fallback group and puts the location the reader
+ * came from first.
  */
-export function groupSermonOccasions(events, currentLocId = null) {
-  const byPlace = new Map();
-  for (const event of events || []) {
-    const placeId = event.place_id || NO_LOCATION_ID;
-    let group = byPlace.get(placeId);
-    if (!group) {
-      group = {
-        placeId,
-        placeName: event.place_id ? (event.place_name || 'Unknown location') : 'No location',
-        isFallback: !event.place_id,
-        isCurrent: Boolean(currentLocId && placeId === currentLocId),
-        events: []
-      };
-      byPlace.set(placeId, group);
-    }
-    group.events.push(event);
-  }
-  const groups = [...byPlace.values()].map(group => {
-    const sorted = sortEventsNewest(group.events);
-    const latest = sorted.find(e => parseDay(e.preached_on) && e.date_precision !== 'unknown') || null;
-    return { ...group, events: sorted, latest };
+export function detailLocationGroups(locations, currentLocId = null) {
+  const groups = (locations || []).map(group => {
+    const placeId = group.place_id || NO_LOCATION_ID;
+    return {
+      placeId,
+      placeName: group.place_id ? (group.name || 'Unknown location') : 'No location',
+      isCurrent: Boolean(currentLocId && placeId === currentLocId),
+      dates: group.dates || []
+    };
   });
-  return groups.sort((a, b) => {
-    if (a.isCurrent && !b.isCurrent) return -1;
-    if (!a.isCurrent && b.isCurrent) return 1;
-    if (a.isFallback && !b.isFallback) return 1;
-    if (!a.isFallback && b.isFallback) return -1;
-    return compareDatedDesc(a.latest?.preached_on, a.latest?.date_precision, b.latest?.preached_on, b.latest?.date_precision) ||
-      a.placeName.localeCompare(b.placeName, undefined, { sensitivity: 'base' });
-  });
+  return [...groups.filter(g => g.isCurrent), ...groups.filter(g => !g.isCurrent)];
 }
 
 /** Client-side check for location thumbnail uploads. The server re-verifies bytes and size. */

@@ -4,7 +4,7 @@
 import { h } from '../dom.js';
 import { VIEWS, VIEW_LABELS, locationHref } from '../router.js';
 import {
-  LOCATION_SORTS, directoryLocations, directoryTotals, filterAndSortLocations, placeSubtitle, visibleLibrary
+  LOCATION_SORTS, directoryLocations, directoryTotals, filterAndSortLocations, locationCountText, placeSubtitle, visibleLibrary
 } from '../locations-model.js';
 import { formatWhenShort, plural } from '../format.js';
 import { canEdit } from '../permissions.js';
@@ -15,6 +15,11 @@ function lastPreachedLine(loc) {
   return loc.last_preached_on
     ? `Last preached ${formatWhenShort(loc.last_preached_on, loc.last_date_precision)}`
     : 'No preachings yet';
+}
+
+/** The No location entry belongs to the workspace, not to the user: say so wherever it is listed. */
+function systemEntryBadge(loc) {
+  return loc.isFallback ? h('span', { class: 'pill pill-neutral system-entry', 'data-system-entry': '' }, 'System entry') : null;
 }
 
 function locationCard(loc, order, { client, editor, editLocation }) {
@@ -29,7 +34,7 @@ function locationCard(loc, order, { client, editor, editLocation }) {
   },
   locationCoverArt(loc, client, titleNode),
   h('div', { class: 'card-body' },
-    subtitle ? h('p', { class: 'card-place-sub' }, subtitle) : null,
+    loc.isFallback ? h('p', { class: 'card-place-sub' }, systemEntryBadge(loc), ' ', subtitle) : subtitle ? h('p', { class: 'card-place-sub' }, subtitle) : null,
     h('p', { class: 'card-meta' }, `${plural(loc.sermon_count, 'sermon')} · ${plural(loc.event_count, 'preaching')}`),
     h('p', { class: 'card-meta' }, lastPreachedLine(loc))),
   editor && !loc.isFallback
@@ -54,7 +59,7 @@ function locationQuickRow(loc, { client }) {
     h('a', { class: 'quick-row location-quick-row', href: locationHref(loc.id) },
       locationMiniArt(loc, client),
       h('span', { class: 'row-main' },
-        h('strong', null, loc.display_name),
+        h('strong', null, loc.display_name, loc.isFallback ? [' ', systemEntryBadge(loc)] : null),
         h('span', { class: 'row-sub' }, [subtitle, activity].filter(Boolean).join(' · '))),
       h('span', { class: 'row-metric' }, h('strong', null, String(loc.sermon_count)), ' sermons'),
       h('span', { class: 'row-metric' }, h('strong', null, String(loc.event_count)), ' preachings'),
@@ -79,6 +84,7 @@ function locationTable(items, { navigate }) {
         },
         h('th', { scope: 'row', 'data-label': 'Location' },
           h('a', { class: 'row-title-link', href }, loc.display_name),
+          loc.isFallback ? [' ', systemEntryBadge(loc)] : null,
           subtitle ? h('p', { class: 'table-sub muted' }, subtitle) : null),
         h('td', { 'data-label': 'Unique sermons', class: 'num tabular' }, String(loc.sermon_count)),
         h('td', { 'data-label': 'Preachings', class: 'num tabular' }, String(loc.event_count)),
@@ -141,7 +147,7 @@ export function libraryPage(ctx) {
       query: state.locationQuery || '',
       sort: state.locationSort || 'recent'
     });
-    count.textContent = `Showing ${plural(shown.length, 'location')}` + (state.locationQuery ? ` matching “${state.locationQuery}”` : '');
+    count.textContent = `Showing ${locationCountText(shown)}` + (state.locationQuery ? ` matching “${state.locationQuery}”` : '');
     ctx.announce?.(count.textContent);
     if (!shown.length) {
       if (allLocations.length === 0) {
@@ -185,7 +191,7 @@ export function libraryPage(ctx) {
         h('div', { class: 'page-head-copy' },
           h('h1', { class: 'page-title', id: 'page-title', tabindex: '-1' }, 'Library'),
           h('p', { class: 'page-summary' },
-            `${plural(totals.locations, 'location')} · ${plural(totals.sermons, 'unique sermon')} · ${plural(totals.preachings, 'preaching')}`))),
+            `${locationCountText(allLocations)} · ${plural(totals.sermons, 'unique sermon')} · ${plural(totals.preachings, 'preaching')}`))),
       h('div', { class: 'page-head-actions' },
         editor
           ? h('button', { type: 'button', class: 'btn btn-primary', 'data-action': 'add-preaching', onclick: () => ctx.addPreaching() }, lineIcon('plus', 18), 'Add preaching')

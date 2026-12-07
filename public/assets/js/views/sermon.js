@@ -6,7 +6,7 @@ import { LIBRARY_HREF, hrefFor, locationHref, notesHref, sermonHref } from '../r
 import { SOURCE_LABELS, formatStamp, formatWhen, indexingStatus, plural } from '../format.js';
 import { canEdit } from '../permissions.js';
 import { coverFor, spineIndex } from '../covers.js';
-import { NO_LOCATION_ID, groupSermonOccasions } from '../locations-model.js';
+import { NO_LOCATION_ID, detailLocationGroups } from '../locations-model.js';
 import { isThemed, lineIcon, miniBookCover } from './covers.js';
 
 function versionLink(version) {
@@ -69,8 +69,8 @@ function breadcrumb(ctx) {
       isThemed() ? lineIcon('arrowLeft', 16) : '← ', 'Library'));
 }
 
-function occasionLine(event, versionLabel, { editor, editEvent }) {
-  const detail = [event.occasion, versionLabel && `Version: ${versionLabel}`].filter(Boolean);
+function occasionLine(event, { editor, editEvent }) {
+  const detail = [event.occasion, event.version_label && `Version: ${event.version_label}`].filter(Boolean);
   const when = formatWhen(event.preached_on, event.date_precision);
   return h('li', { class: 'timeline-item' },
     h('div', { class: 'timeline-row' },
@@ -84,27 +84,39 @@ function occasionLine(event, versionLabel, { editor, editEvent }) {
           type: 'button',
           class: 'btn btn-quiet btn-sm',
           'data-action': 'edit-event',
-          'data-event-id': event.id,
+          'data-event-id': event.event_id,
           'aria-label': `Edit preaching on ${when}`,
           title: 'Edit preaching date and location',
-          onclick: () => editEvent(event)
+          onclick: () => editEvent(event.event_id)
         }, lineIcon('edit', 14), h('span', { class: 'sr-only' }, 'Edit preaching'))
         : null));
 }
 
-function historyGroupsView(events, labels, { currentLoc, editor, editEvent, archived }) {
-  if (!events.length) {
+function historyGroupsView(groups, { editor, editEvent, archived }) {
+  if (!groups.length) {
     return h('p', { class: 'muted' }, 'Not preached yet.', editor && !archived ? ' Use “Add preaching” when it is.' : '');
   }
-  const groups = groupSermonOccasions(events, currentLoc);
   return h('div', { class: 'history-groups' },
     ...groups.map(group => h('div', { class: 'history-group', 'data-history-place': group.placeId },
       h('div', { class: 'history-group-head' },
         h('a', { class: 'history-place-link', href: locationHref(group.placeId) },
           lineIcon('pin', 15), group.placeName),
-        group.isCurrent ? h('span', { class: 'pill' }, 'Current location') : null),
+        h('span', { class: 'history-group-meta' },
+          h('span', { class: 'muted' }, plural(group.dates.length, 'preaching')),
+          group.isCurrent ? h('span', { class: 'pill' }, 'Current location') : null)),
       h('ol', { class: 'timeline' },
-        ...group.events.map(event => occasionLine(event, labels.get(event.version_id), { editor, editEvent }))))));
+        ...group.dates.map(date => occasionLine(date, { editor, editEvent }))))));
+}
+
+/** What both detail layouts show about the sermon's preachings, read from the API's locations[]. */
+function preachingSummary({ sermon, route = {}, editEvent }) {
+  const groups = detailLocationGroups(sermon.locations, route.loc);
+  const events = new Map((sermon.preaching_events || []).map(event => [event.id, event]));
+  return {
+    groups,
+    total: groups.reduce((sum, group) => sum + group.dates.length, 0),
+    editEvent: editEvent && (id => { const event = events.get(id); if (event) editEvent(event); })
+  };
 }
 
 function tabContext(route) {
@@ -117,6 +129,12 @@ function tabContext(route) {
   return ctx;
 }
 
+/** Merge into…: Editors only (the API refuses everyone else). Opens a dry-run preview before anything moves. */
+function mergeButton(ctx, icon) {
+  return h('button', { type: 'button', class: 'btn', 'data-action': 'merge-sermon', onclick: ctx.mergeSermon },
+    icon ? lineIcon('merge', 16) : null, 'Merge into…');
+}
+
 function sermonTabs(sermon, tab, q, route, className = 'view-tabs sermon-tabs') {
   const ctx = tabContext(route);
   return h('nav', { class: className, 'aria-label': 'Sermon sections' },
@@ -124,12 +142,11 @@ function sermonTabs(sermon, tab, q, route, className = 'view-tabs sermon-tabs') 
     h('a', { href: notesHref(sermon.id, q || '', ctx), 'aria-current': tab === 'notes' ? 'page' : null }, 'Find in notes'));
 }
 
-function themedSermonPage(ctx, { editor, labels, events }) {
+function themedSermonPage(ctx, { editor, history }) {
   const { sermon, route = {} } = ctx;
   const swatch = spineIndex(sermon);
   const versions = sermon.versions || [];
   const onNotes = ctx.tab === 'notes';
-  const distinctLocations = new Set(events.map(e => e.place_id || NO_LOCATION_ID)).size;
 
   return h('article', { class: 'detail browse-page', 'data-view': 'sermon-detail' },
     breadcrumb(ctx),
@@ -149,6 +166,7 @@ function themedSermonPage(ctx, { editor, labels, events }) {
         ? h('div', { class: 'detail-actions' },
           sermon.archived_at ? null : h('button', { type: 'button', class: onNotes ? 'btn' : 'btn btn-primary', 'data-action': 'log', onclick: ctx.logPreaching }, lineIcon('plus', 16), 'Add preaching'),
           h('button', { type: 'button', class: 'btn', 'data-action': 'edit', onclick: ctx.edit }, lineIcon('edit', 16), 'Edit'),
+          ctx.mergeSermon ? mergeButton(ctx, true) : null,
           h('button', { type: 'button', class: 'btn', 'data-action': sermon.archived_at ? 'restore' : 'archive', onclick: sermon.archived_at ? ctx.restore : ctx.archive },
             lineIcon('archive', 16), sermon.archived_at ? 'Restore' : 'Archive'))
         : h('span', { class: 'pill' }, 'View-only access')),
@@ -156,8 +174,8 @@ function themedSermonPage(ctx, { editor, labels, events }) {
     onNotes ? ctx.notes : h('div', { class: 'detail-grid' },
       h('div', { class: 'detail-main' },
         h('section', { class: 'detail-section', 'aria-labelledby': 'history-title' },
-          h('h2', { class: 'section-heading', id: 'history-title' }, 'Preaching history ', h('span', { class: 'count' }, `(${events.length})`)),
-          historyGroupsView(events, labels, { currentLoc: route.loc, editor, editEvent: ctx.editEvent, archived: sermon.archived_at })),
+          h('h2', { class: 'section-heading', id: 'history-title' }, 'Preaching history ', h('span', { class: 'count' }, `(${history.total})`)),
+          historyGroupsView(history.groups, { editor, editEvent: history.editEvent, archived: sermon.archived_at })),
         h('section', { class: 'detail-section', 'aria-labelledby': 'about-title' },
           h('h2', { class: 'section-heading', id: 'about-title' }, 'About this sermon'),
           sermon.description ? h('p', { class: 'body-copy description' }, sermon.description) : h('p', { class: 'muted' }, 'No description yet.'))),
@@ -174,19 +192,17 @@ function themedSermonPage(ctx, { editor, labels, events }) {
           h('dl', { class: 'facts' },
             h('dt', null, 'Added'), h('dd', null, formatStamp(sermon.created_at) || '—'),
             h('dt', null, 'Last edited'), h('dd', null, formatStamp(sermon.updated_at) || '—'),
-            h('dt', null, 'Preached'), h('dd', null, plural(events.length, 'time')),
-            h('dt', null, 'Locations'), h('dd', null, plural(distinctLocations, 'location')))))));
+            h('dt', null, 'Preached'), h('dd', null, plural(history.total, 'time')),
+            h('dt', null, 'Locations'), h('dd', null, plural(history.groups.length, 'location')))))));
 }
 
 export function sermonPage(ctx) {
   const { sermon, role, route = {} } = ctx;
   const editor = canEdit(role);
-  const labels = new Map((sermon.versions || []).map(version => [version.id, version.label]));
-  const events = sermon.preaching_events || [];
-  if (isThemed()) return themedSermonPage(ctx, { editor, labels, events });
+  const history = preachingSummary(ctx);
+  if (isThemed()) return themedSermonPage(ctx, { editor, history });
 
   const cover = coverFor(sermon);
-  const distinctLocations = new Set(events.map(e => e.place_id || NO_LOCATION_ID)).size;
   return h('article', { class: 'detail', 'data-view': 'sermon-detail' },
     breadcrumb(ctx),
     h('header', { class: `detail-head cover-${cover.palette}` },
@@ -200,6 +216,7 @@ export function sermonPage(ctx) {
       editor
         ? h('div', { class: 'detail-actions' },
           h('button', { type: 'button', class: 'btn', 'data-action': 'edit', onclick: ctx.edit }, 'Edit'),
+          ctx.mergeSermon ? mergeButton(ctx, false) : null,
           sermon.archived_at ? null : h('button', { type: 'button', class: 'btn', 'data-action': 'log', onclick: ctx.logPreaching }, 'Add preaching'),
           h('button', { type: 'button', class: 'btn', 'data-action': sermon.archived_at ? 'restore' : 'archive', onclick: sermon.archived_at ? ctx.restore : ctx.archive },
             sermon.archived_at ? 'Restore' : 'Archive'))
@@ -208,8 +225,8 @@ export function sermonPage(ctx) {
     ctx.tab === 'notes' ? ctx.notes : h('div', { class: 'detail-grid' },
       h('div', { class: 'detail-main' },
         h('section', { 'aria-labelledby': 'history-title' },
-          h('h2', { id: 'history-title' }, 'Preaching history ', h('span', { class: 'count' }, `(${events.length})`)),
-          historyGroupsView(events, labels, { currentLoc: route.loc, editor, editEvent: ctx.editEvent, archived: sermon.archived_at })),
+          h('h2', { id: 'history-title' }, 'Preaching history ', h('span', { class: 'count' }, `(${history.total})`)),
+          historyGroupsView(history.groups, { editor, editEvent: history.editEvent, archived: sermon.archived_at })),
         h('section', { 'aria-labelledby': 'about-title' },
           h('h2', { id: 'about-title' }, 'About this sermon'),
           sermon.description ? h('p', { class: 'description' }, sermon.description) : h('p', { class: 'muted' }, 'No description yet.'))),
@@ -225,6 +242,6 @@ export function sermonPage(ctx) {
           h('dl', { class: 'facts' },
             h('dt', null, 'Added'), h('dd', null, formatStamp(sermon.created_at) || '—'),
             h('dt', null, 'Last edited'), h('dd', null, formatStamp(sermon.updated_at) || '—'),
-            h('dt', null, 'Preached'), h('dd', null, plural(events.length, 'time')),
-            h('dt', null, 'Locations'), h('dd', null, plural(distinctLocations, 'location')))))));
+            h('dt', null, 'Preached'), h('dd', null, plural(history.total, 'time')),
+            h('dt', null, 'Locations'), h('dd', null, plural(history.groups.length, 'location')))))));
 }

@@ -22,6 +22,8 @@ const app = createApp({
   toastRoot: document.getElementById('toast'),
   getHash: () => location.hash,
   setHash: hash => { location.hash = hash; },
+  // The old address of a merged sermon only leads to the right page, so it is replaced and Back never returns to it.
+  replaceHash: hash => location.replace(hash),
   today: () => localToday(),
   navigate: url => location.assign(url),
   initialLayout
