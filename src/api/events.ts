@@ -1,5 +1,6 @@
 /** Preaching events and the year/month calendar queries. Dates stay date-only strings, never timestamps. */
 import { reply } from '../auth/security.ts';
+import { resolveSermonAlias } from './sermon-alias.ts';
 import {
   Conflict, Invalid, auditStatement, boolParam, changes, intParam, notFound, optionalLine, readBody, uuidOrNull, uuidParam, type Ctx
 } from './http.ts';
@@ -86,7 +87,9 @@ export async function listEvents(c: Ctx): Promise<Response> {
   if (month !== null && year === null) throw new Invalid('year');
   // place_id=none lists events with no location (the fallback group); otherwise it is a place id.
   const noPlace = c.url.searchParams.get('place_id') === 'none';
-  const sermonId = uuidParam(c.url, 'sermon_id'), placeId = noPlace ? null : uuidParam(c.url, 'place_id');
+  // A merged-away sermon's old id filters as its survivor.
+  const requestedSermon = uuidParam(c.url, 'sermon_id'), placeId = noPlace ? null : uuidParam(c.url, 'place_id');
+  const sermonId = requestedSermon ? await resolveSermonAlias(c.env, c.workspaceId, requestedSermon) : null;
   const limit = intParam(c.url, 'limit', 500, 1, 1000), offset = intParam(c.url, 'offset', 0, 0, 100000);
   // A filter id must resolve inside this workspace; missing and foreign ids both give the bare 404.
   if (sermonId && !(await c.env.DB.prepare(`SELECT 1 AS found FROM sermons WHERE workspace_id = ? AND id = ? AND deleted_at IS NULL`)

@@ -207,6 +207,7 @@ const SERMON = { alpha: uuid(), beta: uuid() };
 const VERSION = { alpha: uuid(), alphaRevoked: uuid(), alphaPdf: uuid(), beta: uuid() };
 const PLACE = { alpha: uuid(), alpha2: uuid(), beta: uuid() };
 const EVENT = { alpha: uuid(), beta: uuid() };
+const MERGE = uuid(); // a sermon merge id that exists nowhere: only used to prove the merge routes exist and are gated
 const IMPORT = { batch: uuid(), row: uuid() }; // ids that exist nowhere: only used to prove the route exists and is gated
 // Search markers: letters and digits only, so they survive the search tokenizer as one word.
 const MARK = { alpha: `qaalphamarker${RUN}`, beta: `qabetamarker${RUN}`, revoked: `qarevokedmarker${RUN}` };
@@ -556,12 +557,12 @@ async function qaLogout() {
 // ---------- library, search, import, PDF and app-shell routes ----------
 // [method, workspace-relative template, body, flag]. :s sermon, :v version, :vp PDF version, :e event, :p/:p2 places,
 // :b/:r import batch and row (exist nowhere), :m a member. Flags: ownerOnly, adminOnly, noFile (a member sees 404 because
-// the QA PDF version or place thumbnail holds no file, so no 200 control exists for that GET), raw and rawImage (a raw PDF or
+// the QA PDF version or place thumbnail holds no file, or the sermon merge record does not exist, so no 200 control exists for that GET), raw and rawImage (a raw PDF or
 // PNG body instead of JSON).
 const ROUTES = [
   ['GET', '/sermons'], ['GET', '/sermons/:s'], ['GET', '/sermons/:s/versions'], ['GET', '/sermons/:s/events'],
   ['GET', '/events?year=2026'], ['GET', '/events/:e'], ['GET', '/places'], ['GET', '/places/:p'], ['GET', '/places/:p/thumbnail', null, 'noFile'], ['GET', '/events?place_id=none'],
-  ['GET', '/places/:p/merge-preview?target=:p2'],
+  ['GET', '/places/:p/merge-preview?target=:p2'], ['GET', '/sermon-merges/:mg', null, 'noFile'],
   ['GET', '/search?q=grace'], ['GET', '/sermons/:s/find-in-notes?q=grace'], ['GET', '/sermons/:s/versions/:vp/pdf', null, 'noFile'],
   ['GET', '/imports/:b/summary', null, 'ownerOnly'], ['GET', '/imports/:b/rows', null, 'ownerOnly'], ['GET', '/members', null, 'adminOnly'],
   ['POST', '/sermons', { title: 'QA rejected write' }], ['PATCH', '/sermons/:s', { title: 'QA rejected rename' }],
@@ -572,6 +573,7 @@ const ROUTES = [
   ['POST', '/places', { display_name: 'QA rejected place' }], ['PATCH', '/places/:p', { display_name: 'QA rejected rename' }], ['PATCH', '/places/:p', { city: 'QA rejected city', country: 'QA', cover: 2 }],
   ['POST', '/places/:p/thumbnail', 'PNG', 'rawImage'], ['DELETE', '/places/:p/thumbnail'],
   ['POST', '/places/:p/merge', { target_place_id: '::p2' }],
+  ['POST', '/sermons/:s/merge', { target_sermon_id: '::s2', dry_run: true }], ['POST', '/sermon-merges/:mg/unmerge', {}],
   ['POST', '/imports', { csv: 'Title,Date\nQA,2026-01-01' }, 'ownerOnly'], ['POST', '/imports/:b/attest', { row_ids: ['::r'] }, 'ownerOnly'],
   ['POST', '/imports/:b/rows/:r/ignore', {}, 'ownerOnly'], ['POST', '/imports/:b/rows/:r/approve', {}, 'ownerOnly'], ['POST', '/imports/:b/rows/:r/rollback', {}, 'ownerOnly'],
   ['POST', '/sermons/:s/versions/:vp/pdf', '%PDF-1.4', 'raw'], ['POST', '/sermons/:s/versions/:vp/consent', {}, 'ownerOnly'], ['POST', '/sermons/:s/versions/:vp/revoke', {}, 'ownerOnly'],
@@ -579,8 +581,8 @@ const ROUTES = [
 ].map(([method, template, body, flag]) => ({ method, template, body, flag, write: method !== 'GET' }));
 
 const IDS = {
-  alpha: { w: W.alpha, s: SERMON.alpha, v: VERSION.alpha, vp: VERSION.alphaPdf, e: EVENT.alpha, p: PLACE.alpha, p2: PLACE.alpha2, b: IMPORT.batch, r: IMPORT.row, m: A.viewer.id },
-  beta: { w: W.beta, s: SERMON.beta, v: VERSION.beta, vp: VERSION.beta, e: EVENT.beta, p: PLACE.beta, p2: PLACE.beta, b: IMPORT.batch, r: IMPORT.row, m: A.outsider.id }
+  alpha: { w: W.alpha, s: SERMON.alpha, s2: SERMON.beta, v: VERSION.alpha, vp: VERSION.alphaPdf, e: EVENT.alpha, p: PLACE.alpha, p2: PLACE.alpha2, b: IMPORT.batch, r: IMPORT.row, mg: MERGE, m: A.viewer.id },
+  beta: { w: W.beta, s: SERMON.beta, s2: SERMON.alpha, v: VERSION.beta, vp: VERSION.beta, e: EVENT.beta, p: PLACE.beta, p2: PLACE.beta, b: IMPORT.batch, r: IMPORT.row, mg: MERGE, m: A.outsider.id }
 };
 const fillBody = (text, ids) => text.replace(/::(\w+)/g, (_, k) => ids[k]);
 const fill = (text, ids) => text.replace(/:(\w+)\b/g, (m, k) => (k in ids && k !== 'w' ? ids[k] : m));
@@ -621,13 +623,14 @@ const STATE_SQL = `SELECT
   (SELECT COUNT(*) FROM places WHERE workspace_id IN (${q(W.alpha)}, ${q(W.beta)})) AS places,
   (SELECT display_name FROM places WHERE id = ${q(PLACE.alpha)}) AS a_place, (SELECT display_name FROM places WHERE id = ${q(PLACE.beta)}) AS b_place,
   (SELECT COUNT(*) FROM place_merges WHERE workspace_id IN (${q(W.alpha)}, ${q(W.beta)})) AS merges,
+  (SELECT COUNT(*) FROM sermon_merges WHERE workspace_id IN (${q(W.alpha)}, ${q(W.beta)})) AS sermon_merges,
   (SELECT COUNT(*) FROM import_review_batches WHERE workspace_id IN (${q(W.alpha)}, ${q(W.beta)})) AS imports,
   (SELECT COUNT(*) FROM note_texts WHERE workspace_id IN (${q(W.alpha)}, ${q(W.beta)})) AS notes,
   (SELECT COUNT(*) FROM audit_events WHERE workspace_id IN (${q(W.alpha)}, ${q(W.beta)})) AS audits`;
 const expectedState = () => ({
   a_title: `QA alpha sermon ${RUN}`, a_active: 1, b_title: `QA beta sermon ${RUN}`, b_active: 1, sermons: 2, versions: 4, a_label: 'QA original',
   pdf_state: 'not_indexed:-', a_state: 'indexed', b_state: 'indexed', events: 2, a_event: `QA alpha occasion/${PLACE.alpha}`, b_event: `QA beta occasion/${PLACE.beta}`,
-  places: 3, a_place: `QA alpha hall ${RUN}`, b_place: `QA beta hall ${RUN}`, merges: 0, imports: 0, notes: 3, audits: 0
+  places: 3, a_place: `QA alpha hall ${RUN}`, b_place: `QA beta hall ${RUN}`, merges: 0, sermon_merges: 0, imports: 0, notes: 3, audits: 0
 });
 async function stateDiff() {
   const [row] = await d1Rows(STATE_SQL), want = expectedState();
@@ -693,7 +696,7 @@ async function qaNewRoutesAccess() {
   const cross = await sweep(crossRoutes, 'owner', betaIds, W.alpha);
   const crossBad = wrong(cross, () => 404).concat(leaked(cross, [...BETA_ONLY, ...ALL_BETA_IDS.filter(id => id !== W.beta)]).map(x => 'leak ' + x));
   const bodyIds = [
-    { method: 'POST', template: '/places/:p/merge', body: { target_place_id: PLACE.beta } }, { method: 'GET', template: `/places/:p/merge-preview?target=${PLACE.beta}`, body: null },
+    { method: 'POST', template: '/places/:p/merge', body: { target_place_id: PLACE.beta } }, { method: 'POST', template: '/sermons/:s/merge', body: { target_sermon_id: SERMON.beta } }, { method: 'GET', template: `/places/:p/merge-preview?target=${PLACE.beta}`, body: null },
     { method: 'POST', template: '/sermons/:s/events', body: { preached_on: '2026-05-05', version_id: VERSION.beta } }, { method: 'POST', template: '/sermons/:s/events', body: { preached_on: '2026-05-05', place_id: PLACE.beta } },
     { method: 'PATCH', template: '/events/:e', body: { place_id: PLACE.beta } }, { method: 'PATCH', template: '/events/:e', body: { version_id: VERSION.beta } }
   ];
@@ -802,6 +805,8 @@ async function main({ readConfig = () => readFile(join(ROOT, 'wrangler.jsonc'), 
   if (migrated.n !== 5) throw new Error('the staging D1 is missing migrations 0004-0006 (library, notes index, import review). Apply them and deploy the matching Worker first: pnpm exec wrangler d1 migrations apply DB --env staging --remote');
   const [located] = await d1Rows(`SELECT COUNT(*) AS n FROM pragma_table_info('places') WHERE name IN ('city', 'country', 'cover', 'thumbnail_key', 'thumbnail_content_type', 'thumbnail_updated_at', 'thumbnail_version')`);
   if (located.n !== 7) throw new Error('the staging D1 is missing migration 0010 (location metadata and thumbnails). Apply it and deploy the matching Worker first: pnpm exec wrangler d1 migrations apply DB --env staging --remote');
+  const [merges] = await d1Rows(`SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'sermon_merges'`);
+  if (merges.n !== 1) throw new Error('the staging D1 is missing migration 0011 (sermon merges). Apply it and deploy the matching Worker first: pnpm exec wrangler d1 migrations apply DB --env staging --remote');
   results.length = 0; // a second in-process run (the tests) must not inherit the first run's rows
   console.log(`Staging auth QA against ${ORIGIN} (staging D1 only)`);
   console.log('Removing leftover synthetic rows, then seeding...');
