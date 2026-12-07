@@ -230,23 +230,41 @@ export function coverArt(sermon) {
     h('span', { class: 'cover-series' }, sermon.series_name || sermon.title));
 }
 
-/** Location thumbnail URL when the place has a stored thumbnail, or null. */
+/**
+ * Location thumbnail URL when the place has a stored thumbnail, or null. The URL is keyed by `thumbnail_version`, which the
+ * server bumps on every upload, so the browser keeps a thumbnail for as long as it is the current one and asks again when it changes.
+ */
 export function thumbnailSrc(place, client) {
   if (!place || place.isFallback || !place.has_thumbnail || !client?.placeThumbnailHref) return null;
-  return client.placeThumbnailHref(place.id, place.thumbnail_updated_at || place.updated_at || '');
+  return client.placeThumbnailHref(place.id, place.thumbnail_version ?? place.updated_at ?? '');
+}
+
+/** Size attributes for the photo inside a card cover and a mini thumbnail. CSS sets the real box; these fix the aspect ratio before the bytes arrive. */
+const COVER_IMG_SIZE = { width: 390, height: 155 };
+const MINI_IMG_SIZE = { sm: { width: 43, height: 45 }, lg: { width: 63, height: 62 } };
+
+/**
+ * Loading attributes for a thumbnail `<img>`. Photos in the first row (`priority`) are fetched at once and ahead of other
+ * images. The rest wait until they are near the screen and decode off the main thread.
+ */
+function photoLoading(priority) {
+  return priority
+    ? { loading: 'eager', fetchpriority: 'high', decoding: 'async' }
+    : { loading: 'lazy', decoding: 'async' };
 }
 
 /**
  * Illustrated cover or uploaded photo for a location card.
  * `titleNode` sits inside the cover area so the location name renders directly over the art (matching the prototype).
+ * `priority` marks a first-row card: its photo loads eagerly at high priority. An illustrated cover is markup only and makes no request.
  */
-export function locationCoverArt(place, client, titleNode = null) {
+export function locationCoverArt(place, client, titleNode = null, { priority = false } = {}) {
   const { palette, motif } = locationCover(place);
   const src = thumbnailSrc(place, client);
   const icon = place?.isFallback ? 'pin' : 'church';
   if (src) {
     return h('div', { class: 'bookcover location-cover has-photo' },
-      h('img', { class: 'location-cover-img', src, alt: '' }),
+      h('img', { class: 'location-cover-img', ...photoLoading(priority), ...COVER_IMG_SIZE, src, alt: '' }),
       h('span', { class: 'location-cover-scrim', 'aria-hidden': 'true' }),
       h('span', { class: 'location-cover-icon', 'aria-hidden': 'true' }, lineIcon(icon, 22)),
       titleNode);
@@ -260,7 +278,7 @@ export function locationCoverArt(place, client, titleNode = null) {
 }
 
 /** Compact square location thumbnail for quick rows, heroes and management tables. */
-export function locationMiniArt(place, client, { size = 'sm' } = {}) {
+export function locationMiniArt(place, client, { size = 'sm', priority = false } = {}) {
   const { palette, motif } = locationCover(place);
   const src = thumbnailSrc(place, client);
   const icon = place?.isFallback ? 'pin' : 'church';
@@ -268,7 +286,7 @@ export function locationMiniArt(place, client, { size = 'sm' } = {}) {
   if (src) {
     // Same treatment as the card cover: the photo under the dark scrim, so a thumbnail reads as the card does.
     return h('span', { class: cls, 'aria-hidden': 'true' },
-      h('img', { class: 'location-mini-img', src, alt: '' }),
+      h('img', { class: 'location-mini-img', ...photoLoading(priority), ...MINI_IMG_SIZE[size] ?? MINI_IMG_SIZE.sm, src, alt: '' }),
       h('span', { class: 'location-cover-scrim' }));
   }
   return miniPattern(cls, motif, lineIcon(icon, size === 'lg' ? 24 : 18));

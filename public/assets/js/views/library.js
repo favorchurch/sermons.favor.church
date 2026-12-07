@@ -21,7 +21,19 @@ function lastPreachedLine(loc) {
     : 'No preachings yet';
 }
 
-function locationCard(loc, order, { client, editor, editLocation }) {
+/**
+ * How many cards sit in the first row of the Covers grid: two up to the phone breakpoint (720px), else as many 195px
+ * columns as the window holds, at most six. An estimate that errs high only loads a few more photos at once.
+ */
+export function firstRowCount() {
+  const width = globalThis.innerWidth || 0;
+  return width <= 720 ? 2 : Math.max(2, Math.min(6, Math.floor(width / 209)));
+}
+
+/** Quick rows with a photo that sit near the top of the list: the ones a phone shows without scrolling. */
+const PRIORITY_QUICK_ROWS = 6;
+
+function locationCard(loc, order, { client, editor, editLocation, priority = false }) {
   const subtitle = placeSubtitle(loc);
   const titleNode = h('h2', { class: 'location-cover-title' },
     h('a', { class: 'card-link', href: locationHref(loc.id) }, loc.display_name));
@@ -31,7 +43,7 @@ function locationCard(loc, order, { client, editor, editLocation }) {
     'data-location-id': loc.id,
     style: { '--order': Math.min(order, 24) }
   },
-  locationCoverArt(loc, client, titleNode),
+  locationCoverArt(loc, client, titleNode, { priority }),
   h('div', { class: 'card-body' },
     subtitle ? h('p', { class: 'card-place-sub' }, subtitle) : null,
     h('p', { class: 'card-meta' }, `${plural(loc.sermon_count, 'sermon')} · ${plural(loc.event_count, 'preaching')}`),
@@ -49,14 +61,14 @@ function locationCard(loc, order, { client, editor, editLocation }) {
     : null);
 }
 
-function locationQuickRow(loc, { client }) {
+function locationQuickRow(loc, { client, priority = false }) {
   const subtitle = placeSubtitle(loc);
   const activity = loc.last_preached_on
     ? `Last ${formatWhenShort(loc.last_preached_on, loc.last_date_precision)}`
     : 'No preachings yet';
   return h('li', null,
     h('a', { class: 'quick-row location-quick-row', href: locationHref(loc.id) },
-      locationMiniArt(loc, client),
+      locationMiniArt(loc, client, { priority }),
       h('span', { class: 'row-main' },
         h('strong', null, loc.display_name),
         h('span', { class: 'row-sub' }, [subtitle, activity].filter(Boolean).join(' · '))),
@@ -229,10 +241,11 @@ export function libraryPage(ctx) {
 
   /** The locations as Covers, Quick rows or Table, whichever view is chosen. */
   function locationsView(shown) {
-    if (activeView === 'rows') return h('ul', { class: 'quick-rows location-quick-rows' }, ...shown.map(loc => locationQuickRow(loc, { client })));
+    if (activeView === 'rows') return h('ul', { class: 'quick-rows location-quick-rows' }, ...shown.map((loc, order) => locationQuickRow(loc, { client, priority: order < PRIORITY_QUICK_ROWS })));
     if (activeView === 'table') return locationTable(shown, { navigate: href => ctx.setHash(href) });
+    const firstRow = firstRowCount();
     return h('div', { class: 'cards-grid locations-grid' },
-      ...shown.map((loc, order) => locationCard(loc, order, { client, editor, editLocation: ctx.editLocation })));
+      ...shown.map((loc, order) => locationCard(loc, order, { client, editor, editLocation: ctx.editLocation, priority: order < firstRow })));
   }
 
   /** What the search box shows for sermons, as { node, hits, note }: node is null when there is nothing to list. */
