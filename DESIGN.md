@@ -82,7 +82,7 @@ components:
 
 # Design System: Sermon Bank
 
-Tokens describe the default side rail layout (theme A, shared by the top bar theme C). The Original theme differs: system sans stack plus Georgia, 9 px controls, 14 px cards, 18 px dialogs. Tokens come from `public/assets/app.css` and `public/assets/themes/layout.css` as shipped on 2026-12-07. The rules below are Rico's corrections to earlier UI work. Each rule has the reason and date. If a rule here conflicts with a newer instruction from Rico, his newer words win and this file gets updated in the same PR.
+Tokens describe the default side rail layout (theme A, shared by the top bar theme C). The Original theme differs: system sans stack plus Georgia, 9 px controls, 14 px cards, 18 px dialogs (14 px on phones). Tokens come from `public/assets/app.css`, `themes/layout.css`, `themes/browse.css` (card and control radii) and `themes/other.css` (dialog radius) as shipped on 2026-12-07. The rules below are Rico's corrections to earlier UI work. Each rule has the reason and date. If a rule here conflicts with a newer instruction from Rico, his newer words win and this file gets updated in the same PR.
 
 ## Overview
 
@@ -106,7 +106,7 @@ Flat paper cards on the `--background` ground with a soft green shadow. Hover li
 
 ## Shapes
 
-6 px controls, 10 px cards and 10 px dialogs in themes A and C (9, 14 and 18 px in the Original theme), pills for counts and tags. One button style per role: primary, default, quiet, danger.
+6 px controls, 10 px cards and 10 px dialogs in themes A and C (9, 14 and 18 px in the Original theme, 14 px dialogs on phones), pills for counts and tags. One button style per role: primary, default, quiet, danger.
 
 ## Components
 
