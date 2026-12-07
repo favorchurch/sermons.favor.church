@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Library controls on a phone: prototypes</title>
+<link rel="stylesheet" href="shared/library.css">
+<style>
+  .index { max-width: 760px; margin: 0 auto; padding: 28px 18px 48px; }
+  .index h1 { font-family: var(--serif); font-size: 28px; font-weight: 400; line-height: 1.2; letter-spacing: -.3px; }
+  .intro { margin-top: 10px; font-size: 15px; color: var(--muted); }
+  .intro code { font-size: 13px; padding: 1px 5px; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; }
+  .variants { display: grid; gap: 16px; margin-top: 24px; }
+  .variant { padding: 16px 16px 18px; background: var(--paper); border: 1px solid var(--line); border-radius: 16px; }
+  .variant h2 { font-family: var(--serif); font-size: 20px; font-weight: 400; }
+  .variant h2 a { color: var(--accent-strong); }
+  .variant > p { margin-top: 6px; font-size: 15px; }
+  .shots { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 14px; }
+  .shots figure { margin: 0; }
+  .shots img { display: block; width: 195px; height: auto; border: 1px solid var(--line); border-radius: 14px; }
+  .shots figcaption { margin-top: 6px; font-size: 13px; color: var(--muted); }
+  .note { margin-top: 22px; font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="index">
+  <h1>Library controls on a phone</h1>
+  <p class="intro">Three static variants of the Library controls: search, sort, include archived, Covers / Quick rows / Table, continent, country and city filters, and clear. Mock data at James scale: 50 locations across Asia and Oceania. Each page renders at 390 × 844. Add <code>?state=open</code> to a variant to load its filters-open state.</p>
+
+  <ol class="variants">
+    <li class="variant">
+      <h2><a href="variant-a-same-line.html">A · Same-line row</a></h2>
+      <p>Continent, Country and City dropdowns on one line, with Sort and Include archived in one Sort control.</p>
+      <div class="shots">
+        <figure><img src="screens/a-default.png" width="195" height="422" alt="Variant A, default state"><figcaption>Default</figcaption></figure>
+        <figure><img src="screens/a-filters-open.png" width="195" height="422" alt="Variant A, Sort menu open with Asia selected"><figcaption>Filters open</figcaption></figure>
+      </div>
+    </li>
+    <li class="variant">
+      <h2><a href="variant-b-filter-sheet.html">B · Filter sheet</a></h2>
+      <p>Search and one Filters button with an active count; a bottom sheet holds place filters, sort and Include archived.</p>
+      <div class="shots">
+        <figure><img src="screens/b-default.png" width="195" height="422" alt="Variant B, default state"><figcaption>Default</figcaption></figure>
+        <figure><img src="screens/b-filters-open.png" width="195" height="422" alt="Variant B, filter sheet open with Asia selected"><figcaption>Filters open</figcaption></figure>
+      </div>
+    </li>
+    <li class="variant">
+      <h2><a href="variant-c-places-panel.html">C · Places panel</a></h2>
+      <p>One 44px places bar that expands into an inline panel of scrolling chip rows: the smallest default footprint.</p>
+      <div class="shots">
+        <figure><img src="screens/c-default.png" width="195" height="422" alt="Variant C, default state"><figcaption>Default</figcaption></figure>
+        <figure><img src="screens/c-filters-open.png" width="195" height="422" alt="Variant C, places panel open with Asia selected"><figcaption>Filters open</figcaption></figure>
+      </div>
+    </li>
+  </ol>
+
+  <p class="note">First location card, default state, from the top of a 390 × 844 viewport: A 236 px, B 192 px, C 244 px. Screenshots are in <code>screens/</code>. Mock data and behaviour live in <code>shared/</code>. No production code is changed.</p>
+</main>
+</body>
+</html>
