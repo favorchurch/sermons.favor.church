@@ -16,6 +16,7 @@ export function placeCombobox({ label, name, hint = '', places = [], value = NO_
   const hintId = hint ? id + '-hint' : null;
   const errorId = id + '-error';
   let known = [...places];
+  let listed = places.length > 0; // false until the workspace's locations have arrived
   let selected = value;
   let active = -1;
   let dirty = false; // the text is a search, not just the chosen name
@@ -36,7 +37,7 @@ export function placeCombobox({ label, name, hint = '', places = [], value = NO_
   // The form focuses a field by its control: that is the visible box, not the hidden input.
   hidden.focus = () => input.focus();
 
-  const labelFor = v => v === NO_PLACE ? NONE_LABEL : v === NEW_PLACE ? NEW_LABEL : (known.find(p => p.id === v)?.display_name || 'Unknown location');
+  const labelFor = v => v === NO_PLACE ? NONE_LABEL : v === NEW_PLACE ? NEW_LABEL : (known.find(p => p.id === v)?.display_name || (listed ? 'Unknown location' : 'Loading locations\u2026'));
   const isOpen = () => !list.hasAttribute('hidden');
 
   function build() {
@@ -134,7 +135,7 @@ export function placeCombobox({ label, name, hint = '', places = [], value = NO_
     wrapper, control: hidden, input, list,
     /** What was typed before the last row was chosen: "Add a new location…" starts from it. */
     get typed() { return typedText; },
-    setPlaces(next) { known = [...next]; if (isOpen()) build(); settle(); },
+    setPlaces(next) { known = [...next]; listed = true; if (isOpen()) build(); settle(); },
     /** Choose a value from code (a place just created): no change event. */
     select(next) { selected = next; hidden.value = next; settle(); if (isOpen()) build(); },
     setError(message) {

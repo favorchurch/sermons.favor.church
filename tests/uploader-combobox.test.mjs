@@ -205,6 +205,16 @@ test('the combobox lists at most 100 rows and says to keep typing', () => withDo
   assert.deepEqual(options(combo.list).map(o => o.getAttribute('data-value')), ['', 'x149', '__new__']);
 }));
 
+test('a preselected location whose list has not arrived yet says Loading, then shows its name', () => withDom(() => {
+  const combo = placeCombobox({ label: 'Location', name: 'place_id', places: [], value: 'p1' });
+  assert.equal(combo.input.value, 'Loading locations\u2026');
+  assert.equal(combo.control.value, 'p1', 'the choice is kept meanwhile');
+  combo.setPlaces(places);
+  assert.equal(combo.input.value, 'Harbor Chapel');
+  const gone = placeCombobox({ label: 'Location', name: 'place_id', places, value: 'nope' });
+  assert.equal(gone.input.value, 'Unknown location', 'an id the list does not hold is named, not silently swapped');
+}));
+
 test('setError marks the box invalid and shows the message', () => withDom(() => {
   const combo = placeCombobox({ label: 'Location', name: 'place_id', places });
   combo.setError('Pick a location.');

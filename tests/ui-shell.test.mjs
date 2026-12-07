@@ -36,6 +36,7 @@ class FakeElement {
     const e = { type, target: this, preventDefault() {}, ...event };
     for (const handler of this.listeners[type] || []) handler(e);
   }
+  dispatchEvent(event) { this.dispatch(event.type, event); return true; }
   adopt(node) {
     if (node.parent) node.parent.children.splice(node.parent.children.indexOf(node), 1);
     node.parent = this;
@@ -872,6 +873,29 @@ test('logging a repeat preaching honours date precision and adds a new place on 
     one(second, e => e.tag === 'form').dispatch('submit');
     await settle(); await settle(); await settle();
     assert.equal(f.db.query("SELECT COUNT(*) AS n FROM preaching_events WHERE sermon_id = ? AND date_precision = 'unknown' AND preached_on IS NULL", [ids.sermon1])[0].n, 1);
+  } finally { f.db.close(); }
+});
+
+test('Add preaching: typing a new name in the Location combobox and choosing Add a new location starts the new-name field from it, focused', async () => {
+  const f = await fixture();
+  try {
+    const dom = await mountApp(f, 'editor', { hash: '#/sermons/' + ids.sermon1 });
+    await settle();
+    buttons(dom.root, 'Add preaching')[0].dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog');
+    await settle();
+    const combo = one(dialog, e => e.getAttribute('role') === 'combobox');
+    const newName = one(dialog, e => e.getAttribute('name') === 'display_name');
+    assert.ok(newName.parent.hasAttribute('hidden'), 'the new-name field is hidden until asked for');
+    combo.value = 'Riverside Hall';
+    combo.dispatch('input');
+    const add = all(dialog, e => e.getAttribute('role') === 'option').at(-1);
+    assert.match(textOf(add), /Add a new location/);
+    add.dispatch('click');
+    assert.ok(!newName.parent.hasAttribute('hidden'), 'choosing it shows the field');
+    assert.equal(newName.value, 'Riverside Hall', 'started from what was typed');
+    assert.equal(dom.document.activeElement, newName, 'and focused');
+    assert.equal(one(dialog, e => e.getAttribute('name') === 'place_id').value, '__new__');
   } finally { f.db.close(); }
 });
 

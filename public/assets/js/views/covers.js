@@ -60,14 +60,6 @@ const LINE_ICONS = {
     ['path', { d: 'M9 14h7' }],
     ['path', { d: 'M9 17h5' }]
   ],
-  rail: [
-    ['rect', { x: '3', y: '4', width: '18', height: '16', rx: '2' }],
-    ['path', { d: 'M9 4v16' }]
-  ],
-  top: [
-    ['rect', { x: '3', y: '4', width: '18', height: '16', rx: '2' }],
-    ['path', { d: 'M3 9h18' }]
-  ],
   plus: [
     ['path', { d: 'M12 5v14' }],
     ['path', { d: 'M5 12h14' }]
