@@ -34,6 +34,41 @@ function saveFlag(key, value) {
 export const PEEK_EVENT = 'sb:location-peek';
 let stopPeek = null;
 
+// Desktop: the float is fixed at the top right, so the Library leaves room on its right for it (Rico 12-07: it covered the
+// toolbar and Add preaching at 1655px). The room is measured, not fixed, so it follows the layout, the rail and the
+// minimized pill, and is zero when the page already ends left of the float.
+export const FLOAT_GAP = 16;
+/** Pixels the page's right edge must pull in so content ends FLOAT_GAP left of the float. */
+export function floatRoom(pageRight, floatLeft, gap = FLOAT_GAP) {
+  return Math.max(0, Math.ceil(pageRight - (floatLeft - gap)));
+}
+let stopRoom = null;
+function keepRoom(root) {
+  if (stopRoom) stopRoom();
+  const win = typeof window === 'undefined' ? null : window;
+  if (!win?.matchMedia || !win.requestAnimationFrame) return;
+  const desktop = win.matchMedia('(min-width: 761px)');
+  let frame = 0;
+  const measure = () => {
+    frame = 0;
+    const page = root.parentElement;
+    if (!page || !root.isConnected) return;
+    // The page box is border-box, so its outer edge does not move when the room (padding) changes: no feedback loop.
+    const room = desktop.matches ? floatRoom(page.getBoundingClientRect().right, root.getBoundingClientRect().left) : 0;
+    page.style.setProperty('--lf-room', `${room}px`);
+  };
+  const schedule = () => { if (!frame) frame = win.requestAnimationFrame(measure); };
+  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
+  observer?.observe(root);
+  win.addEventListener('resize', schedule);
+  schedule();
+  // Once mounted, also follow the page's container (the rail opening or closing changes it).
+  let watched = false;
+  const watchContainer = () => { const host = root.parentElement?.parentElement; if (host && !watched) { observer?.observe(host); watched = true; } };
+  win.requestAnimationFrame(watchContainer);
+  stopRoom = () => { observer?.disconnect(); win.removeEventListener('resize', schedule); if (frame) win.cancelAnimationFrame?.(frame); stopRoom = null; };
+}
+
 export function latestFloat({ state, today, search = '', logWeekend }) {
   const token = ++active;
   const weekend = lastWeekend(today);
@@ -141,5 +176,6 @@ export function latestFloat({ state, today, search = '', logWeekend }) {
   const bar = h('button', { type: 'button', class: 'lf-bar', 'aria-controls': 'latest-float-panel', 'aria-expanded': String(sheetOpen), onclick: () => setSheet(!sheetOpen) },
     h('span', { class: 'lf-bar-text' }, 'Recent sermons', h('span', { class: 'lf-bar-sub' }, statusText)), h('span', { class: 'lf-bar-chev', 'aria-hidden': 'true' }, lineIcon('chevronRight', 16)));
   root.append(panel, restore, bar);
+  keepRoom(root);
   return root;
 }
