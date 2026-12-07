@@ -53,9 +53,14 @@ function keepRoom(root) {
     frame = 0;
     const page = root.parentElement;
     if (!page || !root.isConnected) return;
-    // The page box is border-box, so its outer edge does not move when the room (padding) changes: no feedback loop.
-    const room = desktop.matches ? floatRoom(page.getBoundingClientRect().right, root.getBoundingClientRect().left) : 0;
-    page.style.setProperty('--lf-room', `${room}px`);
+    // The Library page and the workspace bar above it each get their own room. Both are border-box, so their outer edge
+    // does not move when the room (padding) changes: no feedback loop.
+    const floatLeft = root.getBoundingClientRect().left;
+    const targets = [page, ...(page.parentElement ? page.parentElement.querySelectorAll(':scope > .workspace-bar') : [])];
+    for (const el of targets) {
+      const room = desktop.matches ? floatRoom(el.getBoundingClientRect().right, floatLeft) : 0;
+      el.style.setProperty('--lf-room', `${room}px`);
+    }
   };
   const schedule = () => { if (!frame) frame = win.requestAnimationFrame(measure); };
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;

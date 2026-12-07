@@ -707,7 +707,7 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 @media (min-width: 761px) {
   .latest-float { top: 16px; right: 16px; width: 300px; }
   /* The Library leaves room for the float on its right; latest-float.js measures --lf-room (0 when they do not meet). */
-  .library:has(> .latest-float) { padding-right: var(--lf-room, 0px); }
+  .library:has(> .latest-float), main:has(> .library > .latest-float) > .workspace-bar { padding-right: var(--lf-room, 0px); }
 }
 /* Wider than a phone, the search box and its Locations|Everything switch never shrink under the sort select: when the row
    is short of room the right-hand controls wrap to the next line instead. */
