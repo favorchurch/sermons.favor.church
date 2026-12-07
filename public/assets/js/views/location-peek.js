@@ -7,9 +7,12 @@ import { PEEK_EVENT } from './latest-float.js';
 
 const announce = detail => { if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(PEEK_EVENT, { detail })); };
 let tip = null;
+let watcher = null;
 let tipFor = null;
 
 function hide() {
+  if (watcher) { watcher.disconnect?.(); watcher = null; }
+  if (typeof window !== 'undefined') window.removeEventListener('hashchange', hide);
   if (tip) { tip.remove(); tip = null; }
   if (tipFor) { tipFor.removeAttribute('aria-describedby'); tipFor = null; announce({ active: false }); }
 }
@@ -38,6 +41,9 @@ function show(card, loc, state) {
   tip.style.top = Math.max(8, below ? box.bottom + 8 : box.top - height - 8) + 'px';
   card.setAttribute('aria-describedby', 'location-peek');
   tipFor = card;
+  // A card replaced by a results refresh or a page change never gets pointerleave: drop the tooltip when it leaves the page.
+  if (typeof window !== 'undefined') window.addEventListener('hashchange', hide);
+  if (typeof MutationObserver === 'function') { watcher = new MutationObserver(() => { if (!card.isConnected) hide(); }); watcher.observe(document.body, { childList: true, subtree: true }); }
   announce({ active: true, placeId: placeId || NO_LOCATION_ID });
 }
 
@@ -45,7 +51,7 @@ function show(card, loc, state) {
 export function wireLocationPeek(card, loc, state) {
   card.addEventListener('pointerenter', event => { if (event.pointerType !== 'touch') show(card, loc, state); });
   card.addEventListener('pointerleave', () => { if (!card.contains(document.activeElement)) hide(); });
-  card.addEventListener('focusin', () => show(card, loc, state));
+  card.addEventListener('focusin', event => { show(card, loc, state); event.target?.setAttribute?.('aria-describedby', 'location-peek'); });
   card.addEventListener('focusout', event => { if (!card.contains(event.relatedTarget)) hide(); });
   card.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); });
   return card;
