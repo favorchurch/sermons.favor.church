@@ -264,12 +264,12 @@ export function libraryPage(ctx) {
       onclick: () => ctx.addPreaching()
     }, lineIcon('plus', 18), h('span', { class: 'btn-label' }, 'Add preaching'))
     : h('span', { class: 'pill' }, 'View-only access');
-  // New location sits beside the count on wide screens and joins the title row, icon only, on a phone.
+  // New location sits beside the count on wide screens. Rico 12-07 removed it from the phone title row: on a phone, New location stays in Add preaching and on the Locations page.
   const newLocation = editor
     ? h('button', {
       type: 'button', class: 'btn btn-quiet btn-sm', 'data-action': 'new-location', 'aria-label': 'New location', title: 'New location',
       onclick: () => ctx.newLocation()
-    }, h('span', { class: 'icon-wide' }, lineIcon('plus', 15)), h('span', { class: 'icon-phone' }, lineIcon('pin', 18)), h('span', { class: 'btn-label' }, 'New location'))
+    }, lineIcon('plus', 15), h('span', { class: 'btn-label' }, 'New location'))
     : null;
   const headActions = h('div', { class: 'page-head-actions' });
   const resultsActions = h('div', { class: 'results-actions' });
@@ -342,7 +342,7 @@ export function libraryPage(ctx) {
       selectsHost.replaceChildren();
       rightHost.replaceChildren();
       placesHost.replaceChildren();
-      headActions.replaceChildren(...[addAction, newLocation, viewSwitch].filter(Boolean));
+      headActions.replaceChildren(...[addAction, viewSwitch].filter(Boolean));
       resultsActions.replaceChildren(searchActions);
     } else {
       filterLeft.replaceChildren(searchWrap, searchMode, filtersButton);

@@ -28,11 +28,12 @@ function svgEl(tag, attrs = {}, ...children) {
 }
 
 const LINE_ICONS = {
+  // Books on a shelf (Rico 12-07 pick L1, replacing four boxes).
   library: [
-    ['rect', { x: '3', y: '3', width: '7', height: '7', rx: '1' }],
-    ['rect', { x: '14', y: '3', width: '7', height: '7', rx: '1' }],
-    ['rect', { x: '3', y: '14', width: '7', height: '7', rx: '1' }],
-    ['rect', { x: '14', y: '14', width: '7', height: '7', rx: '1' }]
+    ['rect', { x: '4', y: '5', width: '4', height: '14', rx: '1' }],
+    ['rect', { x: '9.5', y: '3.5', width: '4', height: '15.5', rx: '1' }],
+    ['path', { d: 'm15.5 6.2 3.6-1 3 12.6-3.6 1z' }],
+    ['path', { d: 'M3 21h18' }]
   ],
   pin: [
     ['path', { d: 'M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z' }],
@@ -67,6 +68,14 @@ const LINE_ICONS = {
   search: [
     ['circle', { cx: '11', cy: '11', r: '7' }],
     ['path', { d: 'm20 20-3.5-3.5' }]
+  ],
+  // Search list: the nav Search item (Rico 12-07 pick S2). Search fields keep the plain magnifier.
+  searchList: [
+    ['path', { d: 'M3 6h9' }],
+    ['path', { d: 'M3 12h6' }],
+    ['path', { d: 'M3 18h6' }],
+    ['circle', { cx: '16', cy: '13', r: '4' }],
+    ['path', { d: 'm21 18-2.2-2.2' }]
   ],
   panelLeftOpen: [
     ['rect', { x: '3', y: '3', width: '18', height: '18', rx: '2' }],

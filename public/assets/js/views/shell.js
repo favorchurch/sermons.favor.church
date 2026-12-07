@@ -10,7 +10,7 @@ import { setTip, withTip } from '../tooltip.js';
 
 const NAV = [
   ['library', 'Library', LIBRARY_HREF, 'library'],
-  ['search', 'Search', SEARCH_HREF, 'search'],
+  ['search', 'Search', SEARCH_HREF, 'searchList'],
   ['locations', 'Locations', LOCATIONS_HREF, 'pin'],
   ['settings', 'Settings', SETTINGS_HREF, 'settings']
 ];

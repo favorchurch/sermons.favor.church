@@ -355,14 +355,11 @@ body:has(.filter-sheet[open]) { overflow: hidden; }
 .filter-sheet-foot .btn { min-height: 44px; }
 .filter-sheet-foot .sheet-done { flex: 1; }
 .filter-bar .filter-right:empty, .filter-places:empty { display: none; }
-.icon-phone { display: none; }
 /* Phones (640px and narrower), every layout: the sort, archived and place controls are in the sheet, so the bar is one row
-   (search and Filters) and the title row carries the view switch, Add preaching and New location as icons. Layouts A and C
+   (search and Filters) and the title row carries Add preaching and the view switch as icons (Rico 12-07 removed New location there). Layouts A and C
    add their own spacing in themes/browse.css. */
 @media (max-width: 640px) {
   .filters-btn { display: inline-flex; align-items: center; justify-content: center; }
-  .library .icon-wide { display: none; }
-  .library .icon-phone { display: inline-flex; }
   .library .page-head { flex-wrap: nowrap; }
   .library .page-head-actions { flex: none; flex-wrap: nowrap; }
   .library .page-head-actions .btn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; box-sizing: border-box; }

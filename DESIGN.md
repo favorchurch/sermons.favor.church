@@ -157,6 +157,8 @@ Use the shared pieces. Do not build a second version of a chooser, uploader, bre
 28. Search returns locations and sermons together, grouped, and a separate toggle switches between locations-only and everything. Rico 2026-12-05 and 2026-12-07.
 29. Covers load fast: eager for the first row, lazy below the fold, sized thumbnails. Rico 2026-12-05.
 30. Anything that needs a person to fill gaps (low-confidence locations) shows in an action list, not a silent default. Rico 2026-12-05.
+31. Every button in the phone title row is the same 44 px height, and the phone title row has no icon whose meaning is unclear (New location left it; it stays in Add preaching and on Locations). Why: "equalize height of all buttons please, especially map icon button (why is it there)?" Rico 2026-12-07.
+32. Nav icons depict the thing: Library is books on a shelf, Search is a list with a magnifier. No generic grid of boxes. Why: "ca it not be four boxes and search? come up with better icons" Rico 2026-12-07.
 
 ### Don'ts
 
