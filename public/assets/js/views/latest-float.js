@@ -3,9 +3,10 @@
 // show first and the rest load as the list is scrolled. The + button opens Add preaching on last weekend's Sunday.
 import { h } from '../dom.js';
 import { sermonHref } from '../router.js';
-import { NO_LOCATION_ID } from '../locations-model.js';
+import { NO_LOCATION_ID, visibleLibrary } from '../locations-model.js';
 import { formatWhenShort } from '../format.js';
 import { lineIcon } from './covers.js';
+import { canEdit } from '../permissions.js';
 import { latestSermons, lastWeekend, shortDay, weekendCoverage, weekendLabel } from '../latest-model.js';
 
 const PAGE = 5;
@@ -13,6 +14,7 @@ const MIN_KEY = 'sb-latest-float-min';
 const TALL_KEY = 'sb-latest-float-tall';
 let sheetOpen = false;
 let shown = PAGE;
+let initialised = false;
 
 function readMinimized(search) {
   const forced = new URLSearchParams(search || '').get('float_min');
@@ -30,17 +32,18 @@ function saveFlag(key, value) {
 
 export function latestFloat({ state, today, search = '', logWeekend }) {
   const weekend = lastWeekend(today);
-  const covered = weekendCoverage(state.events, weekend);
+  const covered = weekendCoverage(visibleLibrary(state.items, state.events, false).events, weekend);
+  const editor = canEdit(state.role);
   const missing = !covered;
   const rows = latestSermons(state.items, state.events, Infinity);
   const places = new Map((state.places || []).map(place => [place.id, place.display_name]));
   const label = weekendLabel(weekend);
   const logLabel = `Log last weekend (${label})`;
-  const statusText = missing ? `Last weekend missing (${label})` : `Last weekend logged (${shortDay(covered.preached_on)})`;
-  if (new URLSearchParams(search || '').get('float_open') === '1') sheetOpen = true;
+  const statusText = missing && editor ? `Last weekend missing (${label})` : covered ? `Last weekend logged (${shortDay(covered.preached_on)})` : `No preaching logged for ${label}`;
+  if (!initialised) { initialised = true; if (new URLSearchParams(search || '').get('float_open') === '1') sheetOpen = true; }
 
   const root = h('aside', {
-    class: 'latest-float', 'data-latest-float': '', 'data-state': missing ? 'missing' : 'covered',
+    class: 'latest-float', 'data-latest-float': '', 'data-state': covered ? 'covered' : editor ? 'missing' : 'neutral',
     'data-min': readMinimized(search) ? 'true' : 'false', 'data-tall': readTall(search) ? 'true' : 'false', 'data-open': sheetOpen ? 'true' : 'false', 'aria-label': 'Latest sermons'
   });
   const sync = () => {
@@ -52,17 +55,17 @@ export function latestFloat({ state, today, search = '', logWeekend }) {
   const minimize = value => { root.setAttribute('data-min', String(value)); saveFlag(MIN_KEY, value); sync(); (value ? restore : minimizeBtn).focus(); };
   const setSheet = value => { sheetOpen = value; sync(); if (!value) bar.focus(); };
 
-  const signal = () => h('span', { class: missing ? 'lf-dot' : 'lf-check', 'aria-hidden': 'true' }, missing ? '' : '');
+  const signal = () => (covered || editor ? h('span', { class: covered ? 'lf-check' : 'lf-dot', 'aria-hidden': 'true' }) : null);
   const plus = () => h('button', {
     type: 'button', class: 'lf-plus', 'data-action': 'log-last-weekend', 'aria-label': logLabel, title: logLabel,
     onclick: () => { setSheet(false); logWeekend(weekend.sunday); }
-  }, lineIcon('plus', 16), h('span', { class: missing ? 'lf-dot lf-dot-badge' : 'lf-check lf-check-badge', 'aria-hidden': 'true' }, missing ? '' : ''));
+  }, lineIcon('plus', 16), h('span', { class: covered ? 'lf-check lf-check-badge' : 'lf-dot lf-dot-badge', 'aria-hidden': 'true' }));
 
   const minimizeBtn = h('button', { type: 'button', class: 'lf-min', 'aria-label': 'Minimize latest sermons', title: 'Minimize', onclick: () => minimize(true) }, h('span', { class: 'lf-min-glyph', 'aria-hidden': 'true' }));
   const sheetClose = h('button', { type: 'button', class: 'lf-sheet-close', 'aria-label': 'Close latest sermons', title: 'Close', onclick: () => setSheet(false) }, lineIcon('chevronRight', 16));
   const head = h('div', { class: 'lf-head' },
     h('span', { class: 'lf-head-icon', 'aria-hidden': 'true' }, lineIcon('book', 16)),
-    h('h2', null, 'Latest sermons'), plus(), minimizeBtn, sheetClose);
+    h('h2', null, 'Latest sermons'), editor ? plus() : null, minimizeBtn, sheetClose);
 
   const sermonRow = ({ sermon, event }) => h('li', null,
     h('a', { class: 'lf-row', href: sermonHref(sermon.id, { loc: event.place_id || NO_LOCATION_ID }), title: `${sermon.title} · ${places.get(event.place_id) || 'No location'}` },
@@ -72,7 +75,7 @@ export function latestFloat({ state, today, search = '', logWeekend }) {
 
   const list = h('ol', { class: 'lf-list' }, rows.slice(0, shown).map(sermonRow));
   const more = h('li', { class: 'lf-more', 'aria-hidden': 'true' });
-  const scroller = h('div', { class: 'lf-scroll', tabindex: '0', role: 'region', 'aria-label': 'Latest sermons list' }, list);
+  const scroller = h('div', { id: 'latest-float-list', class: 'lf-scroll', tabindex: '0', role: 'region', 'aria-label': 'Latest sermons list' }, list);
   const indicate = () => {
     more.replaceChildren(shown < rows.length
       ? h('span', { class: 'lf-more-dots' }, h('i'), h('i'), h('i'))
@@ -98,7 +101,7 @@ export function latestFloat({ state, today, search = '', logWeekend }) {
   } else scroller.addEventListener('scroll', () => { if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 24) loadMore(); });
 
   const expandLabel = () => (root.getAttribute('data-tall') === 'true' ? 'Show fewer' : 'Show more');
-  const expand = h('button', { type: 'button', class: 'lf-expand', 'aria-controls': 'latest-float-panel', 'aria-expanded': String(root.getAttribute('data-tall') === 'true'),
+  const expand = h('button', { type: 'button', class: 'lf-expand', 'aria-controls': 'latest-float-list', 'aria-expanded': String(root.getAttribute('data-tall') === 'true'),
     onclick: () => {
       const tall = root.getAttribute('data-tall') !== 'true';
       root.setAttribute('data-tall', String(tall)); saveFlag(TALL_KEY, tall);

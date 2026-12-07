@@ -655,7 +655,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       newLocation: () => openLocationDialog(null, { openOnCreate: true }),
       editLocation: target => openLocationDialog(target)
     });
-    // Prototype: floating latest-sermons panel (layout from ?float=dock|pill|rail).
+    // Floating latest-sermons card (editors get the + to log last weekend).
     const float = latestFloat({ state, today: today(), search: typeof window === 'undefined' ? '' : window.location.search, logWeekend: date => openAddPreaching({ date }) });
     page.append(float);
     return page;
