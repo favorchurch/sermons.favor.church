@@ -403,7 +403,7 @@ html[data-layout="a"] .rail-toggle:focus-visible, html[data-layout="a"] .theme-n
   outline-offset: 2px;
 }
 @media (prefers-reduced-motion: no-preference) {
-  html[data-layout="a"] .theme-rail, html[data-layout="a"] main { transition: width .18s ease, margin-left .18s ease; }
+  html[data-layout="a"][data-rail-motion] .theme-rail, html[data-layout="a"][data-rail-motion] main { transition: width .18s ease, margin-left .18s ease; }
 }
 
 /* Layout C: horizontal icon-only top bar */

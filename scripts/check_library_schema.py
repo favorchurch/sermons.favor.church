@@ -35,8 +35,20 @@ M = "INSERT INTO place_merges(id,workspace_id,source_place_id,source_display_nam
 c.execute(M, ('m1', 'w1', 'x1', 'Old', 'p1', 0))
 expect_block(M, ('m2', 'w1', 'x1', 'Old', 'p2', 0))  # one merge per source
 expect_block(M, ('m3', 'w1', 'p2', 'Main', 'p2', 0))  # self merge
+c.execute("INSERT INTO sermons(id,workspace_id,title) VALUES('s2','w1','S2'),('s3','w1','S3')")
+SM = "INSERT INTO sermon_merges(id,workspace_id,source_sermon_id,target_sermon_id,plan_json,moved_version_count,moved_event_count,moved_reference_count) VALUES(?,?,?,?,?,0,0,0)"
+c.execute(SM, ('sm1', 'w1', 's2', 's1', '{}'))
+expect_block(SM, ('sm2', 'w1', 's2', 's3', '{}'))         # one active merge per source
+expect_block(SM, ('sm3', 'w1', 's3', 's3', '{}'))         # self merge
+expect_block(SM, ('sm4', 'w1', 's3', 's1', 'not json'))   # plan must be JSON
+expect_block(SM, ('sm5', 'w2', 's3', 's1', '{}'))         # cross-workspace FK
+expect_block(SM, ('sm6', 'w1', 'nope', 's1', '{}'))       # the source row must exist
+c.execute("UPDATE sermon_merges SET unmerged_at=CURRENT_TIMESTAMP WHERE id='sm1'")
+c.execute(SM, ('sm7', 'w1', 's2', 's3', '{}'))            # after an unmerge the source can be merged again
+expect_block("UPDATE sermon_merges SET unmerged_by_account_id='u1' WHERE id='sm7'")  # an unmerger needs an unmerge time
 c.execute("DELETE FROM sermons WHERE id='s1'")
 assert c.execute('SELECT COUNT(*) FROM sermon_scripture_refs').fetchone()[0] == 0, 'refs must cascade'
-assert blocked == 6, blocked
+assert c.execute('SELECT id FROM sermon_merges').fetchall() == [('sm7',)], 'a deleted sermon takes its merge records with it'
+assert blocked == 12, blocked
 assert c.execute('PRAGMA foreign_key_check').fetchall() == []
 print('Library schema verified; invalid writes blocked:', blocked)

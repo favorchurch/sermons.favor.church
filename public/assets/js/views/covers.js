@@ -105,6 +105,12 @@ const LINE_ICONS = {
     ['path', { d: 'M12 20h9' }],
     ['path', { d: 'M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z' }]
   ],
+  merge: [
+    ['circle', { cx: '6', cy: '5', r: '2' }],
+    ['circle', { cx: '18', cy: '17', r: '2' }],
+    ['path', { d: 'M6 7v4a4 4 0 0 0 4 4h6' }],
+    ['path', { d: 'M6 7v12' }]
+  ],
   archive: [
     ['rect', { x: '3', y: '4', width: '18', height: '4', rx: '1' }],
     ['path', { d: 'M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8' }],

@@ -10,18 +10,32 @@ import { coverArt, lineIcon, locationMiniArt, sermonMiniArt } from './covers.js'
 import { archivedSwitch, viewSwitcher } from './library.js';
 import { emptyState } from './states.js';
 
+/** Whether the sermon has stored PDF notes at all. It is about the sermon, not the version a given date used. */
 function notesIndicator(row) {
   if (!row.hasNotes) return h('span', { class: 'muted' }, '—');
-  return h('span', { class: 'notes-badge', title: 'A PDF is stored for this sermon' },
-    lineIcon('file', 14), 'PDF notes');
+  return h('span', { class: 'notes-badge', title: 'A PDF of this sermon\'s notes is stored. It is not necessarily the version used on each date.' },
+    lineIcon('file', 14), 'Sermon PDF notes');
 }
 
-function datesList(row) {
+/**
+ * One line per occasion: its date and the version used that day. The pair shares a grid row, so a version name that wraps
+ * stays beside its own date and never reads as the next date's version.
+ */
+function occasionsList(row) {
   if (!row.events.length) return h('span', { class: 'muted' }, 'No preaching date yet');
-  return h('div', { class: 'dates-stack' },
-    ...row.events.map(event => h('span', { class: 'date-entry' },
-      formatWhen(event.preached_on, event.date_precision),
-      event.date_precision === 'needs_review' ? [' ', h('span', { class: 'pill pill-warn' }, 'Needs review')] : null)));
+  return h('div', { class: 'dates-stack occasions' },
+    ...row.events.map(event => h('div', { class: 'occasion' },
+      h('span', { class: 'date-entry' },
+        formatWhen(event.preached_on, event.date_precision),
+        event.date_precision === 'needs_review' ? [' ', h('span', { class: 'pill pill-warn' }, 'Needs review')] : null),
+      h('span', { class: 'version-entry', 'data-version-used': '' },
+        event.version_label || h('span', { class: 'muted' }, 'No version')))));
+}
+
+/** One line for rows and cards: the distinct versions used here, or nothing when no occasion names one. */
+function versionSummary(row) {
+  const labels = [...new Set(row.events.map(event => event.version_label).filter(Boolean))];
+  return labels.length ? `Version: ${labels.join(', ')}` : '';
 }
 
 /** Edit sermon from a history row or card: the editor opens over this view, never in Settings. */
@@ -35,7 +49,7 @@ function editSermonButton(row, editSermon) {
 }
 
 function historyTable(rows, locId, { navigate, editSermon }) {
-  const head = ['Sermon', 'Scripture', 'Dates preached here', 'Times here', 'Notes', ...(editSermon ? ['Actions'] : [])];
+  const head = ['Sermon', 'Scripture', 'Dates and version used', 'Times here', 'Sermon notes', ...(editSermon ? ['Actions'] : [])];
   return h('div', { class: 'table-wrap' },
     h('table', { class: 'sermon-table history-table' },
       h('caption', { class: 'sr-only' }, 'Preaching history'),
@@ -53,9 +67,9 @@ function historyTable(rows, locId, { navigate, editSermon }) {
           h('a', { class: 'row-title-link', href }, row.sermon.title),
           row.sermon.archived_at ? [' ', h('span', { class: 'pill pill-warn' }, 'Archived')] : null),
         h('td', { 'data-label': 'Scripture' }, row.sermon.scripture_references?.join('; ') || '—'),
-        h('td', { 'data-label': 'Dates preached here', class: 'tabular' }, datesList(row)),
+        h('td', { 'data-label': 'Dates and version used' }, occasionsList(row)),
         h('td', { 'data-label': 'Times here', class: 'num tabular' }, String(row.countHere)),
-        h('td', { 'data-label': 'Notes' }, notesIndicator(row)),
+        h('td', { 'data-label': 'Sermon notes' }, notesIndicator(row)),
         editSermon ? h('td', { 'data-label': 'Actions', class: 'actions-cell' }, editSermonButton(row, editSermon)) : null);
       }))));
 }
@@ -67,7 +81,7 @@ function historyQuickRows(rows, locId) {
       const dateText = row.events.length
         ? row.events.map(e => formatWhenShort(e.preached_on, e.date_precision)).join(' · ')
         : 'No preaching date yet';
-      const sub = [row.sermon.scripture_references?.join('; '), dateText].filter(Boolean).join(' · ');
+      const sub = [row.sermon.scripture_references?.join('; '), dateText, versionSummary(row)].filter(Boolean).join(' · ');
       return h('li', null,
         h('a', { class: 'quick-row history-quick-row', href },
           sermonMiniArt(row.sermon),
@@ -94,7 +108,8 @@ function historyCovers(rows, locId, { editSermon } = {}) {
           h('h3', null, h('a', { class: 'card-link', href }, sermon.title)),
           sermon.scripture_references?.length ? h('p', { class: 'card-scripture' }, sermon.scripture_references.join(' · ')) : null,
           h('p', { class: 'card-meta' }, lastText),
-          h('p', { class: 'card-meta' }, `${plural(row.countHere, 'preaching')} here`, row.hasNotes ? ' · PDF notes' : ''),
+          h('p', { class: 'card-meta' }, `${plural(row.countHere, 'preaching')} here`, row.hasNotes ? ' · Sermon PDF notes' : ''),
+          versionSummary(row) ? h('p', { class: 'card-meta' }, versionSummary(row)) : null,
           sermon.archived_at ? h('span', { class: 'pill pill-warn' }, 'Archived') : null,
           editSermon ? editSermonButton(row, editSermon) : null));
     }));

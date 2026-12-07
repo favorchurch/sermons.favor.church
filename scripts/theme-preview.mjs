@@ -15,9 +15,11 @@ const LAYOUTS = ['a', 'c', 'original'];
 // The preview session never expires (9999-12-31). A full visual capture can run for over an hour, and a session that
 // lapsed mid-run would send every later state to the sign-in screen.
 export const PREVIEW_SESSION_EXPIRES_AT = 253402300799;
-export const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'slow', 'denied', 'blank', 'save-error', 'fresh', 'many'];
+export const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'editor', 'slow', 'denied', 'blank', 'save-error', 'fresh', 'many'];
+/** These fixtures start from the seeded data on every page load, so a write captured at one width can be captured again at the next. */
+const RESETTING_FIXTURES = ['slow', 'fresh', 'editor'];
 /** The slow fixture holds every write for this long, so the pending state of a form can be captured. */
-const SLOW_WRITE_MS = 3500;
+export const SLOW_WRITE_MS = 3500;
 // A 1x1 sage PNG: the preview's one seeded location thumbnail (stretched by the covers).
 const PREVIEW_THUMBNAIL = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
 // A 16x16 moss-to-gold PNG that ?preview_file=thumb-valid offers as a freshly chosen upload.
@@ -110,6 +112,13 @@ window.fetch = (input, init) => {
 };
 `;
 
+const SERMON_MERGE = /^\/api\/workspaces\/[^/]+\/sermons\/[^/]+\/merge\/?$/;
+/** True for the dry-run POST that previews a sermon merge (`dry_run: true`), which writes nothing. */
+export function isSermonMergePreview(method, pathname, body) {
+  if (method !== 'POST' || !SERMON_MERGE.test(pathname)) return false;
+  try { return JSON.parse(body?.toString('utf8') ?? '').dry_run === true; } catch { return false; }
+}
+
 export function parseArgs(args) {
   const options = { port: 4181, signedOut: false, layout: 'a', empty: false };
   for (let i = 0; i < args.length; i++) {
@@ -159,7 +168,7 @@ export async function createPreviewServer(options = {}) {
 
   async function openFixture(store, layout) {
     const db = new DatabaseMock();
-    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store === 'blank', many: store === 'many', role: store === 'viewer' ? 'viewer' : 'owner' });
+    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store === 'blank', many: store === 'many', role: ['viewer', 'editor'].includes(store) ? store : 'owner' });
     const token = randomToken();
     db.execute('INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES (?,?,?)', [await sha256(token), PREVIEW_OWNER.id, PREVIEW_SESSION_EXPIRES_AT]);
     const bucket = memoryBucket();
@@ -185,7 +194,7 @@ export async function createPreviewServer(options = {}) {
   const primary = await openFixture(defaultStore, settings.layout);
   const stores = new Map([[defaultStore, primary]]);
   const fixtureFor = (name, layout) => {
-    const store = ['empty', 'no-workspace', 'viewer', 'slow', 'blank', 'fresh', 'save-error', 'many'].includes(name) ? name : defaultStore;
+    const store = ['empty', 'no-workspace', 'viewer', 'editor', 'slow', 'blank', 'fresh', 'save-error', 'many'].includes(name) ? name : defaultStore;
     if (!stores.has(store)) stores.set(store, openFixture(store, layout));
     return stores.get(store);
   };
@@ -238,7 +247,8 @@ export async function createPreviewServer(options = {}) {
       // The slow fixture starts from fresh data on each page load, so a save captured at one size can be captured again
       // at the next (a second "Saved Hall" would otherwise be a duplicate name).
       // The fresh fixture does the same without the delay, so a completed save that takes several writes is captured quickly.
-      if (incoming.method === 'GET' && url.pathname === '/' && (queryFixture === 'slow' || queryFixture === 'fresh') && stores.has(queryFixture)) {
+      // The editor fixture does too: an Editor's merge is captured to its end, then again at the next width.
+      if (incoming.method === 'GET' && url.pathname === '/' && RESETTING_FIXTURES.includes(queryFixture) && stores.has(queryFixture)) {
         const old = stores.get(queryFixture);
         stores.delete(queryFixture);
         // Close the replaced database once any slow write still running against it has finished.
@@ -273,10 +283,16 @@ export async function createPreviewServer(options = {}) {
         if (fixtureName === 'denied') return outgoing.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ error: 'forbidden' }));
       }
 
+      const chunks = [];
+      for await (const chunk of incoming) chunks.push(chunk);
+      const body = chunks.length ? Buffer.concat(chunks) : undefined;
+
       // The save-error fixture fails every API write (except saving the layout choice) with a server error before it
       // reaches the database, so a form's save-failure message can be captured. It also has its own copy of the data.
+      // A sermon merge's dry-run preview is only a read, so it still works: the Merge into… dialog can show its preview
+      // and then fail on the confirm, which leaves the confirm button usable for another try.
       if (fixtureName === 'save-error' && !['GET', 'HEAD'].includes(incoming.method) && url.pathname.startsWith('/api/')
-        && !(incoming.method === 'PATCH' && url.pathname === '/api/me')) {
+        && !(incoming.method === 'PATCH' && url.pathname === '/api/me') && !isSermonMergePreview(incoming.method, url.pathname, body)) {
         return outgoing.writeHead(500, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ error: 'preview_error' }));
       }
 
@@ -284,9 +300,6 @@ export async function createPreviewServer(options = {}) {
         return outgoing.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(LOADING_STUB);
       }
 
-      const chunks = [];
-      for await (const chunk of incoming) chunks.push(chunk);
-      const body = chunks.length ? Buffer.concat(chunks) : undefined;
       const request = new Request(origin + incoming.url, { method: incoming.method, headers, body });
       if (fixtureName === 'slow' && incoming.method !== 'GET' && incoming.method !== 'HEAD' && url.pathname.startsWith('/api/workspaces/')) await new Promise(done => setTimeout(done, SLOW_WRITE_MS));
       const response = await handleRequest(request, env(fixture));
