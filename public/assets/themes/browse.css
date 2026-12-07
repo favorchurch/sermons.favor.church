@@ -1477,3 +1477,50 @@ html[data-layout="a"] .manage-footnote, html[data-layout="c"] .manage-footnote {
     animation: none;
   }
 }
+
+/* Library controls on a phone (640px and narrower) in layouts A and C. These come after the theme rules above so they win ties;
+   app.css holds the same behaviour for every layout. One row holds the search box and the Filters button, the sort, archived
+   and place controls live in the sheet, and the title row carries the view switch and Add preaching, so the first location
+   starts near the top of the screen. */
+html[data-layout="a"] .filter-bar .filter-right:empty, html[data-layout="c"] .filter-bar .filter-right:empty { display: none; }
+html[data-layout="a"] .filter-places:empty, html[data-layout="c"] .filter-places:empty { display: none; }
+html[data-layout="a"] .view-switcher.segmented, html[data-layout="c"] .view-switcher.segmented { width: auto; flex: none; }
+html[data-layout="a"] .view-switcher.segmented button, html[data-layout="c"] .view-switcher.segmented button { flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; }
+html[data-layout="a"] .view-switcher.segmented button:focus-visible, html[data-layout="c"] .view-switcher.segmented button:focus-visible { outline: 3px solid var(--theme-accent-strong); outline-offset: -3px; }
+html[data-layout="a"] .library .filters-btn, html[data-layout="c"] .library .filters-btn { border-color: var(--browse-edge); border-radius: 6px; background: var(--theme-paper); color: var(--theme-text); font-size: 14px; }
+html[data-layout="a"] .filter-sheet, html[data-layout="c"] .filter-sheet { background: var(--theme-paper); color: var(--theme-text); }
+html[data-layout="a"] .filter-sheet .select, html[data-layout="c"] .filter-sheet .select { width: 100%; min-height: 44px; font-size: 16px; }
+/* Locations to complete (a link the Library shows editors) folds under the page title on a phone, so it costs no row and the
+   first location card stays in the top quarter. The label shortens to "To complete" (the link keeps its full aria-label), the
+   pin goes, the count badge stays, and ::after keeps the tap area at 26px. */
+@media (max-width: 640px) {
+  html[data-layout="a"] .library, html[data-layout="c"] .library { position: relative; }
+  html[data-layout="a"] .library .page-head, html[data-layout="c"] .library .page-head { min-height: 46px; }
+  html[data-layout="a"] .library .page-head-left, html[data-layout="c"] .library .page-head-left { align-self: flex-start; }
+  html[data-layout="a"] .library .complete-row, html[data-layout="c"] .library .complete-row { position: absolute; top: 28px; left: 0; padding: 0; }
+  html[data-layout="a"] .library .complete-link, html[data-layout="c"] .library .complete-link { position: relative; min-height: 18px; height: 18px; padding: 0; gap: 4px; border: 0; background: none; font-size: 13px; }
+  html[data-layout="a"] .library .complete-link::after, html[data-layout="c"] .library .complete-link::after { content: ""; position: absolute; inset: -4px -4px -4px 0; }
+  html[data-layout="a"] .library .complete-link .ic, html[data-layout="c"] .library .complete-link .ic { display: none; }
+  html[data-layout="a"] .library .complete-link > span:not(.complete-count), html[data-layout="c"] .library .complete-link > span:not(.complete-count) { display: none; }
+  html[data-layout="a"] .library .complete-link::before, html[data-layout="c"] .library .complete-link::before { content: "To complete"; }
+}
+
+@media (max-width: 640px) {
+  html[data-layout="a"] main:has(> .library), html[data-layout="c"] main:has(> .library) { padding-top: 8px; }
+  html[data-layout="a"] main:has(> .library) > .workspace-bar, html[data-layout="c"] main:has(> .library) > .workspace-bar { flex-wrap: nowrap; gap: 8px; margin-bottom: 2px; }
+  html[data-layout="a"] main:has(> .library) > .workspace-bar .workspace-bar-id, html[data-layout="c"] main:has(> .library) > .workspace-bar .workspace-bar-id { flex: 1 1 auto; min-width: 0; }
+  html[data-layout="a"] main:has(> .library) > .workspace-bar .workspace-bar-id strong, html[data-layout="c"] main:has(> .library) > .workspace-bar .workspace-bar-id strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  html[data-layout="a"] main:has(> .library) > .workspace-bar .workspace-toggle, html[data-layout="c"] main:has(> .library) > .workspace-bar .workspace-toggle { min-height: 32px; }
+  html[data-layout="a"] .library .page-head, html[data-layout="c"] .library .page-head { flex-wrap: nowrap; gap: 8px; margin: 0 0 4px; padding: 0; border-bottom: 0; }
+  html[data-layout="a"] .library .page-head-left, html[data-layout="c"] .library .page-head-left { flex: 1 1 auto; min-width: 0; }
+  html[data-layout="a"] .library .page-title, html[data-layout="c"] .library .page-title { font-size: 22px; }
+  html[data-layout="a"] .library .page-head-actions, html[data-layout="c"] .library .page-head-actions { flex: none; flex-wrap: nowrap; gap: 8px; }
+  html[data-layout="a"] .library .page-head-actions .btn, html[data-layout="c"] .library .page-head-actions .btn { width: 44px; min-width: 44px; padding: 0; }
+  html[data-layout="a"] .library .page-head-actions .btn-quiet, html[data-layout="c"] .library .page-head-actions .btn-quiet { border-color: var(--control-edge); background: var(--paper); }
+  html[data-layout="a"] .library .filter-search .input, html[data-layout="c"] .library .filter-search .input { font-size: 14px; padding-left: 34px; padding-right: 8px; }
+  html[data-layout="a"] .library .filters-btn, html[data-layout="c"] .library .filters-btn { padding: 0 10px; font-size: 14px; }
+  html[data-layout="a"] .library .filter-bar, html[data-layout="c"] .library .filter-bar { margin: 0 0 8px; padding: 0; border-top: 0; flex-wrap: nowrap; }
+  html[data-layout="a"] .library .filter-left, html[data-layout="c"] .library .filter-left { flex-wrap: nowrap; width: 100%; }
+  html[data-layout="a"] .library .filter-search, html[data-layout="c"] .library .filter-search { flex: 1 1 0; min-width: 0; max-width: none; }
+  html[data-layout="a"] .library .results-meta, html[data-layout="c"] .library .results-meta { margin-bottom: 8px; gap: 6px; }
+}

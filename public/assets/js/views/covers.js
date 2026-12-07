@@ -110,6 +110,16 @@ const LINE_ICONS = {
     ['path', { d: 'M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8' }],
     ['path', { d: 'M10 12h4' }]
   ],
+  sliders: [
+    ['path', { d: 'M4 7h16' }],
+    ['path', { d: 'M4 17h16' }],
+    ['circle', { cx: '9', cy: '7', r: '2.6' }],
+    ['circle', { cx: '15', cy: '17', r: '2.6' }]
+  ],
+  close: [
+    ['path', { d: 'm6 6 12 12' }],
+    ['path', { d: 'M18 6 6 18' }]
+  ],
   rows: [
     ['path', { d: 'M4 6h16' }],
     ['path', { d: 'M4 12h16' }],

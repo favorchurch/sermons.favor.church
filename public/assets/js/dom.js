@@ -24,7 +24,7 @@ export const mount = (root, ...nodes) => root.replaceChildren(...nodes.flat(Infi
 let counter = 0;
 export const uid = prefix => `${prefix}-${++counter}`;
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+export const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** Where Tab should land to keep focus inside a dialog, or null to let the browser move it normally. */
 export function wrapFocus(index, count, shift) {
