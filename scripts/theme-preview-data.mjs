@@ -88,6 +88,9 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
     [uuid(++eventSeq), workspaces[0].id, firstSermon, firstVersion, placeId('Riverbend Chapel'), '2026-01-11', 'New Year Sunday']);
   db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision,occasion) VALUES (?,?,?,?,?,?,'exact',?)",
     [uuid(++eventSeq), workspaces[0].id, firstSermon, firstVersion, placeId('Lakeside Hall'), '2026-08-23', 'Guest Sunday']);
+  // Seeds and Soil (preached only at Riverbend Chapel) carries a Riverbend tag, so searching "riverbend" in the Library
+  // finds a location and a sermon at once. A place filter outside Asia still leaves no match for it.
+  db.execute('UPDATE sermons SET tags_json = ? WHERE workspace_id = ? AND title = ?', [JSON.stringify(['Riverbend']), workspaces[0].id, 'Seeds and Soil']);
   // Sermon 1 also has stored PDF notes, so its history rows show the PDF notes indicator.
   db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,r2_object_key,indexing_state) VALUES (?,?,?,'PDF notes','pdf',?,'not_indexed')",
     ['e1000000-0000-4000-8000-000000000101', workspaces[0].id, firstSermon, PREVIEW_PDF_KEY]);

@@ -5,6 +5,7 @@ import { closeOpenDialogs, h, mount, rememberFocus, restoreFocus } from './dom.j
 import { ApiError, describeError } from './api.js';
 import { applyLayout, isLayout, LAYOUT_LABELS, readLayoutCookie } from './layout.js';
 import { createLibraryClient } from './data.js';
+import { createLibrarySearch } from './library-search.js';
 import {
   LIBRARY_HREF, libraryHref, parseRoute, hrefFor, locationHref, sermonHref, notesHref, cleanQuery, hasLibraryView, hasSearchScope
 } from './router.js';
@@ -30,7 +31,7 @@ import {
 // Pages whose heading stays on screen while their data loads.
 const LOADING_TITLES = { library: 'Library', locations: 'Locations' };
 
-export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, replaceHash = setHash, today, navigate, initialLayout, scrollToTop, prefs = createPrefs({ api }) }) {
+export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, replaceHash = setHash, today, navigate, initialLayout, scrollToTop, prefs = createPrefs({ api }), searchDelay }) {
   const savedLayout = prefs.get('layout');
   const bootLayout = isLayout(savedLayout) ? savedLayout : isLayout(initialLayout) ? initialLayout : readLayoutCookie();
   const state = {
@@ -52,6 +53,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   };
   loadViewPrefs();
   let client = null;
+  let sermonSearch = null; // the Library search box's sermon stage; one per workspace, kept while the page is rebuilt
   let detail = null;
   let search = null; // { key, scope, quick, deep } for the search page; each stage is { phase, data?, error? }
   let notes = null; // the same, for a sermon's Find in notes tab
@@ -127,6 +129,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     const current = state.workspaces.find(w => w.id === state.workspaceId);
     state.role = current ? current.role : null;
     client = createLibraryClient(api, state.workspaceId);
+    sermonSearch = createLibrarySearch({ client, delay: searchDelay });
     renderHeader();
     render();
     const requested = state.workspaceId;
@@ -285,13 +288,16 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
 
   /** Reload lists after a write without a loading screen. A failed refresh is reported, not fatal. */
   let refreshSeq = 0;
-  async function refreshLibrary(failure = 'Saved, but the list could not be refreshed. Reload the page to see the latest.') {
+  async function refreshLibrary(failure = 'Saved, but the list could not be refreshed. Reload the page to see the latest.', { keepSearch = false } = {}) {
     const seq = ++refreshSeq;
     const workspaceId = state.workspaceId;
     try {
       const library = await client.loadLibrary({ includeArchived: state.includeArchived });
       // A newer refresh, or a switch to another workspace, makes this answer stale.
-      if (seq === refreshSeq && workspaceId === state.workspaceId) setLibrary(library);
+      if (seq === refreshSeq && workspaceId === state.workspaceId) {
+        setLibrary(library);
+        if (!keepSearch) sermonSearch?.reset(); // a write may have changed what a held sermon search found
+      }
     } catch {
       toast(failure);
     }
@@ -305,7 +311,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     announce(on ? 'Archived sermons included.' : 'Archived sermons hidden.');
     render();
     // Nothing was saved here, so a failed reload says what could not be fetched.
-    await refreshLibrary('The counts could not be reloaded. Reload the page to see the latest.');
+    await refreshLibrary('The counts could not be reloaded. Reload the page to see the latest.', { keepSearch: true });
     if (state.includeArchived === on) render();
   }
 
@@ -623,7 +629,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     }
     state.locationFilters = { ...NO_FILTERS, ...route.filters };
     return libraryPage({
-      state, client, view: route.view, announce, setHash,
+      state, client, view: route.view, announce, setHash, sermonSearch,
       setLocationView, setLocationFilters, setIncludeArchived,
       addPreaching: () => openAddPreaching(),
       newSermon: () => openNewSermon(),
@@ -685,5 +691,5 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     } else restoreFocus(root, focused);
   }
 
-  return { start, render, state, idle };
+  return { start, render, state, idle, refreshLibrary };
 }

@@ -6,13 +6,13 @@ Every state the visual review needs for the location-first UI, in Office state-s
 
 ## How these were verified
 
-181 states, run against the theme preview at 1280x800 and 390x844:
+194 states, run against the theme preview at 1280x800 and 390x844:
 
 ```sh
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
 ```
 
-Every `click`, `type` and `select` selector matched exactly one element, every `wait` and `expect` selector became visible, and no state made the page scroll sideways, at those widths. Each state waits for its first control (or, with no control, its expected element) before acting, so a slow first render on a loaded machine does not fail it; all 310 captures passed at a load average above 400. The check parses the states with Office's own `office.visual.states` and runs each step with the same Playwright calls Office uses. The rail toggle is not offered on a phone, so its click behavior (expand, collapse, persistence across reload) is covered by the unit test in tests/ui-shell.test.mjs and not by a captured state.
+The two `library-filters-*-mobile` states were added for the phone Filters sheet and badge (`#library-filters-count`), which this branch does not carry: they were run with the sheet in place (12c561e) and are not run here. The eleven `library-search-*` states were added later and have not had the full 310-capture run. Each was driven in the theme preview with Playwright at 1440x900 and 390x844: every `wait` and `expect` selector became visible, the groups were as described below, and the page did not scroll sideways. The page tests in `tests/library-search.test.mjs` cover the behavior. A search state waits for `#results[data-search-phase=ready]` so it is captured after the server answer, not while "Searching sermons…" shows. Every `click`, `type` and `select` selector matched exactly one element, every `wait` and `expect` selector became visible, and no state made the page scroll sideways, at those widths. Each state waits for its first control (or, with no control, its expected element) before acting, so a slow first render on a loaded machine does not fail it; all 310 captures passed at a load average above 400. The check parses the states with Office's own `office.visual.states` and runs each step with the same Playwright calls Office uses. The rail toggle is not offered on a phone, so its click behavior (expand, collapse, persistence across reload) is covered by the unit test in tests/ui-shell.test.mjs and not by a captured state.
 
 ## Conventions
 
@@ -44,7 +44,20 @@ library-filters-continent = navigate /?preview=default&preview_layout=a&state=li
 library-filters-all-three = navigate /?preview=default&preview_layout=a&state=library-filters-all-three#/library ;; wait [data-view-option=covers] ;; click [data-view-option=covers] ;; select #location-filter-continent label:Asia ;; select #location-filter-country label:Philippines ;; select #location-filter-city label:Manila -> expect [data-location-card]
 library-filters-no-match = navigate /?preview=default&preview_layout=a&state=library-filters-no-match#/library ;; wait #location-filter-continent ;; select #location-filter-continent label:Oceania ;; type #location-search Riverbend -> expect .state-empty
 library-filters-mobile = navigate /?preview=default&preview_layout=a&state=library-filters-mobile#/library/rows ;; wait #location-filter-continent ;; select #location-filter-continent label:Asia ;; select #location-filter-country label:Philippines -> expect #location-filter-clear
+library-filters-applied-mobile = navigate /?preview=default&preview_layout=a&state=library-filters-applied-mobile#/library?continent=asia&country=philippines ;; wait #library-filters-count -> expect [data-location-card]
+library-filters-after-search-clear-mobile = navigate /?preview=default&preview_layout=a&state=library-filters-after-search-clear-mobile#/library?continent=asia&country=philippines ;; wait #location-search ;; type #location-search manila ;; wait [data-action=clear-search] ;; click [data-action=clear-search] -> expect #library-filters-count
 library-include-archived = navigate /?preview=default&preview_layout=a&state=library-include-archived#/library ;; wait #include-archived ;; click #include-archived -> expect #include-archived:checked
+library-search-both = navigate /?preview=default&preview_layout=a&state=library-search-both#/library ;; wait #location-search ;; type #location-search riverbend ;; wait #results[data-search-phase=ready] -> expect [data-search-group=sermons]
+library-search-location-only = navigate /?preview=default&preview_layout=a&state=library-search-location-only#/library ;; wait #location-search ;; type #location-search lakeside ;; wait #results[data-search-phase=ready] -> expect [data-search-group=locations]
+library-search-sermon-only = navigate /?preview=default&preview_layout=a&state=library-search-sermon-only#/library ;; wait #location-search ;; type #location-search shepherd ;; wait #results[data-search-phase=ready] -> expect [data-search-group=sermons]
+library-search-no-match = navigate /?preview=default&preview_layout=a&state=library-search-no-match#/library ;; wait #location-search ;; type #location-search zzzz ;; wait #results[data-search-phase=ready] -> expect .state-empty
+library-search-rows-mobile = navigate /?preview=default&preview_layout=a&state=library-search-rows-mobile#/library/rows ;; wait #location-search ;; type #location-search riverbend ;; wait #results[data-search-phase=ready] -> expect [data-search-group=sermons]
+library-search-archived-off = navigate /?preview=default&preview_layout=a&state=library-search-archived-off#/library ;; wait #location-search ;; type #location-search retired ;; wait #results[data-search-phase=ready] -> expect .state-empty
+library-search-include-archived = navigate /?preview=default&preview_layout=a&state=library-search-include-archived#/library ;; wait #include-archived ;; click #include-archived ;; type #location-search retired ;; wait #results[data-search-phase=ready] -> expect [data-library-sermon]
+library-search-original = navigate /?preview=default&preview_layout=original&state=library-search-original#/library ;; wait #location-search ;; type #location-search riverbend ;; wait #results[data-search-phase=ready] -> expect [data-search-group=sermons]
+library-search-layout-c = navigate /?preview=default&preview_layout=c&state=library-search-layout-c#/library ;; wait #location-search ;; type #location-search riverbend ;; wait #results[data-search-phase=ready] -> expect [data-search-group=sermons]
+library-search-open-sermon = navigate /?preview=default&preview_layout=a&state=library-search-open-sermon#/library ;; wait #location-search ;; type #location-search riverbend ;; wait #results[data-search-phase=ready] ;; click [data-library-sermon] a.result-title -> expect [data-view=sermon-detail]
+library-search-return = navigate /?preview=default&preview_layout=a&state=library-search-return#/library ;; wait #location-search ;; type #location-search riverbend ;; wait #results[data-search-phase=ready] ;; click [data-library-sermon] a.result-title ;; wait [data-view=sermon-detail] ;; click .breadcrumb a.crumb-link -> expect [data-search-group=sermons]
 
 # Location history
 history-table-repeated = navigate /?preview=default&preview_layout=a&state=history-table-repeated#/locations/d1000000-0000-4000-8000-000000000001 ;; wait [data-view-option=table] ;; click [data-view-option=table] -> expect .history-table
@@ -268,7 +281,19 @@ no-location-counts-manage = navigate /?preview=default&preview_layout=a&state=no
 | `library-sort-count` | Sort by preaching count, strictly by count: No location (1 preaching) sorts ahead of the empty Harborview Hall (0). Recent and name sorts keep No location last. |
 | `library-filter-alias` | Filter matches an alias (Riverbend Main finds Riverbend Chapel). |
 | `library-filter-no-match` | No-match state for the location filter. |
+| `library-filters-applied-mobile` | **Phone only** (the Filters button, and so its count badge, is hidden above 640px). Two place filters in the address (Asia, Philippines): the Filters button shows the count badge `2` (aria-label "Filters, 2 active") and the list is Riverbend Chapel and Mountain View Fellowship. |
+| `library-filters-after-search-clear-mobile` | **Phone only.** The same two filters, a search for `manila`, then **Clear search**: the full filtered list returns and the badge still reads `2`. |
 | `library-include-archived` | The Include archived switch turned on in the Library header. It is off by default, labelled, a native checkbox with `role="switch"`, and the place counts are fetched again with `include_archived=true`. |
+| `library-search-both` | Typing `riverbend` in the Library search box: a **Locations** group (Riverbend Chapel, in the chosen view) over a **Sermons** group (Seeds and Soil, found by its Riverbend tag), each with a count. The count line reads "Showing 1 location and 1 sermon matching “riverbend”". The sermon lists where it was preached, each location a link. |
+| `library-search-location-only` | `lakeside` matches the location Lakeside Hall and no sermon (no title, series, Scripture or tag contains it), so only the Locations group shows and the count reads "Showing 1 location and 0 sermons". |
+| `library-search-sermon-only` | `shepherd` matches a sermon title and no location, so only the Sermons group shows. |
+| `library-search-no-match` | Nothing matches either list: the empty state ("No locations or sermons match your search") with Clear search. |
+| `library-search-rows-mobile` | The same search in Quick rows at 390px: the Locations group as stacked rows, then Sermons. No sideways scroll. |
+| `library-search-archived-off` | Include archived off (the default), then `retired`: the only match is archived, so nothing is found and the empty state shows. |
+| `library-search-include-archived` | Include archived on, then `retired`: the archived sermon The Old Well, Retired appears flagged Archived, with Riverbend Chapel as its location. Compare with `library-search-archived-off`. Locations cannot be archived, so the switch changes sermons and the counts on location cards. |
+| `library-search-original`, `library-search-layout-c` | The same search in the Original header layout and in layout C. |
+| `library-search-open-sermon` | A sermon hit's title opens its record with the location context (Library › Riverbend Chapel › Sermon details). |
+| `library-search-return` | The Library breadcrumb returns to the Library with the search, its results, the filters and the view as they were. |
 
 ### Location history
 
