@@ -49,10 +49,14 @@ function keepRoom(root) {
   if (!win?.matchMedia || !win.requestAnimationFrame) return;
   const desktop = win.matchMedia('(min-width: 761px)');
   let frame = 0;
+  let mounted = false;
   const measure = () => {
     frame = 0;
     const page = root.parentElement;
+    // The float left the page (another route or a newer render): stop following it.
+    if (mounted && !root.isConnected) { stop(); return; }
     if (!page || !root.isConnected) return;
+    mounted = true;
     // The Library page and the workspace bar above it each get their own room. Both are border-box, so their outer edge
     // does not move when the room (padding) changes: no feedback loop.
     const floatLeft = root.getBoundingClientRect().left;
@@ -71,7 +75,8 @@ function keepRoom(root) {
   let watched = false;
   const watchContainer = () => { const host = root.parentElement?.parentElement; if (host && !watched) { observer?.observe(host); watched = true; } };
   win.requestAnimationFrame(watchContainer);
-  stopRoom = () => { observer?.disconnect(); win.removeEventListener('resize', schedule); if (frame) win.cancelAnimationFrame?.(frame); stopRoom = null; };
+  const stop = () => { observer?.disconnect(); win.removeEventListener('resize', schedule); if (frame) win.cancelAnimationFrame?.(frame); if (stopRoom === stop) stopRoom = null; };
+  stopRoom = stop;
 }
 
 export function latestFloat({ state, today, search = '', logWeekend }) {
