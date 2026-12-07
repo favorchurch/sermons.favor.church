@@ -6,7 +6,7 @@ colors:
   paper: "#ffffff"
   panel: "#f1f5ed"
   ink: "#26392c"
-  muted: "#5a6b5e"
+  muted: "#526456"
   accent: "#476b51"
   accent-strong: "#335a3e"
   accent-soft: "#e9f1e7"
