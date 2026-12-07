@@ -38,21 +38,12 @@ function iconNav(route, className = 'theme-nav', extra = null, id = null) {
 }
 
 /** Expand or collapse the side rail. A real button with a state, so the keyboard and a screen reader get the same control. */
-function railToggle(navId, layoutSwitch = null) {
+function railToggle(navId) {
   const button = withTip(h('button', { type: 'button', class: 'nav-icon-btn rail-toggle', 'data-action': 'toggle-rail', 'aria-controls': navId }), '');
   const show = state => {
     const expanded = state === 'expanded';
     const label = expanded ? 'Collapse navigation' : 'Expand navigation';
     button.setAttribute('aria-expanded', String(expanded));
-    // The top-bar layout switch is only offered while the rail is collapsed: hidden from view and from assistive tech when expanded.
-    if (layoutSwitch) {
-      if (expanded) {
-        // Do not leave focus on a control that is about to disappear: it moves to the toggle.
-        const hadFocus = globalThis.document?.activeElement === layoutSwitch;
-        layoutSwitch.setAttribute('hidden', '');
-        if (hadFocus) button.focus();
-      } else layoutSwitch.removeAttribute('hidden');
-    }
     button.setAttribute('aria-label', label);
     setTip(button, label);
     button.replaceChildren(lineIcon(expanded ? 'panelLeftClose' : 'panelLeftOpen', 20), h('span', { class: 'nav-label' }, expanded ? 'Collapse' : 'Expand'));
@@ -171,31 +162,6 @@ function workspaceSwitcher(ctx, current, { className = 'switcher', themed = fals
   return container;
 }
 
-function layoutToggle(ctx, placement, { options = [['a', 'Side rail'], ['c', 'Top bar']], label = 'Quick layout switch', attr = 'data-quick-layout', source = 'header', onPick = null } = {}) {
-  return h('div', { class: `theme-layout-toggle ${placement}`, role: 'group', 'aria-label': label },
-    h('span', { class: 'theme-layout-caption' }, 'Layout'),
-    h('div', { class: 'theme-layout-buttons' },
-      ...options.map(([value, text]) => h('button', {
-        type: 'button', [attr]: value, 'aria-pressed': String(ctx.state.layout === value),
-        disabled: Boolean(ctx.state.layoutSaving),
-        'aria-label': text,
-        onclick: () => { onPick?.(); ctx.changeLayout(value, source); }
-      }, text))));
-}
-
-function quickLayoutIconButton(ctx) {
-  const next = ctx.state.layout === 'a' ? 'c' : 'a';
-  const label = next === 'c' ? 'Switch to top bar navigation' : 'Switch to side rail navigation';
-  return withTip(h('button', {
-    type: 'button',
-    class: 'nav-icon-btn',
-    'data-quick-layout': next,
-    'aria-label': label,
-    disabled: Boolean(ctx.state.layoutSaving),
-    onclick: () => ctx.changeLayout(next, 'header')
-  }, lineIcon(next === 'c' ? 'top' : 'rail', 20)), label);
-}
-
 function personBlock(state, current, extraClass = '') {
   const detail = state.account?.email_normalized || (current ? ROLE_LABELS[current.role] || current.role : null);
   return h('div', { class: extraClass ? `theme-person ${extraClass}` : 'theme-person' },
@@ -229,18 +195,11 @@ function accountMenu(ctx, current, { menus = null, includeWorkspaces = false } =
       h('span', { class: 'theme-layout-caption' }, 'Workspace'),
       h('ul', { class: 'menu-inline' }, ...workspaceListItems(ctx, () => { setOpen(false); toggle.focus(); })))
     : null;
-  const mobileLayout = layoutToggle(ctx, 'mobile', {
-    options: [['a', 'Side rail'], ['c', 'Top bar'], ['original', 'Original']],
-    label: 'Layout switch',
-    attr: 'data-mobile-layout',
-    source: 'mobile-menu',
-    onPick: () => setOpen(false, true)
-  });
   const signout = h('button', {
     type: 'button', class: 'theme-signout theme-mobile-signout',
     onclick: () => { setOpen(false, true); ctx.signOut(); }
   }, 'Sign out');
-  menu = h('div', { class: 'theme-mobile-menu', id: menuId, hidden: true }, person, workspaceSection, mobileLayout, signout);
+  menu = h('div', { class: 'theme-mobile-menu', id: menuId, hidden: true }, person, workspaceSection, signout);
   const label = `${state.account.display_name || 'Account'} menu`;
   toggle = h('button', {
     type: 'button',
@@ -292,7 +251,6 @@ export function header(ctx) {
   const brand = h('a', { class: 'theme-brand', href: LIBRARY_HREF, 'aria-label': 'Sermon Bank, Library', title: 'Sermon Bank' },
     h('img', { class: 'theme-book-mark', src: '/assets/icon.svg', alt: '', width: 34, height: 34 }));
   const menus = createMenuCoordinator();
-  const quickToggle = authenticated ? quickLayoutIconButton(ctx) : null;
 
   if (state.layout === 'a') {
     const account = authenticated ? accountMenu(ctx, current, { menus, includeWorkspaces: signedIn }) : null;
@@ -303,7 +261,7 @@ export function header(ctx) {
       signedIn ? iconNav(ctx.route, 'theme-nav', null, navId) : null,
       // The expand and collapse toggle is pinned to the bottom of the rail, below the items, in every rail state.
       authenticated ? h('div', { class: 'theme-rail-footer' },
-        h('div', { class: 'rail-controls' }, signedIn ? railToggle(navId, quickToggle) : null, quickToggle),
+        h('div', { class: 'rail-controls' }, signedIn ? railToggle(navId) : null),
         account) : null);
   }
 
@@ -312,7 +270,7 @@ export function header(ctx) {
   return h('div', { class: 'theme-shell theme-topbar' },
     brand,
     signedIn ? iconNav(ctx.route, 'theme-nav') : null,
-    h('div', { class: 'theme-topbar-right' }, switcher, quickToggle, account));
+    h('div', { class: 'theme-topbar-right' }, switcher, account));
 }
 
 /** Compact workspace bar shown at top of main content (matching the location-first prototype). */

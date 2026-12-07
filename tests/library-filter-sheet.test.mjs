@@ -83,8 +83,8 @@ test('the search box asks for sermons or locations, at any width', () => {
     for (const compact of [true, false]) {
       const { page } = mountPage({ compact });
       const search = byId(page, 'location-search');
-      assert.equal(search.getAttribute('placeholder'), 'Search sermons or locations');
-      assert.equal(textOf(one(page, e => e.tag === 'label' && e.getAttribute('for') === 'location-search')), 'Search sermons or locations');
+      assert.equal(search.getAttribute('placeholder'), 'Search locations');
+      assert.equal(textOf(one(page, e => e.tag === 'label' && e.getAttribute('for') === 'location-search')), 'Search locations');
     }
   } finally { cleanup(); }
 });

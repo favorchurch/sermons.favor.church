@@ -331,6 +331,8 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .search-input-wrap .input { width: 100%; padding-left: 36px; }
 /* Icon-only view switch: 44px touch targets, the name is the button's aria-label and title. */
 .view-switcher { flex: none; }
+.search-mode { flex: none; }
+.search-mode button { min-height: 44px; }
 .view-switcher button { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; }
 .view-switcher button:focus-visible { outline: 3px solid var(--accent-strong); outline-offset: -3px; }
 /* Filters button (phones only) and its bottom sheet. */
@@ -364,7 +366,10 @@ body:has(.filter-sheet[open]) { overflow: hidden; }
   .library .page-head-actions .btn { width: 44px; min-width: 44px; padding: 0; justify-content: center; }
   .library .page-head-actions .btn-label { display: none; }
   .library .filter-bar { flex-wrap: nowrap; }
-  .library .filter-left { flex-wrap: nowrap; width: 100%; }
+  .library .filter-left { flex-wrap: wrap; width: 100%; }
+  /* The scope toggle takes its own row under the search box on a phone. */
+  .library .search-mode { order: 3; flex: 1 1 100%; }
+  .library .search-mode button { flex: 1; }
   .library .filter-search { flex: 1 1 0; min-width: 0; max-width: none; }
   /* With nothing typed or filtered the summary and the count only repeat each other: screen readers keep them. */
   .library .page-summary, .library .result-count[data-idle] { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -373,13 +378,8 @@ body:has(.filter-sheet[open]) { overflow: hidden; }
 .results-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .results-meta .result-count { margin: 0; }
 .results-actions, .results-search-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-/* Library search: a Locations group over a Sermons group, the same look as Search's result groups. */
-.library-search-results { display: grid; gap: 6px; }
-.library-search-results > .result-group:first-child { margin-top: 0; }
-.library-search-group .result-item .muted { overflow-wrap: anywhere; }
 @media (max-width: 720px) {
   .results-meta { flex-wrap: wrap; }
-  .library-search-group .result-item { padding: 12px 14px; }
 }
 .locations-grid { grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 14px; }
 .location-cover { height: 155px; justify-content: flex-end; padding: 14px; }

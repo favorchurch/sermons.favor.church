@@ -45,7 +45,6 @@ export const FOCUS_TARGETS = {
   'nav-locations': '[data-nav=locations]',
   'nav-settings': '[data-nav=settings]',
   'rail-toggle': '[data-action=toggle-rail]',
-  'quick-layout': '[data-quick-layout]',
   'library-location': '[data-view=locations] a[href^="#/locations/"]',
   'history-row': '[data-view=location-history] a[href^="#/sermons/"]',
   // Settings > Layout: the first card that is not the chosen one, and the chosen one, so selected and focused can be told apart.
