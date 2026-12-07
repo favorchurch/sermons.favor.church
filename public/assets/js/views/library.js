@@ -430,6 +430,8 @@ export function libraryPage(ctx) {
     filtersButton.setAttribute('aria-label', active ? `Filters, ${active} active` : 'Filters');
     sheetDone.textContent = `Show ${plural(shown.length, 'location')}`;
     const withSermons = stage.phase !== 'idle';
+    // A hook for tests and captures: the stage the search box is in (idle, loading, ready, failed, too-long).
+    results.setAttribute('data-search-phase', stage.phase);
     const sermonPart = withSermons ? sermonsGroup(stage, shown, query) : { node: null, hits: [], note: '' };
 
     // With nothing typed or filtered the count only repeats the page summary: a phone shows it to screen readers alone.
