@@ -40,9 +40,10 @@ typography:
 rounded:
   control: "6px"
   control-original: "9px"
-  card: "14px"
-  card-theme: "10px"
-  dialog: "18px"
+  card: "10px"
+  card-original: "14px"
+  dialog: "10px"
+  dialog-original: "18px"
   pill: "999px"
 spacing:
   mobile-gap: "12px"
@@ -81,7 +82,7 @@ components:
 
 # Design System: Sermon Bank
 
-Tokens above come from `public/assets/app.css` and `public/assets/themes/layout.css` as shipped on 2026-12-07. The rules below are Rico's corrections to earlier UI work. Each rule has the reason and date. If a rule here conflicts with a newer instruction from Rico, his newer words win and this file gets updated in the same PR.
+Tokens describe the default side rail layout (theme A, shared by the top bar theme C). The Original theme differs: system sans stack plus Georgia, 9 px controls, 14 px cards, 18 px dialogs. Tokens come from `public/assets/app.css` and `public/assets/themes/layout.css` as shipped on 2026-12-07. The rules below are Rico's corrections to earlier UI work. Each rule has the reason and date. If a rule here conflicts with a newer instruction from Rico, his newer words win and this file gets updated in the same PR.
 
 ## Overview
 
@@ -93,7 +94,7 @@ Green-tinted neutrals with one green accent. Use the tokens, never new hex value
 
 ## Typography
 
-Plus Jakarta Sans for page titles, Inter for everything else, self-hosted. Georgia stays only in the Original theme. Titles wrap with `overflow-wrap: anywhere`. Use `tabular-nums` for counts and dates.
+In themes A and C: Plus Jakarta Sans for page titles, Inter for everything else, self-hosted. The Original theme uses the system sans stack with Georgia headings. Titles wrap with `overflow-wrap: anywhere`. Use `tabular-nums` for counts and dates.
 
 ## Layout
 
@@ -105,7 +106,7 @@ Flat paper cards on the `--background` ground with a soft green shadow. Hover li
 
 ## Shapes
 
-6 px controls and 10 px cards in the default side rail and top bar layouts (9 px and 14 px in the Original theme), 18 px dialogs, pills for counts and tags. One button style per role: primary, default, quiet, danger.
+6 px controls, 10 px cards and 10 px dialogs in themes A and C (9, 14 and 18 px in the Original theme), pills for counts and tags. One button style per role: primary, default, quiet, danger.
 
 ## Components
 
@@ -119,7 +120,7 @@ Use the shared pieces. Do not build a second version of a chooser, uploader, bre
 1. Plain, literal wording. No taglines or poetic lines ("Every message, kept and found" was removed). Rico 2026-11-22.
 2. Say "workspace", never "archive", in every label and message. Rico 2026-11-22.
 3. Neutral wording for gaps. Use "Recent sermons" and "Last preached 12 days ago", never "Last weekend missing" or other negative notes. Rico 2026-12-07.
-4. Never truncate sermon titles. Wrap them. In the Recent sermons list each row also shows the church and location. Rico 2026-12-07.
+4. Never truncate a sermon title in a list, card, tooltip or float. Wrap it. Decorative cover art text (book spines, cover series label) may clamp. In the Recent sermons list each row also shows the church and location. Rico 2026-12-07.
 
 **Navigation and layout**
 5. Left side rail is the default for everyone without a saved choice. Rico 2026-11-23.
