@@ -1,0 +1,162 @@
+---
+name: Sermon Bank
+description: Private sermon library for Favor Church pastors. Calm green paper, plain words, side rail navigation.
+colors:
+  background: "#f8f9f5"
+  paper: "#ffffff"
+  panel: "#f1f5ed"
+  ink: "#26392c"
+  muted: "#5a6b5e"
+  accent: "#476b51"
+  accent-strong: "#335a3e"
+  accent-soft: "#e9f1e7"
+  line: "#dce5db"
+  control-edge: "#7a8d7c"
+  warn: "#7a5410"
+  warn-bg: "#faf4e7"
+  danger: "#9b2c2c"
+  danger-bg: "#fbeeee"
+  rail: "#f7f9f6"
+typography:
+  page-title:
+    fontFamily: "'Plus Jakarta Sans', Inter, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "28px"
+    fontWeight: 700
+    lineHeight: 1.15
+    letterSpacing: "-0.025em"
+  section-heading:
+    fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "18px"
+    fontWeight: 600
+    letterSpacing: "-0.01em"
+  body:
+    fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "14px"
+    fontWeight: 400
+  serif-original:
+    fontFamily: "Georgia, 'Times New Roman', serif"
+    fontWeight: 500
+rounded:
+  control: "9px"
+  card: "14px"
+  dialog: "18px"
+  pill: "999px"
+spacing:
+  mobile-gap: "12px"
+  card-body-mobile: "10px 12px 12px"
+  dialog-pad: "24px"
+  dialog-pad-mobile: "18px"
+  touch-target: "44px"
+components:
+  button-primary:
+    backgroundColor: "{colors.accent}"
+    textColor: "#ffffff"
+    rounded: "{rounded.control}"
+    height: "44px"
+  button-primary-hover:
+    backgroundColor: "{colors.accent-strong}"
+  button-default:
+    backgroundColor: "{colors.paper}"
+    textColor: "{colors.accent-strong}"
+    rounded: "{rounded.control}"
+  button-danger:
+    backgroundColor: "{colors.danger}"
+    textColor: "#ffffff"
+    rounded: "{rounded.control}"
+  input:
+    backgroundColor: "{colors.paper}"
+    rounded: "{rounded.control}"
+    height: "44px"
+  card:
+    backgroundColor: "{colors.paper}"
+    rounded: "{rounded.card}"
+  pill:
+    backgroundColor: "{colors.accent-soft}"
+    textColor: "{colors.accent-strong}"
+    rounded: "{rounded.pill}"
+---
+
+# Design System: Sermon Bank
+
+Tokens above come from `public/assets/app.css` and `public/assets/themes/layout.css` as shipped on 2026-12-07. The rules below are Rico's corrections to earlier UI work. Each rule has the reason and date. If a rule here conflicts with a newer instruction from Rico, his newer words win and this file gets updated in the same PR.
+
+## Overview
+
+A private library for pastors, used on phones and laptops. The app is a tool, not a landing page: dense where people scan, calm where they read, and plain everywhere. Default layout is the left side rail (theme A). Themes C (top bar) and Original are opt-in from account settings.
+
+## Colors
+
+Green-tinted neutrals with one green accent. Use the tokens, never new hex values. `--control-edge` is the only border color for form controls (3:1 contrast). `--warn` and `--danger` are for real problems, not for gaps in the data (see Copy).
+
+## Typography
+
+Plus Jakarta Sans for page titles, Inter for everything else, self-hosted. Georgia stays only in the Original theme. Titles wrap with `overflow-wrap: anywhere`. Use `tabular-nums` for counts and dates.
+
+## Layout
+
+Left side rail by default. Cards run edge to edge on phones with normal card padding. Filters share one row where they fit. Every interactive target is at least 44 by 44 px.
+
+## Elevation & Depth
+
+Flat paper cards on the `--background` ground with a soft green shadow. Hover lifts a card by 5 px and deepens the shadow. Floating UI (Recent sermons, hover tooltips, menus) sits above the page with `position: fixed` and never reflows content.
+
+## Shapes
+
+9 px controls, 14 px cards, 18 px dialogs, pills for counts and tags. One button style per role: primary, default, quiet, danger.
+
+## Components
+
+Use the shared pieces. Do not build a second version of a chooser, uploader, breadcrumb or filter row.
+
+## Do's and Don'ts
+
+### UX rules (from Rico's corrections)
+
+**Copy**
+1. Plain, literal wording. No taglines or poetic lines ("Every message, kept and found" was removed). Rico 2026-11-22.
+2. Say "workspace", never "archive", in every label and message. Rico 2026-11-22.
+3. Neutral wording for gaps. Use "Recent sermons" and "Last preached 12 days ago", never "Last weekend missing" or other negative notes. Rico 2026-12-07.
+4. Never truncate sermon titles. Wrap them. Where a title is shown, show the church and location with it. Rico 2026-12-07.
+
+**Navigation and layout**
+5. Left side rail is the default for everyone without a saved choice. Rico 2026-11-23.
+6. The rail expands and collapses with the standard panel-left icon, and the toggle sits below the nav items, not in the header. Rico 2026-12-03.
+7. A top bar never expands. It scrolls horizontally or uses a mobile-friendly form. Rico 2026-12-03.
+8. No top-bar layout switch icon in the nav. The layout choice lives only in account settings. Rico 2026-12-07.
+9. Breadcrumbs sit on the same row as the workspace title. The workspace title replaces "Library" as the first, linked crumb, and the role stays visible on that row. Rico 2026-12-07.
+10. Library is the locations view, so there is no separate "Locations" menu item. The index of every sermon is "All Sermons". Rico 2026-12-07.
+11. Editing a sermon happens inside the Library, never by jumping to Settings. Rico 2026-12-03.
+12. In a blank workspace the left button adds a location and the right button adds a sermon. Rico 2026-12-03.
+13. A whole card is one click target for its primary action. Inner buttons and links stay usable above it. Rico 2026-12-07.
+
+**Mobile**
+14. Tight spacing: cards edge to edge with normal card padding, no extra gutters. Rico 2026-12-07.
+15. Filters stay compact: continent, country and city share one line or one popover, never one full-width select per line. Sort and "Include archived" fold into the same control. Cards must not fall below the fold on a 390 px phone. Rico 2026-12-05, repeated 2026-12-07.
+16. View switches (Covers, Quick rows, Table) are icon-only with aria-labels. Rico 2026-12-05.
+17. A floating panel is closed by default on mobile and open by default on desktop. Open state saves to localStorage. Rico 2026-12-07.
+
+**Floating UI**
+18. Expanding a floating card overlays the page. It never pushes or reflows layout. Rico 2026-12-07.
+19. A floating list shows a small first batch with a "Show more" control and lazy loading, not a fixed cap. Rico 2026-12-07.
+20. Hovering a location card shows its three latest sermons in a tooltip and mutes the other entries in the floating list. It also works on keyboard focus and tap. Rico 2026-12-07.
+
+**Forms and choosers**
+21. Search first. Any list longer than a handful (locations, sermons, people) is a search-as-you-type picker with a row per item showing icon and name. A native select is not acceptable. Rico 2026-12-07.
+22. A sermon chooser shows full title plus where and when it was last preached and the preaching count, so same-titled sermons can be told apart. Closest and recent matches come first. Rico 2026-12-07.
+23. Every file uploader is a styled drop zone or button with a filename chip and replace/remove. Never the raw browser "Choose File / No file chosen". Rico 2026-12-07.
+24. Make adding easy: prefill what is known (last-used location, most recent Sunday), hide the rest under "More details", remove fields the server can detect. A typed title that matches an existing sermon links to it with a visible "Adding to" line and an undo. Rico 2026-12-07.
+25. Generated data (tags, scripture) applies automatically and the owner can remove it afterwards. Rico 2026-12-07.
+26. Archived items are excluded by default with a switch to include them. Rico 2026-12-03.
+
+**Behavior**
+27. Save every view choice (theme, layout, view mode) to the account and to localStorage. Rico 2026-11-23.
+28. Search returns locations and sermons together, grouped, and a separate toggle switches between locations-only and everything. Rico 2026-12-05 and 2026-12-07.
+29. Covers load fast: eager for the first row, lazy below the fold, sized thumbnails. Rico 2026-12-05.
+30. Anything that needs a person to fill gaps (low-confidence locations) shows in an action list, not a silent default. Rico 2026-12-05.
+
+### Don'ts
+
+- No marketing-site patterns (hero per screen, taglines, decorative captions under visuals).
+- No new colors, radii or shadows outside the tokens above.
+- No motion that ignores `prefers-reduced-motion`.
+- No icon-only control without an aria-label and a visible focus ring (3 px, `--focus`).
