@@ -710,5 +710,5 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     } else restoreFocus(root, focused);
   }
 
-  return { start, render, state, idle };
+  return { start, render, state, idle, refreshLibrary };
 }

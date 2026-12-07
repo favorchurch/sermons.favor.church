@@ -1490,6 +1490,21 @@ html[data-layout="a"] .view-switcher.segmented button:focus-visible, html[data-l
 html[data-layout="a"] .library .filters-btn, html[data-layout="c"] .library .filters-btn { border-color: var(--browse-edge); border-radius: 6px; background: var(--theme-paper); color: var(--theme-text); font-size: 14px; }
 html[data-layout="a"] .filter-sheet, html[data-layout="c"] .filter-sheet { background: var(--theme-paper); color: var(--theme-text); }
 html[data-layout="a"] .filter-sheet .select, html[data-layout="c"] .filter-sheet .select { width: 100%; min-height: 44px; font-size: 16px; }
+/* Locations to complete (a link the Library shows editors) folds under the page title on a phone, so it costs no row and the
+   first location card stays in the top quarter. The label shortens to "To complete" (the link keeps its full aria-label), the
+   pin goes, the count badge stays, and ::after keeps the tap area at 26px. */
+@media (max-width: 640px) {
+  html[data-layout="a"] .library, html[data-layout="c"] .library { position: relative; }
+  html[data-layout="a"] .library .page-head, html[data-layout="c"] .library .page-head { min-height: 46px; }
+  html[data-layout="a"] .library .page-head-left, html[data-layout="c"] .library .page-head-left { align-self: flex-start; }
+  html[data-layout="a"] .library .complete-row, html[data-layout="c"] .library .complete-row { position: absolute; top: 28px; left: 0; padding: 0; }
+  html[data-layout="a"] .library .complete-link, html[data-layout="c"] .library .complete-link { position: relative; min-height: 18px; height: 18px; padding: 0; gap: 4px; border: 0; background: none; font-size: 13px; }
+  html[data-layout="a"] .library .complete-link::after, html[data-layout="c"] .library .complete-link::after { content: ""; position: absolute; inset: -4px -4px -4px 0; }
+  html[data-layout="a"] .library .complete-link .ic, html[data-layout="c"] .library .complete-link .ic { display: none; }
+  html[data-layout="a"] .library .complete-link > span:not(.complete-count), html[data-layout="c"] .library .complete-link > span:not(.complete-count) { display: none; }
+  html[data-layout="a"] .library .complete-link::before, html[data-layout="c"] .library .complete-link::before { content: "To complete"; }
+}
+
 @media (max-width: 640px) {
   html[data-layout="a"] main:has(> .library), html[data-layout="c"] main:has(> .library) { padding-top: 8px; }
   html[data-layout="a"] main:has(> .library) > .workspace-bar, html[data-layout="c"] main:has(> .library) > .workspace-bar { flex-wrap: nowrap; gap: 8px; margin-bottom: 2px; }

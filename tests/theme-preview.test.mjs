@@ -269,6 +269,27 @@ test('the fresh fixture writes at once and starts from fresh data on each page l
   } finally { await new Promise(resolve => server.close(resolve)); db.close(); }
 });
 
+test('the Library search states in docs/qa/visual-states.md show the groups they say: both, location-only, sermon-only, none, and archived only with Include archived', async () => {
+  const { server, db } = await createPreviewServer({ layout: 'a' });
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}/api/workspaces/c1000000-0000-4000-8000-000000000001/search/quick`;
+    const ask = async (q, archived = false) => (await fetch(`${base}?q=${encodeURIComponent(q)}${archived ? '&include_archived=true' : ''}`, { headers: { cookie: 'sb_preview=default' } })).json();
+    const shape = async (q, archived) => { const r = await ask(q, archived); return [r.locations.map(l => l.display_name), r.sermonMatches.map(s => s.sermon_title)]; };
+    const [bothLocations, bothSermons] = await shape('riverbend');
+    assert.deepEqual(bothLocations, ['Riverbend Chapel'], 'library-search-both: a location...');
+    assert.ok(bothSermons.includes('Seeds and Soil'), '...and a sermon');
+    assert.deepEqual(await shape('lakeside'), [['Lakeside Hall'], []], 'library-search-location-only');
+    const [shepherdLocations, shepherdSermons] = await shape('shepherd');
+    assert.deepEqual(shepherdLocations, [], 'library-search-sermon-only: no location');
+    assert.ok(shepherdSermons.length >= 1, 'library-search-sermon-only: a sermon');
+    assert.deepEqual(await shape('zzzz'), [[], []], 'library-search-no-match');
+    assert.deepEqual(await shape('retired', false), [[], []], 'library-search-archived-off');
+    const [, archivedSermons] = await shape('retired', true);
+    assert.deepEqual(archivedSermons, ['The Old Well, Retired'], 'library-search-include-archived');
+  } finally { await new Promise(resolve => server.close(resolve)); db.close(); }
+});
+
 test('docs/qa/visual-states.md: the stated count, unique names, known fixtures, focus targets, files and sort labels, and a wait before each first action', async () => {
   const { FIXTURES, FILE_KINDS } = previewModule;
   const { LOCATION_SORTS } = await import('../public/assets/js/locations-model.js');
@@ -300,6 +321,9 @@ test('docs/qa/visual-states.md: the stated count, unique names, known fixtures, 
     if (file !== null) assert.ok(Object.hasOwn(FILE_KINDS, file), `${name}: known file kind ${file}`);
     const firstAction = steps.findIndex(step => /^(click|type|select) /.test(step));
     if (firstAction > 0) assert.match(steps[firstAction - 1], /^wait /, `${name}: waits before its first action`);
+    // A Library search capture waits for the answer, or it can catch the "Searching sermons…" line.
+    const lastType = steps.findLastIndex(step => /^type #location-search /.test(step));
+    if (name.startsWith('library-search-') && lastType >= 0) assert.equal(steps[lastType + 1], 'wait #results[data-search-phase=ready]', `${name}: waits for the search answer after typing`);
     for (const step of steps) {
       const sort = /^select #location-sort label:(.+)$/.exec(step);
       if (sort) assert.ok(sortLabels.includes(sort[1]), `${name}: sort label ${sort[1]} exists`);
