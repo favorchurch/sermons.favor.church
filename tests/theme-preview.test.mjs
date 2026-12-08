@@ -149,6 +149,25 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
     assert.equal(retryTry.status, 200, 'retry passes through to real fetch');
     assert.equal(realCalls.length, 1);
 
+    // Add preaching sends notes to the preaching (/events/:id/notes) where that route exists: the first note write fails
+    // there too, other writes and reads are untouched, and a retry passes.
+    for (const notePath of ['/api/workspaces/c1000000-0000-4000-8000-000000000001/events/e1/notes', '/api/workspaces/c1000000-0000-4000-8000-000000000001/events/e1/notes/']) {
+      const calls = [];
+      const win = { fetch: async input => { calls.push(String(input)); return { ok: true, status: 200 }; } };
+      new Function('window', 'document', 'location', 'setInterval', 'clearInterval', 'setTimeout', uploadStubCode)(
+        win, noopDoc, { href: 'http://127.0.0.1:4181/' }, () => 1, () => {}, () => {}
+      );
+      const eventsBase = '/api/workspaces/c1000000-0000-4000-8000-000000000001/events/e1';
+      assert.equal((await win.fetch(eventsBase + '/notes', { method: 'GET' })).status, 200, 'listing notes is not failed');
+      assert.equal((await win.fetch(eventsBase, { method: 'POST' })).status, 200, 'other writes are not failed');
+      assert.equal((await win.fetch(eventsBase + '/notes/n1', { method: 'DELETE' })).status, 200, 'removing a note is not failed');
+      assert.equal(calls.length, 3);
+      assert.equal((await win.fetch(notePath, { method: 'POST' })).status, 500, `first note write fails: ${notePath}`);
+      assert.equal(calls.length, 3, 'the failed write never reaches the server');
+      assert.equal((await win.fetch(notePath, { method: 'POST' })).status, 200, 'the retry passes through');
+      assert.equal(calls.length, 4);
+    }
+
     // Execute every interactive protoStub against a mock DOM/window harness to verify selectors and callbacks run cleanly.
     for (const proto of ['easy-add-empty', 'easy-add-auto-linked', 'easy-add-several-notes', 'easy-add-more-details', 'easy-add-picker-open', 'easy-add-upload-failed', 'merge-picker-open', 'move-picker-open', 'recent-panel-open']) {
       const code = await (await fetch(`${base}/__preview/proto-${proto}.js`)).text();
