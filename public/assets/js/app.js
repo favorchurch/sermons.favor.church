@@ -14,8 +14,10 @@ import { DEFAULT_LOCATION_SORT, NO_FILTERS, NO_LOCATION_ID, emptyFallback, fallb
 import { header, workspaceBar } from './views/shell.js';
 import { hideTip } from './tooltip.js';
 import { libraryPage } from './views/library.js';
+import { latestFloat } from './views/latest-float.js';
 import { locationHistoryPage } from './views/location-history.js';
 import { locationsManagePage } from './views/locations.js';
+import { locationsCompletePage } from './views/locations-complete.js';
 import { sermonPage } from './views/sermon.js';
 import { searchPage, notesPanel } from './views/search.js';
 import { shapeSearch, stagesFor } from './search-model.js';
@@ -29,7 +31,7 @@ import {
 } from './views/dialogs.js';
 
 // Pages whose heading stays on screen while their data loads.
-const LOADING_TITLES = { library: 'Library', locations: 'Locations' };
+const LOADING_TITLES = { library: 'Library', locations: 'Locations', 'locations-complete': 'Locations to complete' };
 
 export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, replaceHash = setHash, today, navigate, initialLayout, scrollToTop, prefs = createPrefs({ api }) }) {
   const savedLayout = prefs.get('layout');
@@ -182,11 +184,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   async function saveLayout(layout, source) {
     if (!state.account || state.phase === 'signedout' || !isLayout(layout) || layout === state.layout || state.layoutSaving) return;
     const active = document.activeElement;
-    const origin = source ?? (
-      active?.getAttribute?.('data-layout-option') ? 'settings'
-        : active?.getAttribute?.('data-mobile-layout') ? 'mobile-menu'
-          : active?.getAttribute?.('data-quick-layout') ? 'header' : null
-    );
+    const origin = source ?? (active?.getAttribute?.('data-layout-option') ? 'settings' : null);
     const previous = state.layout;
     state.layout = layout;
     state.layoutSaving = true;
@@ -212,8 +210,6 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       renderHeader();
       render();
       if (origin === 'settings') root.querySelector(`[data-layout-option="${state.layout}"]`)?.focus();
-      else if (origin === 'mobile-menu') (headerRoot.querySelector('[data-test="account-menu"]') || root.querySelector('#sermon-title') || root.querySelector('#page-title') || root)?.focus();
-      else if (origin === 'header') (headerRoot.querySelector('[data-quick-layout]') || root.querySelector('#sermon-title') || root.querySelector('#page-title') || root)?.focus();
     }
   }
 
@@ -292,7 +288,9 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     try {
       const library = await client.loadLibrary({ includeArchived: state.includeArchived });
       // A newer refresh, or a switch to another workspace, makes this answer stale.
-      if (seq === refreshSeq && workspaceId === state.workspaceId) setLibrary(library);
+      if (seq === refreshSeq && workspaceId === state.workspaceId) {
+        setLibrary(library);
+      }
     } catch {
       toast(failure);
     }
@@ -425,14 +423,14 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     render();
   };
 
-  function openAddPreaching({ placeId = null, sermonId = null } = {}) {
+  function openAddPreaching({ placeId = null, sermonId = null, date = null } = {}) {
     return addPreachingDialog({
       client,
       places: state.places,
       sermons: state.items,
       defaultPlaceId: placeId,
       defaultSermonId: sermonId,
-      defaultDate: today(),
+      defaultDate: date || today(),
       onPartial: refreshAndRender,
       onSaved: async result => {
         if (result?.pdfFailed) toast(`Preaching saved, but the PDF could not be uploaded. ${result.pdfFailed}`);
@@ -486,6 +484,20 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
         else render();
       }
     });
+  }
+
+  /**
+   * Save from the Locations to complete list. The location keeps its new country and city in memory at once, so the
+   * list, the Library badge and the Library filters agree without a reload, and the lists are fetched again behind it.
+   */
+  async function completeLocation(place, fields) {
+    const workspaceId = state.workspaceId;
+    const saved = await client.updatePlace(place.id, fields);
+    if (state.workspaceId !== workspaceId) return;
+    state.places = state.places.map(p => (p.id === place.id
+      ? { ...p, country: saved?.country ?? fields.country, city: saved?.city ?? fields.city, updated_at: saved?.updated_at ?? p.updated_at }
+      : p));
+    track(refreshLibrary());
   }
 
   function openMergeLocationDialog(place, others) {
@@ -615,6 +627,10 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     if (route.name === 'sermon') return sermonView(route);
     detail = null;
     if (route.name === 'location') return locationView(route);
+    if (route.name === 'locations-complete') {
+      document.title = 'Locations to complete · Sermon Bank';
+      return locationsCompletePage({ state, announce, save: completeLocation });
+    }
     if (route.name === 'locations') {
       document.title = 'Locations · Sermon Bank';
       return locationsManagePage({
@@ -646,7 +662,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       prefs.set({ locationView: route.view });
     }
     state.locationFilters = { ...NO_FILTERS, ...route.filters };
-    return libraryPage({
+    const page = libraryPage({
       state, client, view: route.view, announce, setHash,
       setLocationView, setLocationFilters, setIncludeArchived,
       addPreaching: () => openAddPreaching(),
@@ -654,6 +670,10 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       newLocation: () => openLocationDialog(null, { openOnCreate: true }),
       editLocation: target => openLocationDialog(target)
     });
+    // Floating latest-sermons card (editors get the + to log last weekend).
+    const float = latestFloat({ state, today: today(), search: typeof window === 'undefined' ? '' : window.location.search, logWeekend: date => openAddPreaching({ date }) });
+    page.append(float);
+    return page;
   }
 
   /** A result landing on the page already showing this search swaps only the results, so a half-typed query and its focus survive. */
@@ -668,7 +688,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     const route = currentRoute();
     const signature = `${route.name}|${route.id || ''}|${route.section || ''}|${route.tab || ''}`;
     // Leaving the page a modal was opened on (Back, a typed address) closes it, so it never floats over another view.
-    if (lastSignature !== null && signature !== lastSignature) closeOpenDialogs();
+    if (lastSignature !== null && signature !== lastSignature) { closeOpenDialogs(); state.filterSheetOpen = false; }
     if (signature !== headerSignature) { renderHeader(); headerSignature = signature; }
     const focusKey = document.activeElement?.getAttribute?.('data-focus-key');
     const focused = rememberFocus();
@@ -709,5 +729,5 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     } else restoreFocus(root, focused);
   }
 
-  return { start, render, state, idle };
+  return { start, render, state, idle, refreshLibrary };
 }

@@ -15,7 +15,7 @@ const LAYOUTS = ['a', 'c', 'original'];
 // The preview session never expires (9999-12-31). A full visual capture can run for over an hour, and a session that
 // lapsed mid-run would send every later state to the sign-in screen.
 export const PREVIEW_SESSION_EXPIRES_AT = 253402300799;
-export const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'editor', 'slow', 'denied', 'blank', 'save-error', 'fresh', 'many'];
+export const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'editor', 'slow', 'denied', 'blank', 'save-error', 'fresh', 'many', 'float-covered'];
 /** These fixtures start from the seeded data on every page load, so a write captured at one width can be captured again at the next. */
 const RESETTING_FIXTURES = ['slow', 'fresh', 'editor'];
 /** The slow fixture holds every write for this long, so the pending state of a form can be captured. */
@@ -47,13 +47,51 @@ export const FOCUS_TARGETS = {
   'nav-locations': '[data-nav=locations]',
   'nav-settings': '[data-nav=settings]',
   'rail-toggle': '[data-action=toggle-rail]',
-  'quick-layout': '[data-quick-layout]',
   'library-location': '[data-view=locations] a[href^="#/locations/"]',
   'history-row': '[data-view=location-history] a[href^="#/sermons/"]',
   // Settings > Layout: the first card that is not the chosen one, and the chosen one, so selected and focused can be told apart.
   'layout-card': '[data-layout-option][aria-pressed="false"]',
   'layout-card-selected': '[data-layout-option][aria-pressed="true"]'
 };
+// ?preview_filters=open|archived works the Library's Filters sheet once the page has rendered, so a state can use the sort,
+// archived and place controls that sit in that sheet on a phone. `open` opens it; `archived` turns Include archived on and
+// closes it again. Where the Filters button is hidden (a desktop width) the controls are already on the page, so `open`
+// does nothing and `archived` flips the switch in place. Either way the script ends by setting data-preview-filters="done"
+// on <html>: a state waits for that before it types into the page, because a modal sheet blocks typing behind it.
+export const FILTERS_STATES = ['open', 'archived'];
+const filtersStubPath = state => `/__preview/filters-${state}.js`;
+const filtersStub = state => `const shown = el => el && el.getClientRects().length > 0;
+const until = async test => {
+  const end = Date.now() + 20000;
+  for (;;) {
+    const found = test();
+    if (found || Date.now() > end) return found;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+};
+(async () => {
+  try {
+  const button = await until(() => document.querySelector('main [data-view=locations] [data-action=open-filters]'));
+  if (!button) return;
+  const phone = shown(button);
+  if (phone) button.click();
+  if (${JSON.stringify(state === 'archived')}) {
+    const toggle = await until(() => (shown(document.querySelector('#include-archived')) ? document.querySelector('#include-archived') : null));
+    toggle.click();
+    // Turning the switch on draws the page again, so wait for the new switch before closing the sheet.
+    await until(() => { const now = document.querySelector('#include-archived'); return now && now !== toggle && now.checked && shown(now); });
+    if (phone) {
+      document.querySelector('dialog[open] [data-action=close-filters]').click();
+      await until(() => !document.querySelector('dialog[open]'));
+    }
+  }
+  document.documentElement.setAttribute('data-preview-filters', 'done');
+  } catch (error) {
+    console.error('preview_filters failed', error);
+    document.documentElement.setAttribute('data-preview-filters', 'error');
+  }
+})();
+`;
 const focusStubPath = target => `/__preview/focus-${target}.js`;
 // ?preview_file=<kind> chooses a file for the next thumbnail or PDF notes input that opens in a dialog, so a capture can show the
 // client-side checks (Office states cannot use a file picker). The file goes through the input's own change event, so
@@ -168,7 +206,7 @@ export async function createPreviewServer(options = {}) {
 
   async function openFixture(store, layout) {
     const db = new DatabaseMock();
-    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store === 'blank', many: store === 'many', role: ['viewer', 'editor'].includes(store) ? store : 'owner' });
+    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store === 'blank', many: store === 'many', lastWeekend: store === 'float-covered', role: ['viewer', 'editor'].includes(store) ? store : 'owner' });
     const token = randomToken();
     db.execute('INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES (?,?,?)', [await sha256(token), PREVIEW_OWNER.id, PREVIEW_SESSION_EXPIRES_AT]);
     const bucket = memoryBucket();
@@ -194,7 +232,7 @@ export async function createPreviewServer(options = {}) {
   const primary = await openFixture(defaultStore, settings.layout);
   const stores = new Map([[defaultStore, primary]]);
   const fixtureFor = (name, layout) => {
-    const store = ['empty', 'no-workspace', 'viewer', 'editor', 'slow', 'blank', 'fresh', 'save-error', 'many'].includes(name) ? name : defaultStore;
+    const store = ['empty', 'no-workspace', 'viewer', 'editor', 'slow', 'blank', 'fresh', 'save-error', 'many', 'float-covered'].includes(name) ? name : defaultStore;
     if (!stores.has(store)) stores.set(store, openFixture(store, layout));
     return stores.get(store);
   };
@@ -230,11 +268,17 @@ export async function createPreviewServer(options = {}) {
       if (queryRail !== null && !RAIL_STATES.includes(queryRail)) return plain(outgoing, 400, 'Unknown preview rail state');
       const queryFocus = url.searchParams.get('preview_focus');
       if (queryFocus !== null && !Object.hasOwn(FOCUS_TARGETS, queryFocus)) return plain(outgoing, 400, 'Unknown preview focus target');
+      const queryFilters = url.searchParams.get('preview_filters');
+      if (queryFilters !== null && !FILTERS_STATES.includes(queryFilters)) return plain(outgoing, 400, 'Unknown preview filters state');
       const queryFile = url.searchParams.get('preview_file');
       if (queryFile !== null && !Object.hasOwn(FILE_KINDS, queryFile)) return plain(outgoing, 400, 'Unknown preview file');
       const fileStubMatch = Object.keys(FILE_KINDS).find(kind => url.pathname === fileStubPath(kind));
       if (incoming.method === 'GET' && fileStubMatch) {
         return outgoing.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(fileStub(fileStubMatch));
+      }
+      const filtersStubMatch = FILTERS_STATES.find(state => url.pathname === filtersStubPath(state));
+      if (incoming.method === 'GET' && filtersStubMatch) {
+        return outgoing.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(filtersStub(filtersStubMatch));
       }
       const focusStubMatch = Object.keys(FOCUS_TARGETS).find(target => url.pathname === focusStubPath(target));
       if (incoming.method === 'GET' && focusStubMatch) {
@@ -316,7 +360,7 @@ export async function createPreviewServer(options = {}) {
       if (setCookies.length) responseHeaders['set-cookie'] = setCookies;
       let payload = Buffer.from(await response.arrayBuffer());
       if ((response.headers.get('content-type') || '').startsWith('text/html')) {
-        const stubs = [fixtureName === 'loading' ? LOADING_STUB_PATH : null, queryRail ? railStubPath(queryRail) : null, queryFocus ? focusStubPath(queryFocus) : null, queryFile ? fileStubPath(queryFile) : null].filter(Boolean);
+        const stubs = [fixtureName === 'loading' ? LOADING_STUB_PATH : null, queryRail ? railStubPath(queryRail) : null, queryFocus ? focusStubPath(queryFocus) : null, queryFilters ? filtersStubPath(queryFilters) : null, queryFile ? fileStubPath(queryFile) : null].filter(Boolean);
         if (stubs.length) payload = Buffer.from(payload.toString('utf8').replace('<head>', () => `<head>${stubs.map(path => `<script src="${path}"></script>`).join('')}`));
       }
       outgoing.writeHead(response.status, { ...responseHeaders, 'x-content-type-options': 'nosniff' });
