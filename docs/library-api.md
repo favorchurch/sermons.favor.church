@@ -139,3 +139,7 @@ One optional image per place, kept in the private R2 bucket (binding `PRIVATE_PD
 ## Adding routes
 
 Routes are registered in `src/api/routes.ts` (`ROUTES`, append below the marker). Paths are relative to the workspace, `:params` must be UUIDs, non-GET routes are refused for Viewers before the handler runs, and handlers may throw `Invalid` (400) or `Conflict` (409) from `src/api/http.ts`.
+
+### Retry PDF extraction
+
+`POST /sermons/:sermonId/versions/:versionId/retry-extraction` is available to Owner, Admin and Editor. It reuses the version's stored PDF without a new upload or version. A failed version, or an interrupted `not_indexed` version without held text, can be retried; other states return 409. A missing PDF returns `409 pdf_missing`. Concurrent attempts are claimed with a conditional state change; queued claims older than 15 minutes can be reclaimed; newer queued claims return `409 not_retryable`. Claim-scoped held text and claim-guarded indexing prevent a superseded worker from replacing the newer result. A successful extraction waits for Owner consent (or indexes when valid consent already exists); a failed extraction returns its reason. The 200 response is `{version_id, state, failure_reason}`. Retry attempts are audited without PDF bytes or extracted text.
