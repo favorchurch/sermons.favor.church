@@ -14,7 +14,7 @@ test('Owner, Admin and Editor can soft-delete; Viewer gets 403; cross-workspace 
     await withFixture(async f => {
       const res = await f.call('DELETE', f.w(`/sermons/${ids.sermon1}`), role);
       assert.equal(res.status, 200, `${role}: ${res.text}`);
-      assert.deepEqual(res.json, { deleted: true, id: ids.sermon1 });
+      assert.deepEqual(res.json, { sermon_id: ids.sermon1, deleted: true });
 
       const row = f.db.query('SELECT deleted_at FROM sermons WHERE id = ?', [ids.sermon1])[0];
       assert.ok(row.deleted_at, 'deleted_at must be set');
