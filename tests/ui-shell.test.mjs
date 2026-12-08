@@ -1984,32 +1984,40 @@ test('Edit preaching keeps an event on its own location even when the places lis
 });
 
 
-test('Add preaching with a PDF says whether the upload or only the link to the preaching failed', async () => {
+test('Add preaching with a PDF uploads it as a note on the new preaching, and a refused upload keeps the preaching and says which note failed', async () => {
   const f = await fixture();
   try {
     const real = realApi(f, 'editor');
-    const base = {
-      ...real,
-      postBinary: async () => ({}),
-      patch: (path, ...rest) => (/\/events\//.test(path) ? Promise.reject(new ApiError(500, 'server_error')) : real.patch(path, ...rest))
-    };
-    for (const [label, api, expected, not] of [
-      ['link fails', base, /could not be linked/, /could not be uploaded/],
-      ['upload fails', { ...base, postBinary: () => Promise.reject(new ApiError(413, 'payload_too_large')) }, /could not be uploaded/, /could not be linked/]
-    ]) {
-      const dom = await mountApp(f, 'editor', { hash: '#/locations/' + ids.place1, api });
+    const uploads = [];
+    const cases = [
+      ['upload works', async (path, body, type) => { uploads.push({ path, type }); return {}; }, '2026-03-01'],
+      ['upload fails', () => Promise.reject(new ApiError(413, 'too_large')), '2026-03-02']
+    ];
+    for (const [label, postBinary, day] of cases) {
+      const dom = await mountApp(f, 'editor', { hash: '#/locations/' + ids.place1, api: { ...real, postBinary } });
       one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
       const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
       const titleInput = one(dialog, e => e.getAttribute('name') === 'title');
       titleInput.value = 'Alpha Hope';
       titleInput.dispatch('input');
       one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).dispatch('click');
-      one(dialog, e => e.getAttribute('name') === 'preached_on').value = label === 'link fails' ? '2026-03-01' : '2026-03-02';
+      one(dialog, e => e.getAttribute('name') === 'preached_on').value = day;
       one(dialog, e => e.getAttribute('name') === 'pdf').files = [{ type: 'application/pdf', size: 10, name: 'notes.pdf' }];
       one(dialog, e => e.tag === 'form').dispatch('submit');
-      await until(() => !dialog.open, label + ': dialog closed');
-      await until(() => expected.test(textOf(dom.toast)), label + ': toast');
-      assert.ok(!not.test(textOf(dom.toast)), label + ': names the right failure');
+      const saved = () => f.db.query('SELECT id FROM preaching_events WHERE sermon_id = ? AND preached_on = ?', [ids.sermon1, day]);
+      if (label === 'upload works') {
+        await until(() => !dialog.open && /Preaching saved with 1 note\./.test(textOf(dom.toast)), label + ': dialog closed with the note counted');
+        assert.deepEqual(uploads, [{ path: `/api/workspaces/${ids.w1}/events/${saved()[0].id}/notes?label=notes.pdf`, type: 'application/pdf' }], 'one note, sent to the new preaching');
+      } else {
+        await until(() => /could not be uploaded/.test(textOf(dialog)), label + ': the failure is shown in the dialog');
+        assert.ok(dialog.open, 'the dialog stays open');
+        assert.match(textOf(one(dialog, e => e.hasClass('form-error'))), /Preaching saved\. 1 note could not be uploaded: notes\.pdf \(That file is over the size limit\./);
+        assert.equal(saved().length, 1, 'the preaching is kept');
+        assert.match(textOf(one(dialog, e => e.getAttribute('data-action') === 'submit')), /Retry failed notes/);
+        one(dialog, e => e.getAttribute('data-action') === 'cancel').dispatch('click');
+        await until(() => /1 note did not upload/.test(textOf(dom.toast)), label + ': closing says the note did not upload');
+      }
+      await settle();
     }
   } finally { f.db.close(); }
 });
