@@ -35,7 +35,7 @@ test('upload is workspace scoped, replay safe, and retains provenance and reconc
     assert.equal(JSON.parse(raw.original_values_json)[1], 'A New Beginning, Again');
     assert.equal('original_values_json' in rows[0], false);
     const summary = await f.call('GET', f.w(`${path}/summary`), 'owner');
-    assert.deepEqual(summary.json, { total: 4, parsed: 3, invalid: 1, flagged: 4, attested: 0, approved: 0, new: 3, matched: 0, error: 1 });
+    assert.deepEqual(summary.json, { total: 4, parsed: 3, invalid: 1, flagged: 4, attested: 0, approved: 0, new: 3, matched: 0, duplicate: 0, error: 1 });
   } finally { f.db.close(); }
 });
 

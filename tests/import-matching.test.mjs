@@ -30,12 +30,12 @@ test('re-importing rows that all match existing sermons at existing places creat
     for (const r of parsed) assert.equal((await act(f, first.path, r.id, 'approve')).status, 200);
     const sermons = count(f, 'sermons'), places = count(f, 'places'), events = count(f, 'preaching_events');
 
-    // A trailing blank line changes the fingerprint, so this stages a second batch with the same rows.
-    const second = await stage(f, history + '\n');
+    // The same sermons at the same places, preached a year later: every row matches and none is a duplicate.
+    const second = await stage(f, history.replaceAll('/2025', '/2026'));
     assert.notEqual(second.path, first.path);
     const again = second.rows.filter(r => r.parse_outcome === 'parsed');
     assert.deepEqual(again.map(r => r.match), ['matched', 'matched', 'matched']);
-    assert.deepEqual(await summary(f, second.path), { total: 4, parsed: 3, invalid: 1, flagged: 4, attested: 0, approved: 0, new: 0, matched: 3, error: 1 });
+    assert.deepEqual(await summary(f, second.path), { total: 4, parsed: 3, invalid: 1, flagged: 4, attested: 0, approved: 0, new: 0, matched: 3, duplicate: 0, error: 1 });
     assert.equal((await attest(f, second.path, again.map(r => r.id))).status, 200);
     let expected = events;
     for (const r of again) {
@@ -49,11 +49,11 @@ test('re-importing rows that all match existing sermons at existing places creat
     assert.equal(count(f, 'sermons'), sermons);
     assert.equal(count(f, 'places'), places);
     const after = await summary(f, second.path);
-    assert.deepEqual([after.new, after.matched, after.error, after.approved], [0, 3, 1, 3]);
+    assert.deepEqual([after.new, after.matched, after.duplicate, after.error, after.approved], [0, 3, 0, 1, 3]);
   } finally { f.db.close(); }
 });
 
-test('summary counts new, matched and error add up to total for a mixed fixture', async () => {
+test('summary counts new, matched, duplicate and error add up to total for a mixed fixture', async () => {
   const f = await fixture();
   try {
     f.db.execute('INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES(?,?,?)', [ids.w1, ids.place1, 'The Harbor']);
@@ -63,12 +63,14 @@ test('summary counts new, matched and error add up to total for a mixed fixture'
       '4/6/2025,Alpha Hope Sermon,c,t,n,Elsewhere Church',
       '4/6/2025,Brand New Title,c,t,n,Harbor Chapel',
       '4/6/2025,,c,t,n,Harbor Chapel'));
-    assert.deepEqual(rows.map(r => r.match), ['matched', 'matched', 'new', 'new', 'error']);
-    assert.equal(rows[0].matched_sermon_id, ids.sermon1);
-    assert.equal(rows[2].matched_sermon_id, null);
+    // Row 0 repeats the preaching saved in the fixture (same sermon, place and date): a duplicate.
+    assert.deepEqual(rows.map(r => r.match), ['duplicate', 'matched', 'new', 'new', 'error']);
+    assert.deepEqual(rows.map(r => r.match_reason), ['title_place_date', 'title_and_place', 'unknown_place', 'no_sermon_at_place', 'missing_title']);
+    assert.deepEqual(rows.map(r => r.matched_place_id), [ids.place1, ids.place1, null, ids.place1, null]);
+    assert.deepEqual(rows.map(r => r.matched_sermon_id), [ids.sermon1, ids.sermon1, null, null, null]);
     const s = await summary(f, path);
-    assert.deepEqual([s.new, s.matched, s.error], [2, 2, 1]);
-    assert.equal(s.new + s.matched + s.error, s.total);
+    assert.deepEqual([s.new, s.matched, s.duplicate, s.error], [2, 1, 1, 1]);
+    assert.equal(s.new + s.matched + s.duplicate + s.error, s.total);
     assert.equal(s.parsed, 4);
     assert.equal(s.invalid, 1);
   } finally { f.db.close(); }
@@ -80,7 +82,7 @@ test('the fixture still imports with the same parsed and invalid counts', async 
     const { path } = await stage(f, history);
     const s = await summary(f, path);
     assert.deepEqual([s.total, s.parsed, s.invalid], [4, 3, 1]);
-    assert.deepEqual([s.new, s.matched, s.error], [3, 0, 1]);
+    assert.deepEqual([s.new, s.matched, s.duplicate, s.error], [3, 0, 0, 1]);
   } finally { f.db.close(); }
 });
 
@@ -201,7 +203,7 @@ test('rows exposes no source cells beyond what it returned before matching', asy
   const f = await fixture();
   try {
     const { rows } = await stage(f, history);
-    const allowed = ['id', 'source_sheet', 'source_row', 'source_hash', 'proposed_title', 'proposed_date', 'proposed_place', 'parse_outcome', 'status', 'attested_at', 'flags', 'match', 'matched_sermon_id'].sort();
+    const allowed = ['id', 'source_sheet', 'source_row', 'source_hash', 'proposed_title', 'proposed_date', 'proposed_place', 'parse_outcome', 'status', 'attested_at', 'flags', 'match', 'match_reason', 'matched_place_id', 'matched_sermon_id'].sort();
     for (const r of rows) assert.deepEqual(Object.keys(r).sort(), allowed);
     const text = (await f.call('GET', f.w(`/imports/${(await f.call('POST', f.w('/imports'), 'owner', { csv: history })).json.id}/rows`), 'owner')).text;
     for (const cell of ['Sunday Service', 'Guest Night', 'hope', 'growth']) assert.ok(!text.includes(cell), cell);
@@ -223,17 +225,153 @@ test('a place spelled with extra spaces or another case matches and approves ins
   } finally { f.db.close(); }
 });
 
-test('the template downloads as CSV and a filled-in copy imports through the legacy path', async () => {
+const TEMPLATE_HEAD = 'title,date,place,city,country,scripture,series,link\n';
+const sermonOf = (f, title) => f.db.query('SELECT * FROM sermons WHERE title=?', [title])[0];
+
+test('a row matching a saved preaching on sermon, place and date is a duplicate: approved, skipped, and the other rows still apply', async () => {
+  const f = await fixture();
+  try {
+    const before = f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE sermon_id=?', [ids.sermon1])[0].n;
+    const { path, rows } = await stage(f, sheet(
+      '3/9/2025,Alpha Hope Sermon,c,t,n,Harbor Chapel',
+      '4/6/2025,alpha hope sermon,c,t,n,Harbor Chapel',
+      '4/13/2025,Brand New Title,c,t,n,Harbor Chapel',
+      '4/20/2025,Brand New Title,c,t,n,Harbor Chapel',
+      '4/20/2025,Brand New Title,c,t,n,Harbor Chapel'));
+    assert.deepEqual(rows.map(r => r.match), ['duplicate', 'matched', 'new', 'new', 'new']);
+    assert.equal(rows[0].matched_sermon_id, ids.sermon1);
+    assert.equal((await attest(f, path, rows.map(r => r.id))).status, 200);
+    const events = count(f, 'preaching_events'), sermons = count(f, 'sermons');
+
+    const dup = await act(f, path, rows[0].id, 'approve');
+    assert.equal(dup.status, 200, dup.text);
+    assert.deepEqual([dup.json.duplicate, dup.json.created, dup.json.sermon_id], [true, false, ids.sermon1]);
+    assert.equal(count(f, 'preaching_events'), events, 'the duplicate adds no preaching');
+    for (const r of rows.slice(1)) assert.equal((await act(f, path, r.id, 'approve')).status, 200);
+    // One for the matched row; the new sermon gets its two dates (the repeated 4/20 row is a duplicate of the first 4/20).
+    assert.equal(f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE sermon_id=?', [ids.sermon1])[0].n, before + 1);
+    assert.equal(count(f, 'sermons'), sermons + 1);
+    assert.equal(f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE sermon_id=?', [sermonOf(f, 'Brand New Title').id])[0].n, 2);
+    assert.equal(count(f, 'preaching_events'), events + 3);
+
+    const after = (await f.call('GET', f.w(path + '/rows'), 'owner')).json.rows;
+    assert.deepEqual(after.map(r => r.match), ['duplicate', 'matched', 'new', 'matched', 'duplicate']);
+    assert.deepEqual(after.map(r => r.status), Array(5).fill('approved'));
+    const s = await summary(f, path);
+    assert.equal(s.new + s.matched + s.duplicate + s.error, s.total);
+    assert.equal(s.duplicate, 2);
+
+    assert.deepEqual((await act(f, path, rows[0].id, 'approve')).json, { approved: true, created: false }, 're-approve adds nothing');
+    assert.equal(count(f, 'preaching_events'), events + 3);
+    // Rolling back a skipped row removes nothing: the saved preaching stays.
+    assert.deepEqual((await act(f, path, rows[0].id, 'rollback')).json, { rolled_back: true, conflict: false });
+    assert.equal(f.db.query('SELECT id FROM preaching_events WHERE id=?', [ids.event1]).length, 1);
+    assert.equal(count(f, 'preaching_events'), events + 3);
+  } finally { f.db.close(); }
+});
+
+test('a preaching saved after the review was read turns the matched approval into a refusal, not a second preaching', async () => {
+  const f = await fixture();
+  try {
+    const { path, rows } = await stage(f, sheet('4/6/2025,Alpha Hope Sermon,c,t,n,Harbor Chapel'));
+    await attest(f, path, [rows[0].id]);
+    const original = f.db.batch.bind(f.db);
+    f.db.batch = async statements => {
+      f.db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,place_id,preached_on,date_precision) VALUES(?,?,?,?,?,'exact')", ['f0000000-0000-4000-8000-000000000099', ids.w1, ids.sermon1, ids.place1, '2025-04-06']);
+      return original(statements);
+    };
+    const events = count(f, 'preaching_events');
+    assert.equal((await act(f, path, rows[0].id, 'approve')).status, 409);
+    assert.equal(count(f, 'preaching_events'), events + 1, 'only the preaching saved meanwhile');
+    assert.equal(f.db.query('SELECT status FROM import_review_rows WHERE id=?', [rows[0].id])[0].status, 'attested');
+    f.db.batch = original;
+    const retry = await act(f, path, rows[0].id, 'approve');
+    assert.equal(retry.json.duplicate, true);
+    assert.equal(count(f, 'preaching_events'), events + 1);
+  } finally { f.db.close(); }
+});
+
+test('the template downloads as sermon-bank-template.csv with the contracted columns', async () => {
   const f = await fixture();
   try {
     const res = await f.call('GET', f.w('/imports/template'), 'editor');
     assert.equal(res.status, 200);
     assert.match(res.headers.get('content-type'), /^text\/csv/);
-    assert.match(res.headers.get('content-disposition'), /^attachment; filename="[^"]+\.csv"$/);
-    assert.equal(res.text.trim(), HEAD.trim());
-    const filled = await stage(f, res.text + '3/9/2025,Template Sermon,Sunday,faith,,Harbor Chapel\n');
-    assert.equal(filled.rows.length, 1);
-    assert.equal(filled.rows[0].match, 'new');
+    assert.equal(res.headers.get('content-disposition'), 'attachment; filename="sermon-bank-template.csv"');
+    assert.equal(res.text.trim(), TEMPLATE_HEAD.trim());
     assert.equal((await f.call('GET', f.w('/imports/template'), 'outsider')).status, 404);
+  } finally { f.db.close(); }
+});
+
+test('a filled-in template carries city, country, scripture, series and link into new sermons, and rollback removes them', async () => {
+  const f = await fixture();
+  try {
+    const { text } = await f.call('GET', f.w('/imports/template'), 'editor');
+    const { path, rows } = await stage(f, text + [
+      '"Grace, Again",2025-05-04,Lakeside Hall,Cebu,Philippines,John 3:16; Romans 8:1,Grace Series,https://example.org/notes/grace',
+      'Dated The Old Way,5/11/2025,Lakeside Hall,,,,,',
+      'Bad Cells,2025-05-18,Lakeside Hall,,,,,http://insecure.example/x'
+    ].join('\n') + '\n');
+    assert.deepEqual(rows.map(r => [r.proposed_title, r.proposed_date, r.proposed_place]), [['Grace, Again', '2025-05-04', 'Lakeside Hall'], ['Dated The Old Way', '2025-05-11', 'Lakeside Hall'], ['Bad Cells', '2025-05-18', 'Lakeside Hall']]);
+    assert.ok(rows[2].flags.includes('invalid_link'));
+    assert.ok(!JSON.stringify(rows).includes('example.org'), 'rows never return the source cells');
+    await attest(f, path, rows.map(r => r.id));
+    for (const r of rows) assert.equal((await act(f, path, r.id, 'approve')).status, 200);
+
+    const grace = sermonOf(f, 'Grace, Again');
+    assert.deepEqual([grace.scripture_passage, grace.series_name], ['John 3:16; Romans 8:1', 'Grace Series']);
+    assert.deepEqual(f.db.query('SELECT position,reference_text FROM sermon_scripture_refs WHERE sermon_id=? ORDER BY position', [grace.id]).map(x => ({ ...x })), [{ position: 0, reference_text: 'John 3:16' }, { position: 1, reference_text: 'Romans 8:1' }]);
+    assert.deepEqual(f.db.query('SELECT label,source_type,source_url,google_document_id FROM sermon_versions WHERE sermon_id=?', [grace.id]).map(x => ({ ...x })), [{ label: 'Imported link', source_type: 'external', source_url: 'https://example.org/notes/grace', google_document_id: null }]);
+    const place = f.db.query('SELECT id,city,country FROM places WHERE display_name=?', ['Lakeside Hall'])[0];
+    assert.deepEqual([place.city, place.country], ['Cebu', 'Philippines']);
+    assert.equal(f.db.query('SELECT raw_date FROM preaching_events WHERE source_import_row_id=?', [rows[0].id])[0].raw_date, '2025-05-04');
+    assert.equal(f.db.query('SELECT raw_date FROM preaching_events WHERE source_import_row_id=?', [rows[1].id])[0].raw_date, '5/11/2025');
+    assert.equal(sermonOf(f, 'Bad Cells').series_name, null);
+    assert.equal(f.db.query('SELECT COUNT(*) AS n FROM sermon_versions WHERE sermon_id=?', [sermonOf(f, 'Bad Cells').id])[0].n, 0);
+
+    // The sermon holds only what the import wrote, so rolling back every row removes it all, newest row first.
+    for (const r of [rows[2], rows[1], rows[0]]) assert.deepEqual((await act(f, path, r.id, 'rollback')).json, { rolled_back: true, conflict: false });
+    assert.equal(sermonOf(f, 'Grace, Again'), undefined);
+    assert.equal(count(f, 'sermon_scripture_refs'), 2, 'only the two fixture references remain');
+    assert.equal(f.db.query('SELECT COUNT(*) AS n FROM sermon_versions WHERE label=?', ['Imported link'])[0].n, 0);
+    assert.equal(f.db.query('SELECT id FROM places WHERE display_name=?', ['Lakeside Hall']).length, 0);
+  } finally { f.db.close(); }
+});
+
+test('rollback keeps a sermon whose scripture or versions were changed after the import', async () => {
+  const f = await fixture();
+  try {
+    const { path, rows } = await stage(f, TEMPLATE_HEAD + 'Edited Later,2025-06-01,Harbor Chapel,,,Mark 1:1,,https://example.org/a\n');
+    await attest(f, path, [rows[0].id]);
+    await act(f, path, rows[0].id, 'approve');
+    const sermon = sermonOf(f, 'Edited Later');
+    assert.equal((await f.call('POST', f.w(`/sermons/${sermon.id}/versions`), 'owner', { label: 'My own', source_type: 'external', source_url: 'https://example.org/b' })).status, 201);
+    assert.deepEqual((await act(f, path, rows[0].id, 'rollback')).json, { rolled_back: false, conflict: true });
+    assert.ok(sermonOf(f, 'Edited Later'));
+  } finally { f.db.close(); }
+});
+
+test('a template row that matches an existing sermon and place changes neither', async () => {
+  const f = await fixture();
+  try {
+    const { path, rows } = await stage(f, TEMPLATE_HEAD + 'Alpha Hope Sermon,2025-07-06,Harbor Chapel,Manila,Philippines,Acts 2:1,Other Series,https://example.org/z\n');
+    assert.equal(rows[0].match, 'matched');
+    await attest(f, path, [rows[0].id]);
+    assert.equal((await act(f, path, rows[0].id, 'approve')).json.matched, true);
+    const sermon = f.db.query('SELECT scripture_passage,series_name FROM sermons WHERE id=?', [ids.sermon1])[0];
+    assert.deepEqual({ ...sermon }, { scripture_passage: 'John 3:16', series_name: null });
+    const place = f.db.query('SELECT city,country FROM places WHERE id=?', [ids.place1])[0];
+    assert.deepEqual({ ...place }, { city: null, country: null });
+    assert.equal(count(f, 'sermon_versions'), 2);
+  } finally { f.db.close(); }
+});
+
+test('template headers must be the contracted columns; other headers are refused', async () => {
+  const f = await fixture();
+  try {
+    for (const csv of ['title,date\nA,2025-01-01\n', 'title,place,date\nA,B,2025-01-01\n', TEMPLATE_HEAD.trim() + ',extra\n', 'Sermon,Date,Place\n']) {
+      assert.equal((await f.call('POST', f.w('/imports'), 'owner', { csv })).status, 400, csv);
+    }
+    assert.equal((await f.call('POST', f.w('/imports'), 'owner', { csv: 'title,date,place\nShort Form,2025-01-02,Harbor Chapel\n' })).status, 201);
   } finally { f.db.close(); }
 });

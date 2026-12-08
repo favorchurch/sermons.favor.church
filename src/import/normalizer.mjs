@@ -54,39 +54,95 @@ export function titleKey(title) {
   return String(title ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
+/** Columns of the downloadable template, in order. The first three are required, the rest are optional trailing columns. */
+export const TEMPLATE_HEADERS = ['title', 'date', 'place', 'city', 'country', 'scripture', 'series', 'link'];
+const LEGACY_TAIL = ['Category', 'Tags', 'Stories Shared', 'Location'];
+const SCRIPTURE_MAX = 20, SCRIPTURE_ITEM_MAX = 120, SERIES_MAX = 200, LINK_MAX = 2048, PLACE_PART_MAX = 120;
+
+/** Template dates are ISO (YYYY-MM-DD); M/D/YYYY, the legacy format, is accepted too. */
+export function normalizeTemplateDate(input) {
+  const raw = String(input ?? '').trim();
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(raw);
+  return iso ? normalizeDate(Number(iso[2]) + '/' + Number(iso[3]) + '/' + iso[1]) : normalizeDate(raw);
+}
+
+/** Library rules for scripture, series and links, applied to template cells. A cell that breaks them is dropped and flagged. */
+function templateDetails(cells, flags) {
+  const text = name => String(cells[name] ?? '').trim();
+  const details = {};
+  const city = text('city'), country = text('country');
+  if (city && city.length <= PLACE_PART_MAX) details.city = city; else if (city) flags.push('invalid_city');
+  if (country && country.length <= PLACE_PART_MAX) details.country = country; else if (country) flags.push('invalid_country');
+  const scripture = text('scripture');
+  if (scripture) {
+    const refs = [...new Set(scripture.split(/[;\n]/).map(x => x.trim().replace(/\s+/g, ' ')).filter(Boolean))];
+    if (refs.length <= SCRIPTURE_MAX && refs.every(x => x.length <= SCRIPTURE_ITEM_MAX)) details.scripture = refs;
+    else flags.push('invalid_scripture');
+  }
+  const series = text('series');
+  if (series && series.length <= SERIES_MAX) details.series = series; else if (series) flags.push('invalid_series');
+  const link = text('link');
+  if (link) {
+    let url = null;
+    try { url = new URL(link); } catch { /* invalid */ }
+    if (url && link.length <= LINK_MAX && url.protocol === 'https:' && !url.username && !url.password && !/[\u0000-\u0020\u007f]/.test(link)) details.link = url.href;
+    else flags.push('invalid_link');
+  }
+  return details;
+}
+
+/**
+ * Reads the downloadable template (title, date, place, city, country, scripture, series, link) or the legacy canonical
+ * All History export. The two are told apart by their first header cell.
+ */
 export function inspectHistory(csvText, options = {}) {
   const tab = options.tab || 'All History';
   if (tab !== 'All History') throw new Error('Only canonical All History is accepted for the first import');
   const csv = parseCsv(csvText);
-  if (!/^date preached$/i.test(String(csv[0]?.[0] ?? '').trim()) ||
-      !/^sermon title$/i.test(String(csv[0]?.[1] ?? '').trim())) {
-    throw new Error('Unexpected source headers; use the canonical All History export');
-  }
-  const headers = csv[0];
-  if ((headers.length === 2 && csv.slice(1).some(row => row.length > 2)) ||
-      (headers.length > 2 && ['Category', 'Tags', 'Stories Shared', 'Location'].some((name, index) =>
-        String(headers[index + 2] ?? '').trim().toLowerCase() !== name.toLowerCase()))) {
-    throw new Error('Unexpected source headers; use the canonical All History export');
+  const first = String(csv[0]?.[0] ?? '').trim();
+  const template = /^title$/i.test(first);
+  const headers = csv[0] ?? [];
+  if (template) {
+    const names = headers.map(h => String(h).trim().toLowerCase());
+    if (names.length < 3 || names.length > TEMPLATE_HEADERS.length || names.some((n, i) => n !== TEMPLATE_HEADERS[i])) {
+      throw new Error('Unexpected source headers; use the Sermon Bank import template');
+    }
+  } else {
+    if (!/^date preached$/i.test(first) || !/^sermon title$/i.test(String(headers[1] ?? '').trim())) {
+      throw new Error('Unexpected source headers; use the canonical All History export');
+    }
+    if ((headers.length === 2 && csv.slice(1).some(row => row.length > 2)) ||
+        (headers.length > 2 && LEGACY_TAIL.some((name, index) => String(headers[index + 2] ?? '').trim().toLowerCase() !== name.toLowerCase()))) {
+      throw new Error('Unexpected source headers; use the canonical All History export');
+    }
   }
   const fingerprint = sha256(csvText);
+  const width = template ? TEMPLATE_HEADERS.length : 6;
   const rows = [], titleKeys = new Set(), placeNames = new Set(), keySet = new Set();
   const flagCounts = {};
   let duplicateCandidates = 0;
   for (let i = 1; i < csv.length; i++) {
-    const values = Array.from({ length: Math.max(6, csv[i].length) }, (_, c) => String(csv[i][c] ?? ''));
+    const values = Array.from({ length: Math.max(width, csv[i].length) }, (_, c) => String(csv[i][c] ?? ''));
     if (!values.some(x => x.trim())) continue;
+    const dateCell = template ? values[1] : values[0];
     if (/^please insert rows below this row/i.test(values[0])) continue;
-    const date = normalizeDate(values[0]);
-    const title = values[1].trim(), venue = values[5].trim();
+    const date = template ? normalizeTemplateDate(dateCell) : normalizeDate(dateCell);
+    const title = (template ? values[0] : values[1]).trim(), venue = (template ? values[2] : values[5]).trim();
     const flags = ['ownership_unverified', ...date.flags];
     if (!title) flags.push('missing_title');
     if (!venue) flags.push('missing_place');
-    if (!values[2].trim()) flags.push('missing_category');
-    if (!values[3].trim()) flags.push('missing_tags');
+    let details = null;
+    if (template) {
+      details = templateDetails(Object.fromEntries(TEMPLATE_HEADERS.map((name, c) => [name, values[c]])), flags);
+      details.raw_date = dateCell;
+    } else {
+      if (!values[2].trim()) flags.push('missing_category');
+      if (!values[3].trim()) flags.push('missing_tags');
+    }
     for (const flag of flags) flagCounts[flag] = (flagCounts[flag] || 0) + 1;
     if (title) titleKeys.add(titleKey(title));
     if (venue) placeNames.add(venue);
-    const signature = [date.date || values[0], titleKey(title), venue.toLowerCase()].join('|');
+    const signature = [date.date || dateCell, titleKey(title), venue.toLowerCase()].join('|');
     if (keySet.has(signature)) duplicateCandidates++;
     keySet.add(signature);
     const sourceRow = i + 1;
@@ -98,6 +154,7 @@ export function inspectHistory(csvText, options = {}) {
       proposed_date: date.date,
       proposed_title: title || null,
       proposed_place: venue || null,
+      details,
       flags,
       owner_workspace_id: null,
       review_status: 'unreviewed'
@@ -106,6 +163,7 @@ export function inspectHistory(csvText, options = {}) {
   return {
     summary: {
       source_tab: tab,
+      source_format: template ? 'template' : 'all_history',
       rows: rows.length,
       complete_date_title: rows.filter(r => r.proposed_date && r.proposed_title).length,
       unique_title_spellings: titleKeys.size,
@@ -118,4 +176,3 @@ export function inspectHistory(csvText, options = {}) {
     rows
   };
 }
-
