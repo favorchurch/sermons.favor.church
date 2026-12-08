@@ -250,7 +250,7 @@ function page(status: number, signedIn: boolean, hasToken: boolean, error?: stri
   const field = hasToken ? '' : '<label>Invitation code<input name="token" autocomplete="off" spellcheck="false" maxlength="64"></label>';
   const html = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Sermon Bank invitation</title><style>' + PAGE_CSS + '</style>' +
     '<main><h1>Join a Sermon Bank workspace</h1>' +
-    (error ? '<p class="error" role="alert">' + error + '</p>'
+    (error ? '<p class="error" role="alert">' + escapeHtml(error) + '</p>'
       : offer ? '<p>You have been invited to join <strong>' + escapeHtml(offer.workspace_name) + '</strong> as ' + roleLabel(offer.invited_role) + '.</p>'
       : '<p>Use the Google account this invitation was sent to.</p>') +
     '<form method="post" action="/invite/accept" style="display:grid;gap:16px">' + field +
