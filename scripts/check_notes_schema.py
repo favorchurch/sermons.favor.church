@@ -69,6 +69,15 @@ expect_block(N, ('n13', 'w1', 'nope', 'text', 'Missing event', None, None, None)
 expect_block(N, ('n14', 'w1', 'e1', 'pdf', 'Backfill twice', 'workspaces/w1/pdfs/aa.pdf', None, 'v1'))  # the copy cannot repeat
 expect_block(N, ('n1', 'w1', 'e2', 'text', 'Duplicate id', None, None, None))
 expect_block("UPDATE preaching_notes SET size_bytes=-1 WHERE id='n1'")
+K = "INSERT INTO preaching_notes(id,workspace_id,event_id,kind,label,idempotency_key,request_fingerprint) VALUES(?,?,?,'text','K',?,?)"
+c.execute(K, ('k1', 'w1', 'e2', 'retry-key-0001', '["text"]'))
+c.execute(K, ('k2', 'w1', 'e3', 'retry-key-0001', '["text"]'))                 # the same key on another preaching is a different note
+expect_block(K, ('k3', 'w1', 'e2', 'retry-key-0001', '["text"]'))              # one key, one note per preaching
+expect_block(K, ('k4', 'w1', 'e2', 'short', '["text"]'))                       # key length floor
+expect_block(K, ('k5', 'w1', 'e2', 'retry-key-0002', None))                    # a key needs its fingerprint
+expect_block(K, ('k6', 'w1', 'e2', None, '["text"]'))                          # and the fingerprint its key
+c.execute(K, ('k7', 'w1', 'e2', None, None))                                   # keyless notes may repeat freely
+c.execute(K, ('k8', 'w1', 'e2', None, None))
 
 c.execute("DELETE FROM preaching_events WHERE id='e1'")
 assert c.execute("SELECT COUNT(*) FROM preaching_notes WHERE event_id='e1'").fetchone()[0] == 0, 'notes cascade with their preaching'
