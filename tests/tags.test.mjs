@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fixture, ids, ROLES } from './helpers/library-fixture.mjs';
 import { DatabaseMock } from './helpers/d1.mjs';
 import { suggestTags } from '../src/tags/suggest.ts';
+import { tagKey, tagName } from '../src/tags/names.ts';
 import { addTagStatements, hideTagStatements } from '../src/tags/store.ts';
 
 // Tags (migration 0016): model, API, suggester, merge and unmerge. Synthetic data only.
@@ -516,16 +517,263 @@ test('the write statements enforce the 20-tag limit and a live sermon themselves
     const ctx = { env: f.env, workspaceId: ids.w1, actorId: ids.editor };
     for (let i = 0; i < 20; i++) assert.equal((await add(f, 'editor', 'n' + i)).status, 201);
     // The API pre-check is bypassed here: two requests that both saw 19 tags would reach the batch like this.
-    const over = await f.env.DB.batch(addTagStatements(ctx, A, 'twenty-first', 'manual'));
-    assert.equal(over[1].meta.changes, 0);
+    const over = addTagStatements(ctx, A, { by: 'name', name: 'twenty-first' }, 'manual');
+    assert.equal((await f.env.DB.batch(over.statements))[over.write].meta.changes, 0);
     assert.equal(cache(f.db, A).length, 20);
     assert.equal(rows(f.db, "SELECT COUNT(*) n FROM sermon_tags WHERE sermon_id = ? AND status IN ('manual','accepted')", [A])[0].n, 20);
     assert.equal(audits(f.db).length, 20, 'a refused write records no audit row');
     // A deleted sermon takes no tag writes either.
     sermon(f.db, B, 'Gone');
     f.db.execute('UPDATE sermons SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?', [B]);
-    assert.equal((await f.env.DB.batch(addTagStatements(ctx, B, 'late', 'manual')))[1].meta.changes, 0);
-    assert.equal((await f.env.DB.batch(hideTagStatements(ctx, B, 'late')))[1].meta.changes, 0);
+    for (const make of [addTagStatements(ctx, B, { by: 'name', name: 'late' }, 'manual'), hideTagStatements(ctx, B, { by: 'name', name: 'late2' })]) {
+      assert.equal((await f.env.DB.batch(make.statements))[make.write].meta.changes, 0);
+    }
     assert.equal(rows(f.db, 'SELECT COUNT(*) n FROM sermon_tags WHERE sermon_id = ?', [B])[0].n, 0);
+  });
+});
+
+// ---------------------------------------------------------------------------------------
+// Tag ids: stored suggestions, accept and hide by tag id
+// ---------------------------------------------------------------------------------------
+
+const refresh = (f, who = 'editor', id = A) => f.call('POST', f.w(`/sermons/${id}/tag-suggestions`), who);
+const byId = (f, who, tagId, action, sermonId = A) => f.call('POST', f.w(`/sermons/${sermonId}/tags/${tagId}/${action}`), who);
+const setText = (f, title, description = null, id = A) => f.db.execute('UPDATE sermons SET title = ?, description = ? WHERE id = ?', [title, description, id]);
+
+test('POST /tag-suggestions stores suggestions as tag rows with ids; accept and hide take that tag id', async () => {
+  await withFixture(async f => {
+    setText(f, 'Forgiveness and Mercy', 'Compassion for neighbors. Compassion and mercy.');
+    const stored = await refresh(f);
+    assert.equal(stored.status, 200, stored.text);
+    const byName = Object.fromEntries(stored.json.suggestions.map(s => [s.name, s.tag_id]));
+    for (const name of ['Forgiveness', 'Mercy', 'Compassion']) assert.match(byName[name], /^[0-9a-f-]{36}$/, name);
+    // The rows are suggestions, not tags: nothing is active, tags_json is unchanged, and the audit log is untouched.
+    assert.deepEqual(states(f.db, A).sort(), ['Compassion:suggested', 'Forgiveness:suggested', 'Mercy:suggested'].sort().filter(s => states(f.db, A).includes(s)));
+    assert.deepEqual(cache(f.db, A), []);
+    assert.equal(audits(f.db, '').length, 0);
+    const listed = (await f.call('GET', f.w(T('/tags')), 'viewer')).json;
+    assert.deepEqual(listed.tags, []);
+    assert.deepEqual(listed.suggested.map(s => s.name).sort(), Object.keys(byName).sort());
+    // Accept by id: the row becomes accepted, tags_json follows, one audit row.
+    const accepted = await byId(f, 'editor', byName.Mercy, 'accept');
+    assert.equal(accepted.status, 201, accepted.text);
+    assert.deepEqual([accepted.json.tag.id, accepted.json.tag.status], [byName.Mercy, 'accepted']);
+    assert.deepEqual(cache(f.db, A), ['Mercy']);
+    assert.equal(f.db.query("SELECT COUNT(*) n FROM tags WHERE name = 'Mercy'")[0].n, 1, 'the stored tag row is reused');
+    // Hide by id: the row becomes hidden, so a later refresh does not bring it back.
+    const hidden = await byId(f, 'editor', byName.Compassion, 'hide');
+    assert.deepEqual([hidden.status, hidden.json.hidden, hidden.json.changed], [200, true, true]);
+    assert.deepEqual(states(f.db, A).filter(s => s.startsWith('Compassion')), ['Compassion:hidden']);
+    const again = await refresh(f);
+    const names = again.json.suggestions.map(s => s.name);
+    assert.ok(names.includes('Forgiveness') && !names.includes('Mercy') && !names.includes('Compassion'), names.join());
+    assert.deepEqual(audits(f.db).map(a => a.action), ['sermon.tag.accept', 'sermon.tag.hide']);
+    assert.deepEqual(audits(f.db).map(a => JSON.parse(a.details_json).tag_id), [byName.Mercy, byName.Compassion]);
+    // GET reports the same tag ids without writing.
+    const get = await f.call('GET', f.w(T('/tag-suggestions')), 'viewer');
+    assert.deepEqual(get.json.suggestions.map(s => s.name), names);
+    assert.ok(get.json.suggestions.every(s => /^[0-9a-f-]{36}$/.test(s.tag_id)));
+    fkClean(f.db);
+  });
+});
+
+test('refresh replaces suggestions nobody decided and leaves decided rows alone', async () => {
+  await withFixture(async f => {
+    setText(f, 'Hospitality. Matters');
+    const first = await refresh(f);
+    assert.deepEqual(first.json.suggestions.map(s => s.name), ['Hospitality', 'Matters']);
+    setText(f, 'Stewardship. Matters');
+    const second = await refresh(f);
+    assert.deepEqual(second.json.suggestions.map(s => s.name), ['Matters', 'Stewardship']);
+    assert.deepEqual(states(f.db, A).sort(), ['Matters:suggested', 'Stewardship:suggested']);
+    assert.equal(f.db.query('SELECT COUNT(*) n FROM tags')[0].n, 3, 'the tag row of a dropped suggestion stays in the vocabulary');
+    assert.deepEqual((await f.call('GET', f.w('/tags'), 'viewer')).json.tags, [], 'unused tags are not listed');
+    // Adding a suggested name by hand turns that row into a manual tag; it is not suggested again.
+    assert.equal((await add(f, 'editor', 'matters')).status, 201);
+    assert.deepEqual(states(f.db, A).sort(), ['Matters:manual', 'Stewardship:suggested']);
+    assert.ok(!(await refresh(f)).json.suggestions.some(s => s.name === 'Matters'));
+    // A refresh on a Viewer, a foreign sermon, a deleted sermon and a merged-away one.
+    assert.equal((await refresh(f, 'viewer')).status, 403);
+    assert.equal((await refresh(f, 'editor', ids.sermon2)).status, 404);
+    sermon(f.db, B, 'Gone');
+    await f.call('DELETE', f.w('/sermons/' + B), 'editor');
+    assert.equal((await refresh(f, 'editor', B)).status, 404);
+  });
+});
+
+test('accept and hide by tag id: roles, ids from other workspaces, repeats, limit and conflicts', async () => {
+  await withFixture(async f => {
+    setText(f, 'Discipleship. Journey');
+    const { suggestions } = (await refresh(f)).json;
+    const id = suggestions.find(s => s.name === 'Discipleship').tag_id;
+    for (const action of ['accept', 'hide']) {
+      assert.equal((await byId(f, 'viewer', id, action)).status, 403, action);
+      assert.equal((await byId(f, 'outsider', id, action)).status, 404, action);
+      // A tag id of the other workspace, and an id nothing has.
+      f.db.execute("INSERT OR IGNORE INTO tags(id,workspace_id,name,name_key) VALUES (?,?,'Beta','beta')", [uuid(90), ids.w2]);
+      assert.equal((await byId(f, 'editor', uuid(90), action)).status, 404, action);
+      assert.equal((await byId(f, 'editor', uuid(95), action)).status, 404, action);
+      assert.equal((await byId(f, 'editor', 'not-a-uuid', action)).status, 404, action);
+      // The sermon: foreign, deleted.
+      assert.equal((await byId(f, 'editor', id, action, ids.sermon2)).status, 404, action);
+    }
+    assert.deepEqual(states(f.db, A).filter(s => s.startsWith('Discipleship')), ['Discipleship:suggested']);
+    for (const who of ['owner', 'admin']) {
+      const res = await byId(f, who, id, 'hide');
+      assert.equal(res.status, 200, who);
+      f.db.execute("UPDATE sermon_tags SET status = 'suggested' WHERE tag_id = ?", [id]);
+    }
+    assert.equal((await byId(f, 'admin', id, 'accept')).status, 201);
+    // Repeating accept is a 200 no-op; hiding an active tag is a conflict; both change nothing.
+    const before = states(f.db, A);
+    assert.deepEqual([(await byId(f, 'editor', id, 'accept')).status, (await byId(f, 'editor', id, 'accept')).json.created], [200, false]);
+    assert.equal((await byId(f, 'editor', id, 'hide')).status, 409);
+    assert.deepEqual(states(f.db, A), before);
+    // After a removal, accepting by id brings the tag back; hiding a removed tag is a no-op.
+    await f.call('DELETE', f.w(T('/tags/' + id)), 'editor');
+    assert.equal((await byId(f, 'editor', id, 'hide')).json.changed, false);
+    assert.equal((await byId(f, 'editor', id, 'accept')).status, 201);
+    // The 20-tag limit applies to accept by id too.
+    for (let i = 0; i < 19; i++) await add(f, 'editor', 'fill ' + i);
+    assert.equal(cache(f.db, A).length, 20);
+    f.db.execute("INSERT INTO tags(id,workspace_id,name,name_key) VALUES (?,?,'Extra','extra')", [uuid(96), ids.w1]);
+    const over = await byId(f, 'editor', uuid(96), 'accept');
+    assert.deepEqual([over.status, over.json.error, over.json.field], [400, 'tag_limit', 'tags']);
+    // A merged-away sermon id is answered by the alias layer.
+    sermon(f.db, C, 'Third');
+    await f.call('POST', f.w(`/sermons/${C}/merge`), 'editor', { target_sermon_id: A });
+    const merged = await byId(f, 'editor', id, 'hide', C);
+    assert.deepEqual([merged.status, merged.json.merged_into], [409, A]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------
+// NFKC identity
+// ---------------------------------------------------------------------------------------
+
+test('tag identity is NFKC, lowercase and collapsed whitespace', async () => {
+  assert.equal(tagName('①'), '1');
+  assert.equal(tagName('ＡＢＣ\u00a0\u3000Ｄ'), 'ABC D');
+  assert.equal(tagName('ﬁnd'), 'find');
+  assert.equal(tagKey(tagName('Éxodo')), 'éxodo');
+  for (const bad of ['\u0085', 'a\u0001', ' \u00a0 ']) assert.throws(() => tagName(bad), /invalid_request/);
+  assert.equal([...tagName('Ｘ'.repeat(40))].length, 40);
+  assert.throws(() => tagName('Ｘ'.repeat(41)));
+  await withFixture(async f => {
+    sermon(f.db, B, 'Second');
+    const one = await add(f, 'editor', '1');
+    assert.equal(one.status, 201);
+    const circled = await add(f, 'editor', '①', B);
+    assert.equal(circled.status, 201);
+    assert.equal(circled.json.tag.id, one.json.tag.id, 'one workspace tag for ① and 1');
+    assert.equal(f.db.query('SELECT COUNT(*) n FROM tags')[0].n, 1);
+    assert.equal((await add(f, 'editor', 'ＡＢＣ')).json.tag.name, 'ABC');
+    assert.equal((await add(f, 'editor', 'abc')).json.created, false);
+    assert.equal((await add(f, 'editor', 'ａｂｃ ')).json.created, false);
+    assert.equal(f.db.query("SELECT COUNT(*) n FROM tags WHERE name_key = 'abc'")[0].n, 1);
+    const patched = await f.call('PATCH', f.w('/sermons/' + B), 'editor', { tags: ['①', 'Ｆｕｌｌ', 'full', 'ﬁre'] });
+    assert.deepEqual(patched.json.tags, ['1', 'Full', 'fire']);
+    assert.equal(f.db.query('SELECT COUNT(*) n FROM tags WHERE name_key = ?', ['1'])[0].n, 1);
+  });
+});
+
+test('0016 backfill folds every character the way tagName and tagKey do', () => {
+  const dir = new URL('../migrations/', import.meta.url);
+  const migration = readFileSync(new URL('0016_tags.sql', dir), 'utf8');
+  // The fold table is literal in the migration. It must agree with this engine's NFKC and toLowerCase. The Unicode
+  // version of the engine that generated it can differ from the one running this test, so a handful of characters
+  // assigned or changed between versions may disagree; anything beyond that means the table is wrong.
+  const unquote = s => (s === 'NULL' ? null : s.slice(1, -1).replace(/''/g, "'"));
+  const table = new Map();
+  for (const m of migration.matchAll(/\('((?:[^']|'')*)',(NULL|'(?:[^']|'')*'),(NULL|'(?:[^']|'')*')\)/g)) {
+    const c = m[1].replace(/''/g, "'");
+    table.set(c, { n: unquote(m[2]) ?? c, k: unquote(m[3]) ?? c });
+  }
+  const engine = ch => {
+    const n = ch.normalize('NFKC').replace(/\s/g, ' ');
+    return { n, k: [...n].map(x => x.toLowerCase()).join('') };
+  };
+  let drift = 0, listed = 0;
+  for (let cp = 0x20; cp <= 0x10ffff; cp++) {
+    if ((cp >= 0xd800 && cp <= 0xdfff) || (cp >= 0x7f && cp <= 0x9f)) continue;
+    const ch = String.fromCodePoint(cp), want = engine(ch), has = table.get(ch);
+    const changes = want.n !== ch || want.k !== ch;
+    if (has) listed++;
+    if (changes ? !has || has.n !== want.n || has.k !== want.k : Boolean(has)) drift++;
+  }
+  assert.ok(listed > 6000, 'table size ' + listed);
+  assert.ok(drift <= 40, drift + ' characters differ between the table and this engine');
+
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys=ON');
+  for (const file of readdirSync(dir).filter(n => n.endsWith('.sql') && n < '0016_tags.sql').sort()) db.exec(readFileSync(new URL(file, dir), 'utf8'));
+  db.exec("INSERT INTO user_accounts(id,email_normalized,display_name) VALUES ('u','a@example.test','A')");
+  const put = db.prepare('INSERT INTO sermons(id,workspace_id,title,tags_json) VALUES (?,?,?,?)');
+  const makeWorkspace = db.prepare("INSERT INTO workspaces(id,name,owner_account_id) VALUES (?,'W','u')");
+  const cases = [];
+  for (let cp = 0x20; cp <= 0x10ffff; cp++) {
+    if ((cp >= 0xd800 && cp <= 0xdfff) || (cp >= 0x7f && cp <= 0x9f)) continue;
+    const ch = String.fromCodePoint(cp);
+    if (table.has(ch) || cp % 97 === 0) cases.push(ch);
+  }
+  cases.push('Ｇｒａｃｅ\u00a0\u3000ＡＢＣ①', 'Éxodo', 'éxodo', 'ΣΑΣ', 'ǅ', 'İstanbul', 'ﬃ ligature', '　 lead', 'a\u2028b', 'x\ufeffy', '① ② ③', '  ｜｜  ');
+  cases.forEach((ch, i) => {
+    makeWorkspace.run('w' + i);
+    put.run('s' + i, 'w' + i, 'S', JSON.stringify([ch]));
+  });
+  db.exec(migration);
+  const got = new Map(db.prepare('SELECT workspace_id, name, name_key FROM tags').all().map(r => [r.workspace_id, r]));
+  let skipped = 0;
+  cases.forEach((ch, i) => {
+    // What the table says, applied the way tagName and tagKey apply the rule.
+    const name = [...ch].map(x => (table.get(x)?.n ?? x)).join('').replace(/\s+/g, ' ').trim();
+    const row = got.get('w' + i);
+    const label = JSON.stringify(ch) + ' U+' + ch.codePointAt(0).toString(16);
+    if (!name) { skipped++; assert.equal(row, undefined, label); return; }
+    assert.ok(row, 'missing tag for ' + label);
+    assert.equal(row.name, [...name].slice(0, 40).join(''), 'name of ' + label);
+    assert.equal(row.name_key, [...row.name].map(x => (table.get(x)?.k ?? x)).join(''), 'key of ' + label);
+    // And where the engine agrees with the table (nearly everywhere) it is exactly what tagName and tagKey give.
+    let direct = null;
+    try { direct = tagName(ch); } catch { /* not a valid tag name */ }
+    if (direct !== null && [...ch].every(x => engine(x).n === (table.get(x)?.n ?? x))) {
+      assert.equal(row.name, direct, label);
+      assert.equal(row.name_key, tagKey(direct), label);
+    }
+  });
+  assert.ok(skipped > 10, 'blank names are skipped');
+  db.close();
+});
+
+test('0016 backfill collapses NFKC duplicates inside a workspace and keeps the first spelling', () => {
+  const dir = new URL('../migrations/', import.meta.url);
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys=ON');
+  for (const file of readdirSync(dir).filter(n => n.endsWith('.sql') && n < '0016_tags.sql').sort()) db.exec(readFileSync(new URL(file, dir), 'utf8'));
+  db.exec("INSERT INTO user_accounts(id,email_normalized,display_name) VALUES ('u','a@example.test','A')");
+  db.exec("INSERT INTO workspaces(id,name,owner_account_id) VALUES ('w','W','u')");
+  const put = db.prepare('INSERT INTO sermons(id,workspace_id,title,tags_json) VALUES (?,?,?,?)');
+  put.run('s1', 'w', 'S1', JSON.stringify(['①', '1', 'ＡＢＣ', 'abc', 'Éxodo', 'éxodo', 'a\u00a0\u3000b', 'A B']));
+  put.run('s2', 'w', 'S2', JSON.stringify(['ABC', '１']));
+  db.exec(readFileSync(new URL('0016_tags.sql', dir), 'utf8'));
+  assert.deepEqual(db.prepare("SELECT name, name_key FROM tags ORDER BY name_key").all().map(r => [r.name, r.name_key]),
+    [['1', '1'], ['a b', 'a b'], ['ABC', 'abc'], ['Éxodo', 'éxodo']]);
+  assert.equal(db.prepare("SELECT tags_json FROM sermons WHERE id = 's1'").get().tags_json, '["1","ABC","Éxodo","a b"]');
+  assert.equal(db.prepare("SELECT tags_json FROM sermons WHERE id = 's2'").get().tags_json, '["ABC","1"]');
+  db.close();
+});
+
+test('a merge replaces an undecided suggestion on the survivor with the source tag', async () => {
+  await withFixture(async f => {
+    sermon(f.db, B, 'Duplicate');
+    setText(f, 'Mercy. Compassion');
+    assert.deepEqual((await refresh(f)).json.suggestions.map(s => s.name), ['Compassion', 'Mercy']);
+    await add(f, 'editor', 'mercy', B);
+    const res = await merge(f, B);
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(res.json.target.tags, ['Mercy']);
+    assert.deepEqual(states(f.db, A).sort(), ['Compassion:suggested', 'Mercy:manual']);
+    assert.equal(f.db.query("SELECT COUNT(*) n FROM tags WHERE name_key = 'mercy'")[0].n, 1);
+    fkClean(f.db);
   });
 });

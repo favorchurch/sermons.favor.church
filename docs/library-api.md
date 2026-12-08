@@ -39,8 +39,9 @@ All routes live under `/api/workspaces/:workspaceId`. Ids are UUIDs.
 | GET | `/sermon-merges/:mergeId` | any member; the record of one merge |
 | POST | `/sermon-merges/:mergeId/unmerge` | Editor and above. Body `{"dry_run"?}`. Puts a merge back; see Merging sermons |
 | GET/POST/DELETE | `/sermons/:id/tags`, `/sermons/:id/tags/:tagId` | tags on a sermon; Editor and above to write. See [tags.md](tags.md) |
-| GET | `/sermons/:id/tag-suggestions` | up to 8 local suggestions, writes nothing. See [tags.md](tags.md) |
-| POST | `/sermons/:id/tag-suggestions/accept`, `/hide` | `{name}`; Editor and above. See [tags.md](tags.md) |
+| GET/POST | `/sermons/:id/tag-suggestions` | up to 8 local suggestions; GET writes nothing, POST stores them as `suggested` tag rows. See [tags.md](tags.md) |
+| POST | `/sermons/:id/tags/:tagId/accept`, `/hide` | accept or dismiss a suggestion by tag id; Editor and above. See [tags.md](tags.md) |
+| POST | `/sermons/:id/tag-suggestions/accept`, `/hide` | the same by `{name}`; Editor and above. See [tags.md](tags.md) |
 | GET | `/tags` | the workspace tag vocabulary with use counts |
 
 New references are capped at 120 characters each. Migration 0004 copies legacy `scripture_passage` text verbatim as one reference, so a migrated reference can be longer; it is returned in full until the list is replaced.

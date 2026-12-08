@@ -5,9 +5,11 @@
  */
 import { reply } from '../auth/security.ts';
 import { Conflict, Invalid, changes, notFound, readBody, type Ctx } from '../api/http.ts';
-import { MAX_TAGS, tagKeys, tagName } from './names.ts';
-import { ACTIVE, addTagStatements, hideTagStatements, removeTagStatements, type TagStatus } from './store.ts';
-import { TEXT_LIMITS, suggestTags } from './suggest.ts';
+import { MAX_TAGS, tagKey, tagName } from './names.ts';
+import {
+  ACTIVE, addTagStatements, hideTagStatements, removeTagStatements, storeSuggestionStatements, type TagRef, type TagStatus
+} from './store.ts';
+import { TEXT_LIMITS, suggestTags, type Suggestion } from './suggest.ts';
 
 type SermonTagRow = { id: string; name: string; status: TagStatus };
 
@@ -17,24 +19,30 @@ async function liveSermon(c: Ctx) {
 }
 
 /** Every tag row of the sermon, in any state. */
-async function sermonRows(c: Ctx): Promise<(SermonTagRow & { position: number })[]> {
-  const rows = await c.env.DB.prepare(`SELECT t.id, t.name, st.status, st.position FROM sermon_tags st
+async function sermonRows(c: Ctx): Promise<SermonTagRow[]> {
+  const rows = await c.env.DB.prepare(`SELECT t.id, t.name, st.status FROM sermon_tags st
     JOIN tags t ON t.workspace_id = st.workspace_id AND t.id = st.tag_id
     WHERE st.workspace_id = ? AND st.sermon_id = ? ORDER BY st.position, st.rowid`)
-    .bind(c.workspaceId, c.params.sermonId).all<SermonTagRow & { position: number }>();
+    .bind(c.workspaceId, c.params.sermonId).all<SermonTagRow>();
   return rows.results || [];
 }
 
 const isActive = (status: TagStatus) => status === 'manual' || status === 'accepted';
-const activeDto = (rows: SermonTagRow[]) => rows.filter(r => isActive(r.status)).map(({ id, name, status }) => ({ id, name, status }));
+const tagDto = ({ id, name, status }: SermonTagRow) => ({ id, name, status });
+const activeDto = (rows: SermonTagRow[]) => rows.filter(r => isActive(r.status)).map(tagDto);
 
-/** GET /sermons/:sermonId/tags: the active tags (manual and accepted). */
+/** The row of this sermon for a reference (a name, matched by key, or a tag id), if any. */
+const rowFor = (rows: SermonTagRow[], ref: TagRef): SermonTagRow | undefined =>
+  rows.find(r => (ref.by === 'id' ? r.id === ref.id : tagKey(r.name) === tagKey(ref.name)));
+
+/** GET /sermons/:sermonId/tags: the active tags (manual and accepted) and the stored suggestions. */
 export async function listSermonTags(c: Ctx): Promise<Response> {
   if (!(await liveSermon(c))) return notFound();
-  return reply(200, { tags: activeDto(await sermonRows(c)), limit: MAX_TAGS });
+  const rows = await sermonRows(c);
+  return reply(200, { tags: activeDto(rows), suggested: rows.filter(r => r.status === 'suggested').map(({ id, name }) => ({ id, name })), limit: MAX_TAGS });
 }
 
-/** GET /workspaces/:id/tags: the workspace vocabulary, most used first. Names no live sermon uses are not listed. */
+/** GET /tags: the workspace vocabulary, most used first. Names no live sermon uses are not listed. */
 export async function listWorkspaceTags(c: Ctx): Promise<Response> {
   return reply(200, { tags: await vocabulary(c, 500) });
 }
@@ -48,68 +56,100 @@ async function vocabulary(c: Ctx, limit: number) {
   return rows.results || [];
 }
 
-/** GET /sermons/:sermonId/tag-suggestions: up to 8 phrases from the sermon's own text. Writes nothing. */
-export async function suggestForSermon(c: Ctx): Promise<Response> {
-  const sermon = await liveSermon(c);
-  if (!sermon) return notFound();
-  const [rows, notes, vocab] = await Promise.all([
-    sermonRows(c),
+/** The suggestions for the sermon, with the id of the workspace tag each one already has (null for a new word). */
+async function computeSuggestions(c: Ctx, sermon: { id: string; title: string; series_name: string | null; description: string | null }, rows: SermonTagRow[]) {
+  const [notes, vocab] = await Promise.all([
     c.env.DB.prepare(`SELECT substr(body, 1, ${TEXT_LIMITS.notes}) AS body FROM note_texts WHERE workspace_id = ? AND sermon_id = ?
       ORDER BY version_id LIMIT 5`).bind(c.workspaceId, sermon.id).all<{ body: string }>(),
     vocabulary(c, 2000)
   ]);
-  const exclude = new Set<string>();
-  for (const row of rows) { const { key, ascii } = tagKeys(row.name); exclude.add(key); exclude.add(ascii); }
-  const suggestions = suggestTags(
+  // Stored suggestions are not decisions: only active, hidden and removed names are left out.
+  const exclude = new Set(rows.filter(r => r.status !== 'suggested').map(r => tagKey(r.name)));
+  return suggestTags(
     { title: sermon.title, series: sermon.series_name, description: sermon.description, notes: (notes.results || []).map(n => n.body) },
     vocab, exclude);
-  return reply(200, { suggestions });
 }
 
-/** The row of this sermon that has the given name (matched by folded key, either folding), if any. */
-function rowNamed(rows: SermonTagRow[], name: string): SermonTagRow | undefined {
-  const wanted = tagKeys(name);
-  return rows.find(r => { const k = tagKeys(r.name); return k.key === wanted.key || k.ascii === wanted.ascii || k.key === wanted.ascii || k.ascii === wanted.key; });
+function withIds(suggestions: Suggestion[], known: { id: string; name: string }[]) {
+  const ids = new Map(known.map(t => [tagKey(t.name), t.id]));
+  return suggestions.map(s => ({ ...s, tag_id: ids.get(tagKey(s.name)) ?? null }));
 }
 
-const tagDto = ({ id, name, status }: SermonTagRow) => ({ id, name, status });
+/** GET /sermons/:sermonId/tag-suggestions: up to 8 phrases from the sermon's own text. Writes nothing. */
+export async function suggestForSermon(c: Ctx): Promise<Response> {
+  const sermon = await liveSermon(c);
+  if (!sermon) return notFound();
+  const rows = await sermonRows(c);
+  const suggestions = await computeSuggestions(c, sermon, rows);
+  const known = [...rows, ...(await vocabulary(c, 2000))];
+  return reply(200, { suggestions: withIds(suggestions, known) });
+}
 
-async function activate(c: Ctx, status: 'manual' | 'accepted'): Promise<Response> {
-  const body = await readBody(c.request, ['name']);
-  const name = tagName(body.name);
+/**
+ * POST /sermons/:sermonId/tag-suggestions: compute the suggestions and store them as 'suggested' tag rows of this
+ * sermon, so each has a tag id that accept and hide take. Previous undecided suggestions are replaced.
+ */
+export async function refreshSuggestions(c: Ctx): Promise<Response> {
+  const sermon = await liveSermon(c);
+  if (!sermon) return notFound();
+  const suggestions = await computeSuggestions(c, sermon, await sermonRows(c));
+  await c.env.DB.batch(storeSuggestionStatements(c, sermon.id, suggestions.map(s => s.name)));
+  const after = await sermonRows(c);
+  return reply(200, { suggestions: withIds(suggestions, after.filter(r => r.status === 'suggested')) });
+}
+
+/** The reference of a tag write: a name in the body, or (by id routes) a workspace tag id from the path. */
+async function readRef(c: Ctx, byId: boolean): Promise<TagRef | Response> {
+  if (!byId) return { by: 'name', name: tagName((await readBody(c.request, ['name'])).name) };
+  const found = await c.env.DB.prepare('SELECT id FROM tags WHERE workspace_id = ? AND id = ?').bind(c.workspaceId, c.params.tagId).first<{ id: string }>();
+  return found ? { by: 'id', id: found.id } : notFound();
+}
+
+async function activate(c: Ctx, status: 'manual' | 'accepted', byId: boolean): Promise<Response> {
+  const ref = await readRef(c, byId);
+  if (ref instanceof Response) return ref;
   if (!(await liveSermon(c))) return notFound();
   const rows = await sermonRows(c);
-  const found = rowNamed(rows, name);
+  const found = rowFor(rows, ref);
   if (found && isActive(found.status)) return reply(200, { created: false, tag: tagDto(found), tags: activeDto(rows) });
   if (rows.filter(r => isActive(r.status)).length >= MAX_TAGS) throw new Invalid('tags', 'tag_limit');
-  const results = await c.env.DB.batch(addTagStatements(c, c.params.sermonId, name, status));
-  const created = changes(results[1]) === 1;
+  const { statements, write } = addTagStatements(c, c.params.sermonId, ref, status);
+  const created = changes((await c.env.DB.batch(statements))[write]) === 1;
   const after = await sermonRows(c);
-  const now = rowNamed(after, name);
+  const now = rowFor(after, ref);
   if (now && isActive(now.status)) return reply(created ? 201 : 200, { created, tag: tagDto(now), tags: activeDto(after) });
   // Nothing was written: the sermon went away or another request filled it to the limit.
   if (!(await liveSermon(c))) return notFound();
   throw new Invalid('tags', 'tag_limit');
 }
 
-/** POST /sermons/:sermonId/tags {name}: add a tag by hand. */
-export const addSermonTag = (c: Ctx) => activate(c, 'manual');
-
-/** POST /sermons/:sermonId/tag-suggestions/accept {name}: accept a suggestion. */
-export const acceptSuggestion = (c: Ctx) => activate(c, 'accepted');
-
-/** POST /sermons/:sermonId/tag-suggestions/hide {name}: never suggest this name for this sermon again. */
-export async function hideSuggestion(c: Ctx): Promise<Response> {
-  const body = await readBody(c.request, ['name']);
-  const name = tagName(body.name);
+async function hide(c: Ctx, byId: boolean): Promise<Response> {
+  const ref = await readRef(c, byId);
+  if (ref instanceof Response) return ref;
   if (!(await liveSermon(c))) return notFound();
-  const found = rowNamed(await sermonRows(c), name);
+  const found = rowFor(await sermonRows(c), ref);
   if (found && isActive(found.status)) throw new Conflict('already_tagged');
-  if (found) return reply(200, { hidden: true, changed: false });
-  const results = await c.env.DB.batch(hideTagStatements(c, c.params.sermonId, name));
-  if (changes(results[1]) !== 1 && !(await liveSermon(c))) return notFound();
-  return reply(200, { hidden: true, changed: changes(results[1]) === 1 });
+  if (found && found.status !== 'suggested') return reply(200, { hidden: true, changed: false });
+  const { statements, write } = hideTagStatements(c, c.params.sermonId, ref);
+  const changed = changes((await c.env.DB.batch(statements))[write]) === 1;
+  if (!changed && !(await liveSermon(c))) return notFound();
+  return reply(200, { hidden: true, changed });
 }
+
+/** POST /sermons/:sermonId/tags {name}: add a tag by hand. */
+export const addSermonTag = (c: Ctx) => activate(c, 'manual', false);
+
+/** POST /sermons/:sermonId/tags/:tagId/accept: accept a suggestion (or any workspace tag) by its tag id. */
+export const acceptTag = (c: Ctx) => activate(c, 'accepted', true);
+
+/** POST /sermons/:sermonId/tags/:tagId/hide: never suggest this tag for this sermon again. */
+export const hideTag = (c: Ctx) => hide(c, true);
+
+/** POST /sermons/:sermonId/tag-suggestions/accept {name}: the same as accept, for a suggestion that has no tag id yet. */
+export const acceptSuggestion = (c: Ctx) => activate(c, 'accepted', false);
+
+/** POST /sermons/:sermonId/tag-suggestions/hide {name}: the same as hide, by name. */
+export const hideSuggestion = (c: Ctx) => hide(c, false);
 
 /** DELETE /sermons/:sermonId/tags/:tagId: take a tag off. The name is not suggested again for this sermon. */
 export async function removeSermonTag(c: Ctx): Promise<Response> {

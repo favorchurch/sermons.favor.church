@@ -34,7 +34,7 @@ c.execute(T, ('t8', 'w1', 'x' * 40, 'x' * 40))
 ST = "INSERT INTO sermon_tags(workspace_id,sermon_id,tag_id,status,position) VALUES(?,?,?,?,?)"
 c.execute(ST, ('w1', 's1', 't1', 'manual', 0))
 expect_block(ST, ('w1', 's1', 't1', 'accepted', 1))     # one row per sermon and tag
-expect_block(ST, ('w1', 's1', 't8', 'suggested', 1))    # status is one of four values
+expect_block(ST, ('w1', 's1', 't8', 'pending', 1))      # status is one of five values
 expect_block(ST, ('w1', 's1', 't8', 'hidden', -1))      # position is not negative
 expect_block(ST, ('w1', 's2', 't2', 'manual', 0))        # sermon and tag must share the workspace (sermon is in w2)
 expect_block(ST, ('w2', 's2', 't1', 'manual', 0))        # tag t1 belongs to w1
