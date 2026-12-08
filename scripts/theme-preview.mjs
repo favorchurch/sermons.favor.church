@@ -68,6 +68,8 @@ export const PROTOTYPE_STATES = [
   'recent-panel-open',
   'sermon-detail-breadcrumb'
 ];
+/** The writes that attach a note while saving Add preaching: a PDF sent to a version, or a note posted to the preaching. The upload-failed state fails the first of either, so it follows whichever the app uses. */
+const NOTE_UPLOAD_SOURCE = String(/^\/api\/workspaces\/[^/]+\/(?:sermons\/[^/]+\/versions\/[^/]+\/pdf|events\/[^/]+\/notes)\/?$/);
 const protoStubPath = state => `/__preview/proto-${state}.js`;
 // ?preview_file=<kind> chooses a file for the next thumbnail or PDF notes input that opens in a dialog, so a capture can show the
 // client-side checks (Office states cannot use a file picker). The file goes through the input's own change event, so
@@ -177,12 +179,13 @@ setTimeout(() => clearInterval(timer), 30000);
   }
   const failFirstUpload = state === 'easy-add-upload-failed'
     ? `const realFetch = window.fetch.bind(window);
+const NOTE_UPLOAD = ${NOTE_UPLOAD_SOURCE};
 let failedOnce = false;
 window.fetch = (input, init) => {
   const request = input instanceof Request ? input : null;
   const url = new URL(request ? request.url : String(input), location.href);
   const method = (init?.method || request?.method || 'GET').toUpperCase();
-  if (!failedOnce && method === 'POST' && /\\/api\\/workspaces\\/[^/]+\\/sermons\\/[^/]+\\/versions\\/[^/]+\\/pdf\\/?$/.test(url.pathname)) {
+  if (!failedOnce && method === 'POST' && NOTE_UPLOAD.test(url.pathname)) {
     failedOnce = true;
     return Promise.resolve(new Response(JSON.stringify({ error: 'preview_error' }), { status: 500, headers: { 'content-type': 'application/json' } }));
   }
