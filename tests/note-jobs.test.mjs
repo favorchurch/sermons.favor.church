@@ -5,6 +5,7 @@ import { fixture, ids, origin } from './helpers/library-fixture.mjs';
 import { handleRequest } from '../src/auth/app.ts';
 import { SESSION_COOKIE } from '../src/auth/security.ts';
 import entry from '../src/index.ts';
+import { applyGeneratedMetadata, detectReferences } from '../src/jobs/sermon-metadata.ts';
 import { MAX_JOB_ATTEMPTS, processNote, queueNoteJob, runNoteJob, sweepNoteJobs } from '../src/jobs/note-jobs.ts';
 import { noteJobs } from '../src/sources/note-jobs.ts';
 import { DOCX_MIME } from '../src/sources/docx.ts';
@@ -18,7 +19,7 @@ const PARAGRAPHS = [
   'The covenant began with Abraham, and the covenant was renewed at Sinai. Covenant love does not give up.',
   'Hope grows where faithfulness is practiced. Hope is not a feeling, hope is a promise we hold in the dark.',
   'John 3:16 reminds us how far the love of God reaches. Romans 8:28 says all things work together. Romans 8:28 again.',
-  'We pray in Psalm 23 and remember the covenant. Pray with open hands and an honest heart.',
+  'We pray Psalm 23. We remember the covenant. Pray with open hands and an honest heart.',
   'Faithfulness in small things prepares us for the great things. Faithfulness is learned slowly.'
 ];
 const NOTE = PARAGRAPHS.join('\n');
@@ -114,6 +115,8 @@ async function withFixture(run, flags = {}) {
     return { tags: JSON.parse(row.tags_json), refs: f.db.query('SELECT reference_text FROM sermon_scripture_refs WHERE sermon_id = ? ORDER BY position', [id]).map(r => r.reference_text), passage: row.scripture_passage }; };
   f.job = id => ({ ...f.db.query('SELECT status, attempts, error_code FROM note_jobs WHERE note_id = ?', [id])[0] });
   f.keywords = id => f.db.query('SELECT keyword, score FROM note_keywords WHERE note_id = ? ORDER BY keyword', [id]);
+  /** Move a failed job past its backoff, as the passing of minutes would. */
+  f.age = () => f.db.execute("UPDATE note_jobs SET updated_at = datetime('now', '-1 hours') WHERE status = 'failed'");
   f.owner = (body, id = SERMON) => f.call('PATCH', f.w('/sermons/' + id), 'editor', body);
   try { await run(f); } finally { noteJobs.enqueue = original; f.db.close(); }
 }
@@ -210,9 +213,15 @@ test('failed jobs retry from the sweep up to the limit, then stay failed', async
   await withFixture(async f => {
     const id = await f.insert('text');   // its text object is missing: a storage problem that may pass
     for (let attempt = 1; attempt <= MAX_JOB_ATTEMPTS; attempt++) {
+      if (attempt > 1) {
+        assert.deepEqual(await sweepNoteJobs(f.env), { done: 0, failed: 0, skipped: 0, gone: 0, busy: 0 }, 'a failed job waits out its backoff');
+        assert.equal(f.job(id).attempts, attempt - 1);
+        f.age();
+      }
       assert.deepEqual(await sweepNoteJobs(f.env), { done: 0, failed: 1, skipped: 0, gone: 0, busy: 0 });
       assert.deepEqual(f.job(id), { status: 'failed', attempts: attempt, error_code: 'text_missing' });
     }
+    f.age();
     assert.deepEqual(await sweepNoteJobs(f.env), { done: 0, failed: 0, skipped: 0, gone: 0, busy: 0 }, 'out of attempts');
     assert.equal(await runNoteJob(f.env, f.ref(id)), 'busy');
     assert.equal(f.job(id).attempts, MAX_JOB_ATTEMPTS);
@@ -225,6 +234,7 @@ test('a failed job that recovers on retry becomes done', async () => {
     await sweepNoteJobs(f.env);
     assert.equal(f.job(id).status, 'failed');
     f.bucket.objects.set(noteTextKey(ids.w1, id), new TextEncoder().encode(NOTE));
+    f.age();
     await sweepNoteJobs(f.env);
     assert.deepEqual(f.job(id), { status: 'done', attempts: 2, error_code: null });
     assert.ok(f.keywords(id).length > 0);
@@ -502,5 +512,221 @@ test('the worker installs the real hand-off and runs the sweep on its cron trigg
     await entry.scheduled({}, f.env, { waitUntil: p => waiting.push(p) });
     await Promise.all(waiting);
     assert.equal(f.job(id).status, 'done');
+  });
+});
+
+// ---- races, failures and recovery -------------------------------------------------------------------------------
+
+const SERMON_B = 'c0000000-0000-4000-8000-0000000000b1';
+const addSermonB = f => f.db.execute('INSERT INTO sermons(id, workspace_id, title) VALUES (?, ?, ?)', [SERMON_B, ids.w1, 'Sermon B']);
+/** Run \`edit\` after applyGeneratedMetadata has read the sermon and before it writes: an owner edit that lands in between. */
+const applyWithRace = async (f, edit, input) => {
+  const real = f.db.batch.bind(f.db);
+  f.db.batch = async statements => { f.db.batch = real; edit(); return real(statements); };
+  return applyGeneratedMetadata(f.env.DB, { workspaceId: ids.w1, sermonId: SERMON, noteId: 'x', tags: [], references: [], ...input });
+};
+const ref = (book, chapter, verseStart = null, verseEnd = verseStart) => ({ book, chapter, verseStart, verseEnd, count: 1, first: 0 });
+
+test('an owner edit between the read and the write is respected by the write itself', async () => {
+  await withFixture(async f => {
+    // A concurrent job records a removal for a tag and a reference this run was about to add.
+    await applyWithRace(f, () => f.db.execute("INSERT INTO sermon_generated_metadata(workspace_id, sermon_id, kind, value, state) VALUES (?, ?, 'tag', 'hope', 'removed'), (?, ?, 'reference', 'Romans 8:28', 'removed')",
+      [ids.w1, SERMON, ids.w1, SERMON]), { tags: ['hope'], references: [ref('Romans', 8, 28)] });
+    assert.deepEqual(f.sermon(), { tags: [], refs: ['John 3:16'], passage: 'John 3:16' });
+  });
+  await withFixture(async f => {
+    // The owner fills every tag and reference slot, and adds one of the candidates themselves.
+    const tags = Array.from({ length: 19 }, (_, i) => 'tag' + i).concat('HOPE');
+    const refs = Array.from({ length: 20 }, (_, i) => 'Psalms ' + (i + 100));
+    await applyWithRace(f, () => {
+      f.db.execute('UPDATE sermons SET tags_json = ? WHERE id = ?', [JSON.stringify(tags), SERMON]);
+      f.db.execute('DELETE FROM sermon_scripture_refs WHERE sermon_id = ?', [SERMON]);
+      refs.forEach((text, i) => f.db.execute('INSERT INTO sermon_scripture_refs(workspace_id, sermon_id, position, reference_text) VALUES (?, ?, ?, ?)', [ids.w1, SERMON, i, text]));
+    }, { tags: ['hope', 'grace'], references: [ref('Romans', 8, 28)] });
+    assert.deepEqual(f.sermon().tags, tags, 'no duplicate of HOPE and no tag over the limit of 20');
+    assert.deepEqual(f.sermon().refs, refs);
+  });
+  await withFixture(async f => {
+    await applyWithRace(f, () => f.db.execute('UPDATE sermons SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?', [SERMON]),
+      { tags: ['hope'], references: [ref('Romans', 8, 28)] });
+    assert.deepEqual(f.sermon(), { tags: [], refs: ['John 3:16'], passage: 'John 3:16' }, 'nothing written to a sermon deleted meanwhile');
+  });
+});
+
+test('an old run that finishes after its job was taken over cannot overwrite the newer result', async () => {
+  const doc = 'googleDoc0123456';
+  await withFixture(async f => {
+    const id = await f.insert('google_doc', { doc });
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const slow = runNoteJob(f.env, f.ref(id), { googleText: async () => {
+      const lease = f.db.query("SELECT lease_until > datetime('now', '+200 seconds') AS long, status FROM note_jobs")[0];
+      assert.deepEqual({ ...lease }, { long: 1, status: 'running' }, 'the claim holds a lease of minutes');
+      await gate;
+      return null;
+    } });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(await runNoteJob(f.env, f.ref(id), { googleText: async () => NOTE }), 'busy', 'a live lease is respected');
+    f.db.execute("UPDATE note_jobs SET lease_until = datetime('now', '-1 seconds')");
+    assert.equal(await runNoteJob(f.env, f.ref(id), { googleText: async () => NOTE }), 'done');
+    release();
+    assert.equal(await slow, 'busy', 'the old run lost its claim');
+    assert.deepEqual(f.job(id), { status: 'done', attempts: 2, error_code: null });
+  }, GOOGLE_ON);
+});
+
+test('a storage or database error inside the job is a retryable failure, and the sweep goes on', async () => {
+  await withFixture(async f => {
+    const first = await f.upload(NOTE), second = await f.upload(OTHER);
+    const real = f.db.batch.bind(f.db);
+    f.db.batch = async statements => { f.db.batch = real; throw new Error('d1 down: secretphrase'); };
+    assert.deepEqual(await sweepNoteJobs(f.env), { done: 1, failed: 1, skipped: 0, gone: 0, busy: 0 });
+    assert.deepEqual(f.job(first), { status: 'failed', attempts: 1, error_code: 'internal_error' });
+    assert.equal(f.job(second).status, 'done', 'the next job still ran');
+    f.age();
+    await sweepNoteJobs(f.env);
+    assert.equal(f.job(first).status, 'done', 'and the failed one recovers');
+  });
+  await withFixture(async f => {
+    const id = await f.insert('google_doc', { doc: 'googleDoc0123456' });
+    f.bucket.put = async () => { throw new Error('r2 down'); };
+    await sweepNoteJobs(f.env, { googleText: async () => NOTE });
+    assert.deepEqual(f.job(id), { status: 'failed', attempts: 1, error_code: 'internal_error' });
+    assert.equal(f.keywords(id).length, 0);
+  }, GOOGLE_ON);
+  await withFixture(async f => {
+    const first = await f.upload(NOTE), second = await f.upload(OTHER);
+    const real = f.db.prepare.bind(f.db);
+    let thrown = false;
+    f.db.prepare = sql => {
+      const statement = real(sql);
+      if (thrown || !sql.startsWith('UPDATE note_jobs SET status = ?')) return statement;
+      thrown = true;
+      return { bind: () => ({ run: async () => { throw new Error('d1 down'); } }) };
+    };
+    const counts = await sweepNoteJobs(f.env);
+    assert.deepEqual(counts, { done: 1, failed: 1, skipped: 0, gone: 0, busy: 0 }, 'one job could not record its result; the sweep did not stop');
+    assert.equal(f.job(first).status, 'running', 'its lease runs out and the job is due again');
+    assert.equal(f.job(second).status, 'done');
+  });
+});
+
+test('a note whose hand-off failed is queued by the next sweep', async () => {
+  await withFixture(async f => {
+    noteJobs.enqueue = async () => { throw new Error('queue down'); };
+    const id = await f.upload(NOTE);
+    assert.equal(f.db.query('SELECT COUNT(*) AS n FROM note_jobs')[0].n, 0);
+    assert.equal((await sweepNoteJobs(f.env)).done, 1);
+    assert.equal(f.job(id).status, 'done');
+  });
+});
+
+test('a note skipped for a reason that has passed is picked up again', async () => {
+  const doc = 'googleDoc0123456';
+  await withFixture(async f => {
+    const id = await f.insert('google_doc', { doc });
+    await sweepNoteJobs(f.env, { googleText: async () => NOTE });
+    assert.equal(f.job(id).status, 'skipped');
+    Object.assign(f.env, GOOGLE_ON);
+    await sweepNoteJobs(f.env);
+    assert.equal(f.job(id).status, 'skipped', 'switching Google on is not enough without a fetcher');
+    await sweepNoteJobs(f.env, { googleText: async () => NOTE });
+    assert.equal(f.job(id).status, 'done');
+  });
+  await withFixture(async f => {
+    const id = await f.upload(NOTE);
+    f.db.execute('UPDATE sermons SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?', [SERMON]);
+    await sweepNoteJobs(f.env);
+    assert.equal(f.job(id).error_code, 'sermon_deleted');
+    await sweepNoteJobs(f.env);
+    assert.equal(f.job(id).status, 'skipped', 'still deleted: nothing to do');
+    f.db.execute('UPDATE sermons SET deleted_at = NULL WHERE id = ?', [SERMON]);
+    await sweepNoteJobs(f.env);
+    assert.equal(f.job(id).status, 'done', 'restored sermon: the note is processed');
+  });
+});
+
+test('a note whose preaching moved to another sermon mid-run updates the sermon it is on now', async () => {
+  await withFixture(async f => {
+    addSermonB(f);
+    const id = await f.insert('google_doc', { doc: 'googleDoc0123456' });
+    await sweepNoteJobs(f.env, { googleText: async () => {
+      f.db.execute('UPDATE preaching_events SET sermon_id = ?, version_id = NULL WHERE id = ?', [SERMON_B, ids.event1]);
+      return NOTE;
+    } });
+    assert.equal(f.job(id).status, 'done');
+    assert.deepEqual(f.sermon(SERMON), { tags: [], refs: ['John 3:16'], passage: 'John 3:16' }, 'the old sermon is untouched');
+    assert.ok(f.sermon(SERMON_B).tags.includes('covenant'));
+    assert.ok(f.sermon(SERMON_B).refs.includes('Romans 8:28'));
+  }, GOOGLE_ON);
+});
+
+test('what an owner removed after a merge is not added back through the merged-away sermon', async () => {
+  for (const unmerged of [false, true]) {
+    await withFixture(async f => {
+      addSermonB(f);
+      f.db.execute("INSERT INTO sermon_generated_metadata(workspace_id, sermon_id, kind, value) VALUES (?, ?, 'reference', 'Romans 8:28'), (?, ?, 'tag', 'covenant')", [ids.w1, SERMON_B, ids.w1, SERMON_B]);
+      f.db.execute("INSERT INTO sermon_merges(id, workspace_id, source_sermon_id, target_sermon_id, plan_json, moved_version_count, moved_event_count, moved_reference_count, unmerged_at) VALUES ('m1', ?, ?, ?, '{}', 0, 0, 0, ?)",
+        [ids.w1, SERMON_B, SERMON, unmerged ? '2026-01-01 00:00:00' : null]);
+      await f.upload(NOTE);
+      await sweepNoteJobs(f.env);
+      const sermon = f.sermon();
+      assert.equal(sermon.refs.includes('Romans 8:28'), unmerged, 'blocked while the merge stands');
+      assert.equal(sermon.tags.includes('covenant'), unmerged);
+    });
+  }
+});
+
+test('a version-linked note whose version is not revoked is processed', async () => {
+  await withFixture(async f => {
+    f.db.execute("UPDATE sermon_versions SET indexing_state = 'indexed' WHERE id = ?", [ids.version1]);
+    const id = await f.insert('text', { extra: { version: ids.version1 } });
+    f.bucket.objects.set(noteTextKey(ids.w1, id), new TextEncoder().encode(NOTE));
+    await sweepNoteJobs(f.env);
+    assert.equal(f.job(id).status, 'done');
+    assert.ok(f.keywords(id).length > 0);
+    assert.ok(f.sermon().tags.length > 0);
+  });
+});
+
+test('a tag the owner typed and later removed is not generated back either', async () => {
+  await withFixture(async f => {
+    await f.owner({ tags: ['Covenant', 'Faithfulness'] });
+    await f.upload(NOTE);
+    await sweepNoteJobs(f.env);
+    assert.deepEqual(f.db.query("SELECT value, state FROM sermon_generated_metadata WHERE kind = 'tag' AND value IN ('covenant', 'faithfulness') ORDER BY value").map(r => r.value + ':' + r.state),
+      ['covenant:applied', 'faithfulness:applied'], 'owner tags matching the note are recorded');
+    await f.owner({ tags: ['Faithfulness'] });
+    await f.upload(NOTE);
+    await sweepNoteJobs(f.env);
+    assert.ok(!f.sermon().tags.map(t => t.toLowerCase()).includes('covenant'));
+  });
+});
+
+test('Scripture detection ignores prose that only looks like a chapter', () => {
+  const text = 'I read Mark 5 times and spent Job 2 weeks on it. Then Psalm 23. John 3:16 and Romans 8:28 matter. Genesis 1 is long. Hebrews 11 and Hebrews 11 again.';
+  const found = detectReferences(text, 10).map(r => r.book + ' ' + r.chapter + (r.verseStart ? ':' + r.verseStart : ''));
+  assert.deepEqual(found.sort(), ['Hebrews 11', 'John 3:16', 'Psalms 23', 'Romans 8:28']);
+  assert.deepEqual(detectReferences('See John 3:16 and John 3:16, Romans 8:28.', 1).map(r => r.book), ['John'], 'most cited first, then limited');
+});
+
+test('the display text the owner wrote is left alone when nothing is added', async () => {
+  await withFixture(async f => {
+    f.db.execute("UPDATE sermons SET scripture_passage = 'Jn 3 (opening)' WHERE id = ?", [SERMON]);
+    await f.upload('Short note about John 3:16 only.');
+    await sweepNoteJobs(f.env);
+    assert.equal(f.sermon().passage, 'Jn 3 (opening)');
+    await f.upload('Short note about Romans 8:28 only.');
+    await sweepNoteJobs(f.env);
+    assert.equal(f.sermon().passage, 'John 3:16; Romans 8:28', 'adding a reference refreshes the joined display text');
+  });
+});
+
+test('queueing a note again does not reset a job that is running', async () => {
+  await withFixture(async f => {
+    const id = await f.upload(NOTE);
+    f.db.execute("UPDATE note_jobs SET status = 'running', attempts = 1, lease_until = datetime('now', '+120 seconds')");
+    await queueNoteJob(f.env, { action: 'created', workspaceId: ids.w1, eventId: ids.event1, noteId: id, kind: 'text' });
+    assert.deepEqual(f.job(id), { status: 'running', attempts: 1, error_code: null });
   });
 });

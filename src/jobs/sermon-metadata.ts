@@ -14,10 +14,21 @@ export const MAX_SERMON_REFERENCES = 20;
 
 export type DetectedReference = { book: string; chapter: number; verseStart: number | null; verseEnd: number | null; count: number; first: number };
 
-/** Distinct references in the text, most cited first, then in order of appearance. */
+/** Where a bare "Mark 5" ends in a citation: punctuation, a line break or the end of the text, not more prose. */
+const ENDS_CITATION = /^[ \t]*(?:[.,;:!?)\]"'”’]|\r?\n|$)/;
+
+/**
+ * Distinct references in the text, most cited first, then in order of appearance. A whole-chapter match such as
+ * "Job 2" is also ordinary prose ("Job 2 weeks"), so it counts only when it is cited twice or ends like a citation;
+ * a reference with verses always counts.
+ */
 export function detectReferences(text: string, limit: number): DetectedReference[] {
   const found = new Map<string, DetectedReference>();
-  extractReferences(text).forEach((ref, index) => {
+  const all = extractReferences(text);
+  const chapterCites = new Map<string, number>();
+  for (const ref of all) if (ref.verseStart === null) chapterCites.set(ref.book + ref.chapter, (chapterCites.get(ref.book + ref.chapter) ?? 0) + 1);
+  all.forEach((ref, index) => {
+    if (ref.verseStart === null && (chapterCites.get(ref.book + ref.chapter) ?? 0) < 2 && !ENDS_CITATION.test(text.slice(ref.end))) return;
     const key = [ref.book, ref.chapter, ref.verseStart, ref.verseEnd].join('|');
     const entry = found.get(key);
     if (entry) entry.count++;
@@ -46,7 +57,9 @@ export async function applyGeneratedMetadata(db: D1Database, input: {
     FROM sermons s WHERE s.workspace_id = ? AND s.id = ? AND s.deleted_at IS NULL`)
     .bind(workspaceId, sermonId).first<{ tags_json: string; refs_json: string }>();
   if (!sermon) return { tags: 0, references: 0 };
-  const generated = await db.prepare(`SELECT kind, value, state FROM sermon_generated_metadata WHERE workspace_id = ? AND sermon_id = ?`)
+  // Markers of sermons merged into this one count too: their references and tags moved here with the merge.
+  const generated = await db.prepare(`SELECT kind, value, state FROM sermon_generated_metadata WHERE workspace_id = ?1 AND (sermon_id = ?2
+      OR sermon_id IN (SELECT source_sermon_id FROM sermon_merges WHERE workspace_id = ?1 AND target_sermon_id = ?2 AND unmerged_at IS NULL))`)
     .bind(workspaceId, sermonId).all<{ kind: string; value: string; state: string }>();
 
   const currentTags = JSON.parse(sermon.tags_json) as string[], currentRefs = JSON.parse(sermon.refs_json) as string[];

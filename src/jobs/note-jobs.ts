@@ -9,12 +9,18 @@
  */
 import { analyzeNoteText, replaceNoteKeywords } from '../search/keywords.ts';
 import { extractNoteText, type GoogleTextFetcher, type NoteSource } from '../sources/extract.ts';
-import { noteTextKey } from '../sources/notes.ts';
+import { googleNotesFeatures, noteTextKey } from '../sources/notes.ts';
 import type { NoteJob } from '../sources/note-jobs.ts';
 import { applyGeneratedMetadata, detectReferences } from './sermon-metadata.ts';
 
 export const MAX_JOB_ATTEMPTS = 3;
 const LEASE_SECONDS = 300;
+/** A failed job waits attempts x this many minutes before its next try, so a short outage does not burn every attempt. */
+const BACKOFF_MINUTES = 2;
+/** Jobs a sweep or claim may take: waiting, failed and past their backoff, or running with an expired lease. */
+const DUE = `(attempts < ?1 AND (status = 'pending'
+  OR (status = 'failed' AND updated_at <= datetime('now', '-' || (attempts * ?2) || ' minutes'))
+  OR (status = 'running' AND lease_until < datetime('now'))))`;
 export const SWEEP_BATCH = 10;
 /** Scripture references added to a sermon per note, most cited first. */
 const MAX_REFERENCES_PER_NOTE = 8;
@@ -32,7 +38,8 @@ export async function queueNoteJob(env: Env, job: NoteJob): Promise<void> {
   if (job.action !== 'created') return;
   await env.DB.prepare(`INSERT INTO note_jobs(workspace_id, note_id)
     SELECT workspace_id, id FROM preaching_notes WHERE workspace_id = ? AND id = ?
-    ON CONFLICT(workspace_id, note_id) DO UPDATE SET status = 'pending', attempts = 0, error_code = NULL, lease_until = NULL, updated_at = CURRENT_TIMESTAMP`)
+    ON CONFLICT(workspace_id, note_id) DO UPDATE SET status = 'pending', attempts = 0, error_code = NULL, lease_until = NULL, updated_at = CURRENT_TIMESTAMP
+    WHERE note_jobs.status <> 'running'`)
     .bind(job.workspaceId, job.noteId).run();
 }
 
@@ -70,8 +77,14 @@ async function processInner(env: Env, ref: JobRef, deps: JobDeps): Promise<Proce
 
   const analysis = analyzeNoteText(text);
   await replaceNoteKeywords(db, ref.workspaceId, ref.noteId, analysis.keywords);
+  // The preaching may have moved to another sermon (a merge) while the text was extracted: apply to where it is now.
+  const sermon = await db.prepare(`SELECT e.sermon_id FROM preaching_notes n
+    JOIN preaching_events e ON e.workspace_id = n.workspace_id AND e.id = n.event_id
+    JOIN sermons s ON s.workspace_id = e.workspace_id AND s.id = e.sermon_id AND s.deleted_at IS NULL
+    WHERE n.workspace_id = ? AND n.id = ?`).bind(ref.workspaceId, ref.noteId).first<{ sermon_id: string }>();
+  if (!sermon) return { status: 'failed', code: 'sermon_moved', retryable: true };
   await applyGeneratedMetadata(db, {
-    workspaceId: ref.workspaceId, sermonId: note.sermon_id, noteId: ref.noteId,
+    workspaceId: ref.workspaceId, sermonId: sermon.sermon_id, noteId: ref.noteId,
     tags: analysis.tags, references: detectReferences(text, MAX_REFERENCES_PER_NOTE)
   });
   return { status: 'done' };
@@ -88,38 +101,72 @@ export async function processNote(env: Env, ref: JobRef, deps: JobDeps = {}): Pr
 
 /**
  * Run the job for one note: claim it, process it, record the outcome. 'busy' means another run holds it, it is
- * finished, or it is out of attempts. The claim is one UPDATE, so two sweeps never run the same job at once.
+ * finished, waiting out a backoff, out of attempts, or this run lost its claim to a later one. The claim is one
+ * UPDATE, so two sweeps never run the same job at once, and the outcome is written only by the run that holds the claim.
  */
 export async function runNoteJob(env: Env, ref: JobRef, deps: JobDeps = {}): Promise<JobOutcome> {
   const claim = await env.DB.prepare(`UPDATE note_jobs SET status = 'running', attempts = attempts + 1,
-      lease_until = datetime('now', '+' || ? || ' seconds'), updated_at = CURRENT_TIMESTAMP
-    WHERE workspace_id = ? AND note_id = ? AND attempts < ?
-      AND (status IN ('pending', 'failed') OR (status = 'running' AND lease_until < datetime('now')))`)
-    .bind(LEASE_SECONDS, ref.workspaceId, ref.noteId, MAX_JOB_ATTEMPTS).run();
-  if (!claim.meta?.changes) return 'busy';
+      lease_until = datetime('now', '+' || ?3 || ' seconds'), updated_at = CURRENT_TIMESTAMP
+    WHERE workspace_id = ?4 AND note_id = ?5 AND ${DUE} RETURNING attempts`)
+    .bind(MAX_JOB_ATTEMPTS, BACKOFF_MINUTES, LEASE_SECONDS, ref.workspaceId, ref.noteId).first<{ attempts: number }>();
+  if (!claim) return 'busy';
 
   const result = await processNote(env, ref, deps);
   if (result.status === 'gone') return 'gone';
   // A failure that retrying cannot fix uses up the attempts at once.
   const exhausted = result.status === 'failed' && !result.retryable;
-  await env.DB.prepare(`UPDATE note_jobs SET status = ?, error_code = ?, lease_until = NULL, updated_at = CURRENT_TIMESTAMP,
+  const recorded = await env.DB.prepare(`UPDATE note_jobs SET status = ?, error_code = ?, lease_until = NULL, updated_at = CURRENT_TIMESTAMP,
       attempts = CASE WHEN ? THEN ? ELSE attempts END
-    WHERE workspace_id = ? AND note_id = ?`)
-    .bind(result.status, 'code' in result ? result.code : null, exhausted ? 1 : 0, MAX_JOB_ATTEMPTS, ref.workspaceId, ref.noteId).run();
-  return result.status;
+    WHERE workspace_id = ? AND note_id = ? AND status = 'running' AND attempts = ?`)
+    .bind(result.status, 'code' in result ? result.code : null, exhausted ? 1 : 0, MAX_JOB_ATTEMPTS, ref.workspaceId, ref.noteId, claim.attempts).run();
+  return recorded.meta?.changes ? result.status : 'busy';
 }
 
-/** One cron pass: run waiting jobs, oldest first. Failures are recorded on the job, never thrown. */
+/**
+ * Put notes back in the queue when something that blocked them has changed: notes that never got a job (the hand-off
+ * after the note write failed), Google notes skipped before Google was set up, notes skipped while their sermon was
+ * deleted and that sermon is live again.
+ */
+async function requeue(env: Env, deps: JobDeps): Promise<void> {
+  const db = env.DB;
+  const pending = `status = 'pending', attempts = 0, error_code = NULL, lease_until = NULL, updated_at = CURRENT_TIMESTAMP`;
+  await db.prepare(`INSERT OR IGNORE INTO note_jobs(workspace_id, note_id)
+    SELECT n.workspace_id, n.id FROM preaching_notes n
+    WHERE NOT EXISTS (SELECT 1 FROM note_jobs j WHERE j.workspace_id = n.workspace_id AND j.note_id = n.id)`).bind().run();
+  await db.prepare(`UPDATE note_jobs SET ${pending} WHERE status = 'skipped' AND error_code = 'sermon_deleted'
+    AND EXISTS (SELECT 1 FROM preaching_notes n JOIN preaching_events e ON e.workspace_id = n.workspace_id AND e.id = n.event_id
+      JOIN sermons s ON s.workspace_id = e.workspace_id AND s.id = e.sermon_id AND s.deleted_at IS NULL
+      WHERE n.workspace_id = note_jobs.workspace_id AND n.id = note_jobs.note_id)`).bind().run();
+  if (deps.googleText) {
+    const features = googleNotesFeatures(env);
+    const kinds = [...(features.googleDocs ? ['google_doc'] : []), ...(features.googleDrive ? ['drive'] : [])];
+    if (kinds.length) {
+      await db.prepare(`UPDATE note_jobs SET ${pending} WHERE status = 'skipped' AND error_code = 'google_not_configured'
+        AND EXISTS (SELECT 1 FROM preaching_notes n WHERE n.workspace_id = note_jobs.workspace_id AND n.id = note_jobs.note_id
+          AND n.kind IN (SELECT value FROM json_each(?)))`).bind(JSON.stringify(kinds)).run();
+    }
+  }
+}
+
+/** One cron pass: requeue what can run again, then run waiting jobs, oldest first. Failures are recorded, never thrown. */
 export async function sweepNoteJobs(env: Env, deps: JobDeps = {}, limit = SWEEP_BATCH): Promise<Record<JobOutcome, number>> {
   const counts: Record<JobOutcome, number> = { done: 0, failed: 0, skipped: 0, gone: 0, busy: 0 };
-  // A run that died on its last attempt left the lease behind: close it as failed so it is not stuck as running.
-  await env.DB.prepare(`UPDATE note_jobs SET status = 'failed', error_code = 'lease_expired', lease_until = NULL, updated_at = CURRENT_TIMESTAMP
-    WHERE status = 'running' AND lease_until < datetime('now') AND attempts >= ?`).bind(MAX_JOB_ATTEMPTS).run();
-  const due = await env.DB.prepare(`SELECT workspace_id, note_id FROM note_jobs
-    WHERE attempts < ? AND (status IN ('pending', 'failed') OR (status = 'running' AND lease_until < datetime('now')))
-    ORDER BY updated_at, rowid LIMIT ?`).bind(MAX_JOB_ATTEMPTS, limit).all<{ workspace_id: string; note_id: string }>();
+  try {
+    await requeue(env, deps);
+    // A run that died on its last attempt left the lease behind: close it as failed so it is not stuck as running.
+    await env.DB.prepare(`UPDATE note_jobs SET status = 'failed', error_code = 'lease_expired', lease_until = NULL, updated_at = CURRENT_TIMESTAMP
+      WHERE status = 'running' AND lease_until < datetime('now') AND attempts >= ?`).bind(MAX_JOB_ATTEMPTS).run();
+  } catch {
+    // Housekeeping must not stop jobs that are already due.
+  }
+  const due = await env.DB.prepare(`SELECT workspace_id, note_id FROM note_jobs WHERE ${DUE} ORDER BY updated_at, rowid LIMIT ?3`)
+    .bind(MAX_JOB_ATTEMPTS, BACKOFF_MINUTES, limit).all<{ workspace_id: string; note_id: string }>();
   for (const job of due.results || []) {
-    counts[await runNoteJob(env, { workspaceId: job.workspace_id, noteId: job.note_id }, deps)]++;
+    try {
+      counts[await runNoteJob(env, { workspaceId: job.workspace_id, noteId: job.note_id }, deps)]++;
+    } catch {
+      counts.failed++;   // the claim or the result could not be written; the lease runs out and the job is due again
+    }
   }
   return counts;
 }

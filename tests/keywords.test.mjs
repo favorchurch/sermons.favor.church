@@ -126,3 +126,43 @@ test('replacing keywords replaces, and a deleted note stores none', async () => 
     assert.equal(f.db.query('SELECT COUNT(*) AS n FROM note_keywords')[0].n, 1, 'no row for a note that does not exist');
   });
 });
+
+test('scores are count x ln(1 + paragraphs / paragraphs containing the term), phrases weigh 1.5', () => {
+  const concentrated = extractKeywords('alpha alpha alpha alpha\nbeta\nbeta\nbeta\nbeta\nomega');
+  assert.deepEqual(concentrated.map(k => [k.term, k.score]), [['alpha', 7.7836], ['beta', 3.6652], ['omega', 1.9459]],
+    'a word packed into one paragraph outranks one spread over four');
+  const phrase = extractKeywords('grace mercy grace mercy\none\ntwo\nthree\nfour\nfive');
+  assert.equal(phrase.find(k => k.term === 'grace mercy').score, 5.8377);
+  assert.equal(phrase.find(k => k.term === 'grace').score, 3.8918);
+  assert.equal(phrase.find(k => k.term === 'mercy grace').score, 2.9189);
+});
+
+test('a single long line is scored over windows of words, not as one paragraph', () => {
+  const line = Array.from({ length: 120 }, (_, i) => (i < 40 ? 'alpha' : i < 80 ? 'beta' : 'gamma')).join(' ');
+  assert.equal(extractKeywords(line).find(k => k.term === 'alpha').score, 55.4518, '40 x ln(1 + 3 windows / 1)');
+});
+
+test('long notes drop words that appear once, short notes keep them', () => {
+  const long = ('covenant faith '.repeat(11) + '\n').repeat(8) + 'unicorn\n';
+  assert.ok(countWords(long) > 150);
+  assert.ok(!extractKeywords(long).some(k => k.term === 'unicorn'));
+  assert.ok(extractKeywords('unicorn\ncovenant covenant').some(k => k.term === 'unicorn'));
+});
+
+test('tags need at least 60 words and skip anything over 40 characters', () => {
+  const word = (term, display = term) => ({ term, display, count: 2, words: term.includes(' ') ? 2 : 1, score: 1 });
+  const keywords = [word('a'.repeat(25) + ' ' + 'b'.repeat(25)), word('covenant'), word('grace')];
+  assert.deepEqual(suggestTags(keywords, 59), []);
+  assert.deepEqual(suggestTags(keywords, 60), ['covenant', 'grace']);
+  assert.deepEqual(suggestTags([word('covenant love'), word('covenant'), word('love'), word('grace')], 100), ['covenant love', 'grace']);
+  assert.deepEqual(suggestTags(extractKeywords(NOTE), countWords(NOTE)), analyzeNoteText(NOTE).tags);
+});
+
+test('a word matches a phrase keyword that contains it, and only whole words do', async () => {
+  await withFixture(async f => {
+    addNote(f);
+    await replaceNoteKeywords(f.env.DB, ids.w1, NOTE_ID, [{ term: 'grace mercy', score: 1 }]);
+    for (const query of ['grace', 'mercy', 'grace mercy', 'MERCY grace']) assert.equal((await find(f, query)).length, 1, query);
+    for (const query of ['ace', 'merc', 'race mercy', 'grace unicorn']) assert.equal((await find(f, query)).length, 0, query);
+  });
+});
