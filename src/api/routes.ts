@@ -19,6 +19,7 @@ import { deleteThumbnail, getThumbnail, uploadThumbnail } from './place-thumbnai
 import { upload, summary, rows, attest, ignore, approve, rollback, template } from '../import/routes.ts';
 import { findInNotes, quickSearch, search } from '../search/api.ts';
 import { consentToIndex, downloadPdf, revokeIndexing, uploadPdf } from '../sources/api.ts';
+import { allSermonsTimeline, listAllSermons } from '../catalog/api.ts';
 import {
   acceptSuggestion, addSermonTag, hideSuggestion, listSermonTags, listWorkspaceTags, removeSermonTag, suggestForSermon
 } from '../tags/api.ts';
@@ -80,5 +81,7 @@ export const ROUTES: Route[] = [
   route('GET', '/sermons/:sermonId/tag-suggestions', suggestForSermon),
   route('POST', '/sermons/:sermonId/tag-suggestions/accept', acceptSuggestion),
   route('POST', '/sermons/:sermonId/tag-suggestions/hide', hideSuggestion),
+  route('GET', '/all-sermons', listAllSermons),
+  route('GET', '/all-sermons/timeline', allSermonsTimeline),
   // --- append new routes above this line ---
 ];
