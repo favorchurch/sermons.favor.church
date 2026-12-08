@@ -548,6 +548,7 @@ test('CSS specificity and responsive rules for Add preaching dialogs', () => {
 
 test('Add preaching: failed note upload stays open with Retry, keeps aria-busy during link, and handles newly added notes cleanly', async () => {
   const f = await fixture();
+  let app;
   try {
     let uploadShouldFail = true;
     let releasePatch;
@@ -578,7 +579,7 @@ test('Add preaching: failed note upload stays open with Retry, keeps aria-busy d
     const dom = { document, root: document.make('main'), header: document.make('header'), announcer: document.make('div'), toast: document.make('div') };
     document.body.append(dom.header, dom.root);
     let current = '#/library';
-    const app = createApp({
+    app = createApp({
       api: failingApi,
       root: dom.root,
       headerRoot: dom.header,
@@ -633,6 +634,9 @@ test('Add preaching: failed note upload stays open with Retry, keeps aria-busy d
     assert.equal(f.db.query('SELECT id FROM preaching_events WHERE sermon_id = ?', [createdSermonsAfterFail[0].id]).length, 1);
     assert.equal(f.db.query('SELECT id FROM sermon_versions WHERE sermon_id = ?', [createdSermonsAfterFail[0].id]).length, 2, 'PDF + Note B saved without duplicates');
   } finally {
+    // The save refreshes the page after the toast. Let that and any pending timers finish before the globals go away.
+    await app?.idle().catch(() => {});
+    await new Promise(resolve => setTimeout(resolve, 0));
     f.db.close();
     delete globalThis.document;
   }
