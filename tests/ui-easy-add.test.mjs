@@ -153,6 +153,36 @@ test('mostRecentSunday, resolveInitialPlaceId, file/link validators, and feature
 
 // ---------------------------------------------------------------- sermon-picker-model + ARIA/keyboard
 
+test('sermonRowMeta gives same-titled sermons different details even with identical or missing Scripture and series', () => {
+  const places = [{ id: 'p1', display_name: 'Riverbend Chapel' }];
+  const twin = extra => ({ title: 'Grace', preachCount: 1, last: { date: '2026-05-03', precision: 'exact', place_id: 'p1' }, ...extra });
+  const groups = {
+    'identical Scripture and series': [
+      twin({ id: 'aaaa0000-1111-4222-8333-000000a1b2c3', created_at: '2026-01-04T10:00:00Z', scripture_references: ['Eph 2:8'], series_name: 'Grace' }),
+      twin({ id: 'bbbb0000-1111-4222-8333-000000d4e5f6', created_at: '2026-01-04T10:00:00Z', scripture_references: ['Eph 2:8'], series_name: 'Grace' })
+    ],
+    'missing Scripture and series': [
+      twin({ id: 'cccc0000-1111-4222-8333-000000111111', created_at: '2026-01-04T10:00:00Z' }),
+      twin({ id: 'dddd0000-1111-4222-8333-000000222222', created_at: '2026-01-04T10:00:00Z', scripture_references: [], series_name: null })
+    ],
+    'missing created date and identical metadata': [
+      twin({ id: 'eeee0000-1111-4222-8333-000000333333' }),
+      twin({ id: 'ffff0000-1111-4222-8333-000000444444' })
+    ]
+  };
+  for (const [name, group] of Object.entries(groups)) {
+    const rows = group.map(sermon => sermonRowMeta(sermon, places, group));
+    for (const row of rows) assert.equal(row.sameTitle, true, name);
+    const text = rows.map(row => [row.lastPreached, row.countText, row.distinguisher].join(' | '));
+    assert.equal(new Set(text).size, rows.length, `${name}: every row reads differently (${text.join(' // ')})`);
+  }
+  const missing = sermonRowMeta(groups['missing Scripture and series'][0], places, groups['missing Scripture and series']);
+  assert.equal(missing.distinguisher, 'No Scripture · Added Jan 4, 2026 · Ref\u00a0111111');
+  assert.equal(sermonRowMeta(groups['missing created date and identical metadata'][0], places, groups['missing created date and identical metadata']).distinguisher, 'No Scripture · Ref\u00a0333333');
+  const solo = twin({ id: 'solo' });
+  assert.equal(sermonRowMeta(solo, places, [solo]).distinguisher, '', 'a unique title shows no distinguisher');
+});
+
 test('rankSermons orders closest match then most recent, and sermonRowMeta distinguishes same-titled sermons', () => {
   const places = [{ id: 'p1', display_name: 'Riverbend Chapel' }, { id: 'p2', display_name: 'Lakeside Hall' }];
   const sermons = [
@@ -169,12 +199,12 @@ test('rankSermons orders closest match then most recent, and sermonRowMeta disti
   assert.equal(m3.lastPreached, 'Last preached Nov 29, 2026 at Lakeside Hall');
   assert.equal(m3.countText, '3 preachings');
   assert.equal(m3.sameTitle, true);
-  assert.equal(m3.distinguisher, '2 Cor 12:9');
+  assert.equal(m3.distinguisher, '2 Cor 12:9 · Ref\u00a0s3', 'Scripture first, then a short reference from the ID');
 
     const m4 = sermonRowMeta(sermons[3], places, sermons);
   assert.equal(m4.lastPreached, 'Not preached yet');
   assert.equal(m4.countText, '0 preachings');
-  assert.equal(m4.distinguisher, 'Romans 5:1');
+  assert.equal(m4.distinguisher, 'Romans 5:1 · Ref\u00a0s4');
 
   const uniqueMeta = sermonRowMeta(sermons[0], places, sermons);
   assert.equal(uniqueMeta.sameTitle, false);
