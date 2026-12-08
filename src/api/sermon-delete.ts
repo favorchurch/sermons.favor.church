@@ -11,5 +11,5 @@ export async function deleteSermon(c: Ctx): Promise<Response> {
     auditStatement(c, 'sermon.delete', 'sermon', id, {}, true)
   ]);
   if (changes(results[0]) !== 1) return notFound();
-  return reply(200, { deleted: true, id });
+  return reply(200, { sermon_id: id, deleted: true });
 }
