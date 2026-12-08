@@ -66,7 +66,8 @@ export const PROTOTYPE_STATES = [
   'merge-picker-open',
   'move-picker-open',
   'recent-panel-open',
-  'sermon-detail-breadcrumb'
+  'sermon-detail-breadcrumb',
+  'sermon-owner-tags'
 ];
 const protoStubPath = state => `/__preview/proto-${state}.js`;
 // ?preview_file=<kind> chooses a file for the next thumbnail or PDF notes input that opens in a dialog, so a capture can show the
@@ -117,6 +118,16 @@ addEventListener('keydown', stop, { once: true });
 `;
 const railStub = state => `try { localStorage.setItem('sb_rail', '${state}'); } catch { /* storage blocked */ }\n`;
 const protoStub = state => {
+  if (state === 'sermon-owner-tags') {
+    return `if (!location.hash.startsWith('#/sermons/')) location.hash = '#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001';
+const timer = setInterval(() => {
+  if (!document.querySelector('[data-action="remove-tag"]')) return;
+  clearInterval(timer);
+  document.querySelector('[data-action="edit-scripture"]')?.scrollIntoView({ block: 'center' });
+}, 100);
+setTimeout(() => clearInterval(timer), 20000);
+`;
+  }
   if (state === 'sermon-detail-breadcrumb') {
     return `if (!location.hash.startsWith('#/sermons/')) location.hash = '#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001';\n`;
   }
@@ -447,6 +458,10 @@ export async function createPreviewServer(options = {}) {
       // empty and no-workspace fixtures render the same layout as the default one. The exception is a layout saved through
       // PATCH /api/me in this fixture: that saved choice wins over a stale or missing cookie until ?preview_layout sets one.
       if (queryLayout !== null) fixture.keepSaved = false;
+      // The sermon page shows a remove control per tag, so this state gives Grace Enough for Today a few generated tags.
+      if (activeProto === 'sermon-owner-tags' && incoming.method === 'GET' && url.pathname === '/') {
+        fixture.db.execute('UPDATE sermons SET tags_json = ? WHERE id = ?', [JSON.stringify(['grace', 'weakness', 'sufficiency']), 'b1000000-0000-4000-8000-000000000001']);
+      }
       const saved = fixture.db.query('SELECT layout_theme FROM user_accounts WHERE id = ?', [PREVIEW_OWNER.id])[0]?.layout_theme;
       if (!fixture.keepSaved && saved !== requested) fixture.db.execute('UPDATE user_accounts SET layout_theme = ? WHERE id = ?', [requested, PREVIEW_OWNER.id]);
       const layout = fixture.keepSaved && !settings.signedOut && LAYOUTS.includes(saved) ? saved : requested;

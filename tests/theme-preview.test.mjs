@@ -107,7 +107,8 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
       'merge-picker-open',
       'move-picker-open',
       'recent-panel-open',
-      'sermon-detail-breadcrumb'
+      'sermon-detail-breadcrumb',
+      'sermon-owner-tags'
     ];
     assert.deepEqual([...PROTOTYPE_STATES].sort(), [...expectedProtos].sort(), 'PROTOTYPE_STATES matches exact expected prototype set');
     for (const proto of expectedProtos) {
@@ -127,6 +128,10 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
     assert.match(await (await fetch(`${base}/__preview/proto-merge-picker-open.js`)).text(), /merge-sermon/);
     assert.match(await (await fetch(`${base}/__preview/proto-move-picker-open.js`)).text(), /#\/settings\/docs/);
     assert.match(await (await fetch(`${base}/__preview/proto-recent-panel-open.js`)).text(), /sb-latest-float-min/);
+    // sermon-owner-tags opens the sermon page and the preview gives that sermon generated tags to show a remove control on.
+    assert.match(await (await fetch(`${base}/__preview/proto-sermon-owner-tags.js`)).text(), /remove-tag/);
+    const ownerTagsSermon = await (await fetch(`${base}/api/workspaces/c1000000-0000-4000-8000-000000000001/sermons/b1000000-0000-4000-8000-000000000001`)).json();
+    assert.deepEqual((ownerTagsSermon.sermon || ownerTagsSermon).tags, ['grace', 'weakness', 'sufficiency']);
 
     // easy-add-upload-failed fails the first PDF upload, passes on retry, and isolates writes from default.
     const uploadStubCode = await (await fetch(`${base}/__preview/proto-easy-add-upload-failed.js`)).text();
