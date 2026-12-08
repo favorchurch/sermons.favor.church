@@ -274,6 +274,31 @@ test('resend refuses an address that already has access', async () => {
   } finally { f.db.close(); }
 });
 
+test('POST /invitations/:id/revoke revokes, is idempotent, is role-checked and workspace-scoped; other methods do not revoke', async () => {
+  const f = await fixture();
+  try {
+    const j = await f.create('invitee@example.test', 'editor');
+    const adminInvite = await f.create('a@example.test', 'admin');
+    const path = id => inv(ids.w1, '/' + id + '/revoke');
+    assert.equal((await f.call('POST', path(j.invitation_id), ids.viewer)).status, 403);
+    assert.equal((await f.call('POST', path(adminInvite.invitation_id), ids.admin)).status, 403);
+    assert.equal((await f.call('POST', inv(ids.w2, '/' + j.invitation_id + '/revoke'), ids.invitee)).status, 404, 'another workspace cannot see it');
+    assert.equal((await f.call('GET', path(j.invitation_id), ids.owner)).status, 404);
+    assert.ok((await f.call('PUT', path(j.invitation_id), ids.owner)).status >= 400);
+    assert.equal(row(f, 'SELECT revoked_at FROM workspace_invitations WHERE id=?', j.invitation_id).revoked_at, null);
+    const res = await f.call('POST', path(j.invitation_id), ids.owner);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { invitation_id: j.invitation_id, revoked: true });
+    assert.equal((await f.accept(ids.invitee, j.token)).status, 404);
+    assert.equal((await f.call('POST', '/api/invitations/accept', ids.invitee, { token: j.token })).status, 404);
+    assert.equal((await f.call('POST', path(j.invitation_id), ids.admin)).status, 200, 'revoking twice succeeds');
+    assert.equal(row(f, "SELECT COUNT(*) AS n FROM audit_events WHERE action='invitation.revoke' AND target_id=?", j.invitation_id).n, 1);
+    assert.equal((await f.call('POST', path(adminInvite.invitation_id), ids.owner)).status, 200);
+    assert.equal((await f.call('POST', path('not-a-uuid'), ids.owner)).status, 404);
+    assert.equal((await f.call('POST', path(crypto.randomUUID()), ids.owner)).status, 404);
+  } finally { f.db.close(); }
+});
+
 test('Editors and Viewers get 403 on list, resend and revoke; Admins cannot touch admin invites', async () => {
   const f = await fixture();
   try {
