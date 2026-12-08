@@ -51,7 +51,7 @@ function realApi(f, actor) {
   });
 }
 
-async function mountApp(f, actor = 'owner', { hash = '#/library', layout = 'a', today = '2026-12-08', features = null } = {}) {
+async function mountApp(f, actor = 'owner', { hash = '#/library', layout = 'a', today = '2026-12-08', features = null, api = realApi(f, actor) } = {}) {
   if (layout) f.db.execute('UPDATE user_accounts SET layout_theme = ? WHERE id = ?', [layout, ids[actor]]);
   const document = new FakeDocument();
   document.documentElement = new FakeElement(document, 'html');
@@ -60,7 +60,7 @@ async function mountApp(f, actor = 'owner', { hash = '#/library', layout = 'a', 
   document.body.append(dom.header, dom.root);
   let current = hash;
   const app = createApp({
-    api: realApi(f, actor),
+    api,
     root: dom.root,
     headerRoot: dom.header,
     announcer: dom.announcer,
@@ -793,6 +793,27 @@ test('Docs & Privacy lists its sermons from the sermon-choices endpoint too', as
       return all(dom.root, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === extra).length === 1;
     }, 'docs picker rows from sermon-choices');
     assert.ok(f.requests.some(r => r.startsWith(`GET /api/workspaces/${ids.w1}/sermon-choices`)));
+  } finally {
+    f.db.close();
+    delete globalThis.document;
+  }
+});
+
+test('Add preaching: when the sermon list cannot be loaded the form says so and saving adds a new sermon', async () => {
+  const f = await fixture();
+  try {
+    const real = realApi(f, 'editor');
+    const api = { ...real, get: path => (/\/sermon-choices/.test(path) ? Promise.reject(new Error('down')) : real.get(path)) };
+    const dom = await mountApp(f, 'editor', { hash: '#/library', today: '2026-12-08', api });
+    const dialog = openAdd(dom);
+    const notice = one(dialog, e => e.hasAttribute('data-choices-notice'));
+    await until(() => !notice.hasAttribute('hidden'), 'notice shown');
+    assert.match(textOf(notice), /could not be loaded, so this title is not matched/);
+    field(dialog, 'title').value = 'Typed Without Matching';
+    submitForm(dialog);
+    await until(() => !dialog.open, 'saved');
+    assert.equal(f.db.query("SELECT COUNT(*) AS n FROM sermons WHERE title = 'Typed Without Matching'")[0].n, 1);
+    await landed(dom, f.db.query("SELECT id FROM sermons WHERE title = 'Typed Without Matching'")[0].id);
   } finally {
     f.db.close();
     delete globalThis.document;
