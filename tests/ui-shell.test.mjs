@@ -2007,9 +2007,18 @@ test('Add preaching with a PDF says whether the upload or only the link to the p
       one(dialog, e => e.getAttribute('name') === 'preached_on').value = label === 'link fails' ? '2026-03-01' : '2026-03-02';
       one(dialog, e => e.getAttribute('name') === 'pdf').files = [{ type: 'application/pdf', size: 10, name: 'notes.pdf' }];
       one(dialog, e => e.tag === 'form').dispatch('submit');
-      await until(() => !dialog.open, label + ': dialog closed');
-      await until(() => expected.test(textOf(dom.toast)), label + ': toast');
-      assert.ok(!not.test(textOf(dom.toast)), label + ': names the right failure');
+      if (label === 'link fails') {
+        await until(() => !dialog.open, label + ': dialog closed');
+        await until(() => expected.test(textOf(dom.toast)), label + ': toast');
+        assert.ok(!not.test(textOf(dom.toast)), label + ': names the right failure');
+      } else {
+        await until(() => all(dialog, e => e.getAttribute('data-note-status') === 'failed').length === 1, label + ': failed note shown');
+        assert.equal(dialog.open, true, 'dialog stays open with Retry when upload fails');
+        assert.ok(one(dialog, e => e.getAttribute('data-action') === 'retry-note'), 'Retry button shown');
+        const msg = textOf(one(dialog, e => e.hasClass('form-error')));
+        assert.match(msg, expected, label + ': form error names upload failure');
+        assert.doesNotMatch(msg, not);
+      }
     }
   } finally { f.db.close(); }
 });
