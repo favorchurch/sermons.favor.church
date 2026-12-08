@@ -64,7 +64,7 @@ export const PROTOTYPE_STATES = [
   'easy-add-picker-open',
   'easy-add-upload-failed',
   'merge-picker-open',
-  'move-picker-open',
+  'docs-picker-open',
   'recent-panel-open',
   'sermon-detail-breadcrumb'
 ];
@@ -161,7 +161,7 @@ const timer = setInterval(() => {
 setTimeout(() => clearInterval(timer), 30000);
 `;
   }
-  if (state === 'move-picker-open') {
+  if (state === 'docs-picker-open') {
     return `if (!location.hash.startsWith('#/settings/docs')) location.hash = '#/settings/docs';
 let done = false;
 const timer = setInterval(() => {
