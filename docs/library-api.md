@@ -19,6 +19,7 @@ All routes live under `/api/workspaces/:workspaceId`. Ids are UUIDs.
 | POST | `/sermons` | `title`, `scripture_references[]`, `series_name`, `description`, `tags[]` |
 | GET | `/sermons/:id` | sermon (with `has_pdf`) plus `versions[]`, `preaching_events[]`, `locations[]` (the preachings grouped by location, see Merging sermons) and `merged_sermons[]` (the old ids that now resolve here, see Merging sermons) |
 | PATCH | `/sermons/:id` | any of the create fields; `scripture_references` replaces the list |
+| DELETE | `/sermons/:id` | soft-delete; Editor and above (`409 sermon_merged` if merged away) |
 | POST | `/sermons/:id/archive`, `/restore` | `409` if already in that state |
 | GET/POST | `/sermons/:id/versions` | `label`, `source_type` (`google_doc`\|`pdf`\|`external`), `source_url` (https), `google_document_id` |
 | PATCH | `/sermons/:id/versions/:vid` | `label`; source fields only while `indexing_state` is `not_indexed` (else `409 source_locked`) |
@@ -108,7 +109,7 @@ The real merge adds `merged: true`, `merge_id` and the updated `target` sermon. 
 
 **Merge record.** `GET /sermon-merges/:mergeId` returns `{id, source_sermon_id, target_sermon_id, created_at, unmerged_at, active, moved_version_count, moved_event_count, moved_reference_count, renamed_versions[{version_id, from, to}]}`. The row keeps exactly what moved (`plan_json`), which is what makes a merge reversible.
 
-**Unmerge.** `POST /sermon-merges/:mergeId/unmerge` moves the recorded rows back, restores renamed labels (only a label still equal to the one the merge gave it), makes the source live again and ends the alias. The pair can be merged again afterwards. Work done since the merge is never undone or forced: events created on the survivor stay, an event the user repointed or a version that an event still uses stays on the survivor (a version and its events go back together or not at all, so no reference breaks), and references edited away are skipped. `dry_run` shows `versions_to_restore`, `versions_left_on_target`, `events_to_restore`, `events_left_on_target` and `references_to_restore`. Already unmerged is `409 already_unmerged`. If the survivor was itself merged away since, unmerge that merge first: `409 target_merged`. A second merge on top of another one unwinds in reverse order.
+**Unmerge.** `POST /sermon-merges/:mergeId/unmerge` moves the recorded rows back, restores renamed labels (only a label still equal to the one the merge gave it), makes the source live again and ends the alias. The pair can be merged again afterwards. Work done since the merge is never undone or forced: events created on the survivor stay, an event the user repointed or a version that an event still uses stays on the survivor (a version and its events go back together or not at all, so no reference breaks), and references edited away are skipped. `dry_run` shows `versions_to_restore`, `versions_left_on_target`, `events_to_restore`, `events_left_on_target` and `references_to_restore`. Already unmerged is `409 already_unmerged`. If the survivor was itself merged away since, unmerge that merge first: `409 target_merged`. If the target or source sermon was soft-deleted after the merge, unmerge returns `409` without reviving a deleted sermon. A second merge on top of another one unwinds in reverse order.
 
 ## Place thumbnails
 

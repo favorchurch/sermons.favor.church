@@ -11,6 +11,7 @@ import {
   handleAcceptPage, pendingInviteToken
 } from './invites.ts';
 import { handleLibraryRoute } from '../api/index.ts';
+import { legacyLocationsRedirect } from '../routing/locations.ts';
 import { FAVICON_PATH, isStaticPath, serveFavicon, serveStatic } from '../ui/assets.ts';
 import { parsePrefsPatch, readStoredPrefs, mergePrefs } from './prefs.ts';
 import { googleAuthorizationUrl, pkceChallenge, exchangeCode, verifyGoogleIdToken, type GoogleIdentity } from './google.ts';
@@ -304,6 +305,8 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     if (request.method === 'GET' && pathname === '/auth/google/callback') return await finishLogin(request, env);
     if (request.method === 'POST' && pathname === '/auth/logout') return await logout(request, env, origin);
     if (request.method === 'GET' && pathname === '/welcome') return redirect('/api/me');
+    const locationsRedirect = await legacyLocationsRedirect(request, env, pathname, async () => (await session(request, env))?.id ?? null);
+    if (locationsRedirect) return locationsRedirect;
     if (!pathname.startsWith('/api/')) return reply(404, { error: 'not_found' });
     if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(request.method)) return reply(405, { error: 'method_not_allowed' });
     if (request.method !== 'GET') {
