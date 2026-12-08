@@ -11,14 +11,76 @@ import { Conflict, auditStatement, changes, notFound, type Ctx } from '../api/ht
 import { IndexRefused, indexVersion, purgeVersionIndex } from '../search/index.ts';
 import { MAX_PDF_BYTES, extractPdfText, hasPdfMagic, pdfKey, readCapped, sha256Hex, textKey, type ExtractFailure } from './pdf.ts';
 
-type VersionRow = { id: string; source_type: string; r2_object_key: string | null; indexing_state: string };
+type VersionRow = { id: string; source_type: string; r2_object_key: string | null; indexing_state: string; index_consent_at: string | null };
 
 /** The version, only when its sermon is live and in this workspace. */
 async function loadVersion(c: Ctx): Promise<VersionRow | null> {
-  return c.env.DB.prepare(`SELECT v.id, v.source_type, v.r2_object_key, v.indexing_state FROM sermon_versions v
+  return c.env.DB.prepare(`SELECT v.id, v.source_type, v.r2_object_key, v.indexing_state, v.index_consent_at FROM sermon_versions v
     JOIN sermons s ON s.workspace_id = v.workspace_id AND s.id = v.sermon_id
     WHERE v.workspace_id = ? AND v.sermon_id = ? AND v.id = ? AND s.deleted_at IS NULL`)
     .bind(c.workspaceId, c.params.sermonId, c.params.versionId).first<VersionRow>();
+}
+
+/** Retry extraction against the existing PDF. The conditional state change serializes retries. */
+export async function retryExtraction(c: Ctx, extract: typeof extractPdfText = extractPdfText): Promise<Response> {
+  const version = await loadVersion(c);
+  if (!version) return notFound();
+  await auditStatement(c, 'version.pdf_retry', 'sermon_version', version.id).run();
+  if (version.source_type !== 'pdf') throw new Conflict('not_pdf_version');
+  if (version.indexing_state !== 'failed' && version.indexing_state !== 'not_indexed') throw new Conflict('not_retryable');
+  if (!version.r2_object_key) throw new Conflict('pdf_missing');
+
+  const bucket = c.env.PRIVATE_PDFS;
+  if (version.indexing_state === 'not_indexed' && await bucket.head(textKey(c.workspaceId, version.id))) {
+    throw new Conflict('text_already_held');
+  }
+  const pdf = await bucket.get(version.r2_object_key);
+  if (!pdf) throw new Conflict('pdf_missing');
+  const claimed = await c.env.DB.prepare(`UPDATE sermon_versions SET indexing_state = 'queued', updated_at = CURRENT_TIMESTAMP
+    WHERE workspace_id = ? AND id = ? AND sermon_id = ? AND indexing_state = ? AND r2_object_key = ?
+    AND EXISTS (SELECT 1 FROM sermons s WHERE s.workspace_id = sermon_versions.workspace_id
+      AND s.id = sermon_versions.sermon_id AND s.deleted_at IS NULL)`)
+    .bind(c.workspaceId, version.id, c.params.sermonId, version.indexing_state, version.r2_object_key).run();
+  if (changes(claimed) !== 1) throw new Conflict('state_changed');
+
+  let failure: ExtractFailure | 'storage' | null = null;
+  let text = '';
+  try {
+    const result = await extract(new Uint8Array(await pdf.arrayBuffer()));
+    if ('failure' in result) failure = result.failure;
+    else text = result.text;
+    if (!failure) await bucket.put(textKey(c.workspaceId, version.id), text, { httpMetadata: { contentType: 'text/plain; charset=utf-8' } });
+  } catch {
+    failure = 'storage';
+  }
+  if (failure) {
+    await dropHeldText(c, version.id);
+    if (!(await transition(c, version.id, 'queued', 'failed', 'version.pdf_extract_failed', { reason: failure }, true))) throw new Conflict('state_changed');
+    return reply(200, { version_id: version.id, state: 'failed', failure_reason: failure });
+  }
+  if (version.index_consent_at) {
+    try {
+      await indexVersion(c.env.DB, { workspaceId: c.workspaceId, versionId: version.id, text, actorId: c.actorId });
+      await dropHeldText(c, version.id);
+      return reply(200, { version_id: version.id, state: 'indexed', failure_reason: null });
+    } catch (error) {
+      if (!(error instanceof IndexRefused) || error.code !== 'consent_required') {
+        await dropHeldText(c, version.id);
+        await transition(c, version.id, 'queued', 'failed', 'version.pdf_extract_failed', { reason: 'storage' }, true);
+        return reply(200, { version_id: version.id, state: 'failed', failure_reason: 'storage' });
+      }
+    }
+  }
+  let held = false;
+  try {
+    held = await transition(c, version.id, 'queued', 'awaiting_consent', 'version.pdf_extracted', { characters: text.length }, true);
+  } catch { /* Compensate below. */ }
+  if (!held) {
+    await dropHeldText(c, version.id);
+    await transition(c, version.id, 'queued', 'failed', 'version.pdf_extract_failed', { reason: 'storage' }, true).catch(() => false);
+    throw new Conflict('state_changed');
+  }
+  return reply(200, { version_id: version.id, state: 'awaiting_consent', failure_reason: null });
 }
 
 const forbidden = (): Response => reply(403, { error: 'forbidden' });
@@ -40,7 +102,7 @@ async function transition(
  * Stores the file, then extracts its text. Extraction failure leaves the PDF stored, the
  * version `failed` and no text anywhere. Success leaves the version `awaiting_consent`.
  */
-export async function uploadPdf(c: Ctx): Promise<Response> {
+export async function uploadPdf(c: Ctx, extract: typeof extractPdfText = extractPdfText): Promise<Response> {
   const version = await loadVersion(c);
   if (!version) return notFound();
   if (version.source_type !== 'pdf') throw new Conflict('not_pdf_version');
@@ -59,14 +121,14 @@ export async function uploadPdf(c: Ctx): Promise<Response> {
     await bucket.put(key, bytes, { httpMetadata: { contentType: 'application/pdf' }, onlyIf: { etagDoesNotMatch: '*' } });
   }
   const set = await c.env.DB.batch([
-    c.env.DB.prepare(`UPDATE sermon_versions SET r2_object_key = ?, updated_at = CURRENT_TIMESTAMP
+    c.env.DB.prepare(`UPDATE sermon_versions SET r2_object_key = ?, indexing_state = 'queued', updated_at = CURRENT_TIMESTAMP
       WHERE workspace_id = ? AND id = ? AND r2_object_key IS NULL AND source_type = 'pdf' AND indexing_state = 'not_indexed'`)
       .bind(key, c.workspaceId, version.id),
     auditStatement(c, 'version.pdf_upload', 'sermon_version', version.id, { bytes: bytes.byteLength }, true)
   ]);
   if (changes(set[0]) !== 1) throw new Conflict('pdf_already_uploaded');
 
-  const extracted = await extractPdfText(bytes);
+  const extracted = await extract(bytes);
   let failure: ExtractFailure | 'storage' | null = null, text = '';
   if ('failure' in extracted) failure = extracted.failure;
   else {
@@ -78,14 +140,15 @@ export async function uploadPdf(c: Ctx): Promise<Response> {
     }
   }
   if (failure) {
-    await transition(c, version.id, 'not_indexed', 'failed', 'version.pdf_extract_failed', { reason: failure });
+    await dropHeldText(c, version.id);
+    if (!(await transition(c, version.id, 'queued', 'failed', 'version.pdf_extract_failed', { reason: failure }))) throw new Conflict('state_changed');
     return reply(201, { version_id: version.id, indexing_state: 'failed', reason: failure, bytes: bytes.byteLength });
   }
   // The text is already held. If the state cannot move to awaiting_consent (database error, or a revoke
   // landed first), delete the held text so no copy is left behind a state that cannot reach it.
   let held = false;
   try {
-    held = await transition(c, version.id, 'not_indexed', 'awaiting_consent', 'version.pdf_extracted', { characters: text.length });
+    held = await transition(c, version.id, 'queued', 'awaiting_consent', 'version.pdf_extracted', { characters: text.length });
   } catch {
     held = false;
   }
@@ -93,7 +156,12 @@ export async function uploadPdf(c: Ctx): Promise<Response> {
     await dropHeldText(c, version.id);
     const state = await loadVersion(c).catch(() => null);
     if (state?.indexing_state === 'revoked') return reply(409, { error: 'revoked' });
-    await transition(c, version.id, 'not_indexed', 'failed', 'version.pdf_extract_failed', { reason: 'storage' }).catch(() => false);
+    const failed = await transition(c, version.id, 'queued', 'failed', 'version.pdf_extract_failed', { reason: 'storage' }).catch(() => false);
+    if (!failed && state?.indexing_state === 'queued') {
+      // A failed batch can leave the upload claimed; release it only if it still owns that state.
+      await c.env.DB.prepare(`UPDATE sermon_versions SET indexing_state = 'not_indexed', updated_at = CURRENT_TIMESTAMP
+        WHERE workspace_id = ? AND id = ? AND indexing_state = 'queued'`).bind(c.workspaceId, version.id).run().catch(() => {});
+    }
     return reply(201, { version_id: version.id, indexing_state: 'failed', reason: 'storage', bytes: bytes.byteLength });
   }
   return reply(201, { version_id: version.id, indexing_state: 'awaiting_consent', bytes: bytes.byteLength, characters: text.length });
