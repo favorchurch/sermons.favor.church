@@ -23,26 +23,30 @@ Both responses carry `total_preachings`: the preachings of live sermons in the r
 
 ## GET /all-sermons
 
-Query: `sort`, `dir`, `archived`, `tag_id`.
+Query: `sort`, `dir`, `archived`, `tag`, `tag_id`.
 
 | Parameter | Values |
 |---|---|
 | `sort` | `last_preached` (default), `title`, `scripture`, `times_preached`, `created` |
 | `dir` | `asc` or `desc`. Default `asc` for `title` and `scripture`, `desc` for the rest |
 | `archived` | `exclude` (default) or `include` |
-| `tag_id` | A tag id. Repeat it or comma separate several: a sermon must have **all** of them (AND). At most 20 distinct ids. A tag that does not exist matches nothing, so the list is empty |
+| `tag` | A tag name, matched ignoring case and extra spaces. Repeat it for several: a sermon must have **all** of them (AND). A comma is part of the name, not a separator. An empty, control-character or over-40-character name is `400` with `field: "tag"` |
+| `tag_id` | A tag id. Repeat it or comma separate several. Combines with `tag` (AND) |
 
-An unknown `sort`, `dir` or `archived` value, a malformed or too long `tag_id`, is `400 {"error":"invalid_request","field":"<name>"}`.
+At most 20 distinct `tag` and `tag_id` terms in all (`400` beyond that). A name or id no tag has matches nothing, so the list is empty.
+
+An unknown `sort`, `dir` or `archived` value, a malformed `tag_id` or invalid `tag`, is `400 {"error":"invalid_request","field":"<name>"}`.
 
 Title sorts ignore case. `scripture` sorts by the first scripture reference as text (not in Bible book order). Sermons with no value (no preachings or no dated one for `last_preached`, no reference for `scripture`) always come last, in either direction. Ties break by title (ignoring case), then id.
 
 ```json
 {
   "sermons": [{
-    "id": "…", "title": "Grace Abounds", "series_name": null,
+    "id": "…", "sermon_id": "…", "title": "Grace Abounds", "series_name": null,
     "scripture_references": ["Romans 5:20"],
     "times_preached": 5,
     "last_preached_on": "2025-06-08", "last_date_precision": "exact",
+    "last_preached": { "event_id": "…", "preached_on": "2025-06-08", "date_precision": "exact", "place_id": "…", "place_name": "Zion Hall" },
     "locations": [{ "place_id": "…", "name": "Zion Hall" }],
     "tags": [{ "id": "…", "name": "Hope", "status": "manual" }],
     "archived": false, "archived_at": null, "created_at": "2026-01-01 00:00:00"
@@ -54,13 +58,14 @@ Title sorts ignore case. `scripture` sorts by the first scripture reference as t
 ```
 
 - `times_preached` counts every preaching of the sermon, dated or not. It is 0 for a sermon with none.
-- `last_preached_on` is the latest dated preaching (`null` when none is dated) and `last_date_precision` its precision. A year-only or month-only date is stored as the first day of the period, as everywhere else.
+- `sermon_id` repeats `id`.
+- `last_preached` is the latest dated preaching as an object (its event, date, precision and place; `place_id` and `place_name` are `null` when it had no location), or `null` when no preaching is dated. `last_preached_on` and `last_date_precision` repeat its date and precision. A year-only or month-only date is stored as the first day of the period, as everywhere else.
 - `locations` lists each place the sermon was preached at once, by name (ignoring case). Preachings with no location add nothing.
 - `tags` are in the sermon's own order.
 
 ## GET /all-sermons/timeline
 
-Query: `dir` (default `desc`, newest first), `archived`, `tag_id` (all as above), `grouping` (`year`, `month`, `week` or `default`) and `sort` (only `preached_on`, accepted so a stray value is still a `400`).
+Query: `dir` (default `desc`, newest first), `archived`, `tag`, `tag_id` (all as above), `grouping` (`year`, `month`, `week` or `default`) and `sort` (only `preached_on`, accepted so a stray value is still a `400`).
 
 ```json
 {
@@ -68,7 +73,9 @@ Query: `dir` (default `desc`, newest first), `archived`, `tag_id` (all as above)
     "event_id": "…", "sermon_id": "…", "title": "Grace Abounds", "sermon_archived": false,
     "preached_on": "2025-06-01", "date_precision": "exact", "raw_date": "June 1st", "occasion": null,
     "place_id": "…", "place_name": "Zion Hall", "version_id": null, "version_label": null,
-    "number": 2, "times_preached": 4, "group": "2025-06"
+    "number": 2, "preaching_number": 2, "repreach": true, "times_preached": 4,
+    "tags": [{ "id": "…", "name": "Hope", "status": "manual" }],
+    "group": "2025-06"
   }],
   "dir": "desc", "grouping": "month", "default_grouping": "month",
   "total_preachings": 120, "limit": 5000, "truncated": false
@@ -76,7 +83,7 @@ Query: `dir` (default `desc`, newest first), `archived`, `tag_id` (all as above)
 ```
 
 - One entry per preaching of a sermon that passes the filters. Ordered by date in `dir`, undated preachings last in either direction. Same-day ties: sermon title, then `number`.
-- `number` is the re-preach number: 1 for the sermon's first preaching, 2 for the next. It counts all of the sermon's preachings in date order (same day: creation order), so a filter never renumbers. Undated preachings are numbered after the dated ones. `times_preached` is the sermon's total, so a client can show "2 of 4".
+- `preaching_number` (also sent as `number`) is the re-preach number: 1 for the sermon's first preaching, 2 for the next. `repreach` is `true` from 2 on, so a client can mark "preached again #N". It counts all of the sermon's preachings in date order (same day: creation order), so a filter never renumbers. Undated preachings are numbered after the dated ones. `times_preached` is the sermon's total, so a client can show "2 of 4". `tags` are the sermon's active tags (as on a list row).
 - `grouping` is the one applied: `default_grouping` unless `grouping` asks for another. `group` is the entry's bucket under it: `2025`, `2025-06` or the ISO week `2025-W23` (the week belongs to the year of its Thursday, so `2024-12-30` is `2025-W01`). It is `null` when the date is not known that finely: undated, a year-only date under `month` or `week`, a month-only date under `week`.
 
 ## Limits

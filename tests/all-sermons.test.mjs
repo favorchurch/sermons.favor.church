@@ -101,8 +101,9 @@ test('a row carries title, scripture, times preached, every location, active tag
   assert.equal(res.status, 200);
   assert.equal(res.json.sermons.length, 1);
   assert.deepEqual(res.json.sermons[0], {
-    id: S(1), title: 'Grace Abounds', series_name: null, scripture_references: ['Romans 5:20', 'John 1:16'],
+    id: S(1), sermon_id: S(1), title: 'Grace Abounds', series_name: null, scripture_references: ['Romans 5:20', 'John 1:16'],
     times_preached: 5, last_preached_on: '2025-06-08', last_date_precision: 'exact',
+    last_preached: { event_id: E(103), preached_on: '2025-06-08', date_precision: 'exact', place_id: P(2), place_name: 'annex' },
     locations: [{ place_id: P(2), name: 'annex' }, { place_id: P(1), name: 'Zion Hall' }],
     tags: [{ id: T(2), name: 'Hope', status: 'manual' }, { id: T(5), name: 'Accepted', status: 'accepted' }],
     archived: false, archived_at: null, created_at: '2026-01-01 00:00:00'
@@ -115,6 +116,8 @@ test('a sermon with no preachings is listed with zero, no last date and no locat
   assert.equal(row.times_preached, 0);
   assert.equal(row.last_preached_on, null);
   assert.equal(row.last_date_precision, null);
+  assert.equal(row.last_preached, null);
+  assert.equal(row.sermon_id, row.id);
   assert.deepEqual([row.locations, row.tags, row.scripture_references], [[], [], []]);
 }));
 
@@ -124,6 +127,7 @@ test('an undated-only sermon has no last date, and a dated one ignores its undat
   const rows = Object.fromEntries((await get(f, LIST)).json.sermons.map(s => [s.title, s]));
   assert.equal(rows.Undated.times_preached, 2);
   assert.equal(rows.Undated.last_preached_on, null);
+  assert.equal(rows.Undated.last_preached, null);
   assert.equal(rows.Mixed.last_preached_on, '2022-02-02');
 }));
 
@@ -238,6 +242,62 @@ test('the tag filter is AND over active tags; hidden and removed tags never sati
   assert.deepEqual((await get(f, TIMELINE + '?tag_id=' + T(3))).json.entries, []);
 }));
 
+test('tag=<name> filters by tag name, ignoring case and spacing, AND across names and with tag_id', () => withFixture(async f => {
+  tag(f, 1, 'Grace'); tag(f, 2, 'Hope in God'); tag(f, 3, 'Joy, Peace');
+  sermon(f, 1, 'Both'); tagOn(f, 1, 1); tagOn(f, 1, 2, 'accepted', 1);
+  sermon(f, 2, 'OnlyGrace'); tagOn(f, 2, 1);
+  sermon(f, 3, 'HiddenHope'); tagOn(f, 3, 1); tagOn(f, 3, 2, 'hidden', 1);
+  sermon(f, 4, 'RemovedHope'); tagOn(f, 4, 1); tagOn(f, 4, 2, 'removed', 1);
+  sermon(f, 5, 'Commas'); tagOn(f, 5, 3);
+  sermon(f, 6, 'Plain');
+  const q = (...pairs) => '?sort=title&' + pairs.map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
+  const run = async (...pairs) => titles(await get(f, LIST + q(...pairs)));
+  assert.deepEqual(await run(['tag', 'grace']), ['Both', 'HiddenHope', 'OnlyGrace', 'RemovedHope']);
+  assert.deepEqual(await run(['tag', 'GRACE']), ['Both', 'HiddenHope', 'OnlyGrace', 'RemovedHope']);
+  assert.deepEqual(await run(['tag', '  hope   in  god ']), ['Both']); // hidden and removed never satisfy it
+  assert.deepEqual(await run(['tag', 'Grace'], ['tag', 'Hope in God']), ['Both']);
+  assert.deepEqual(await run(['tag', 'Grace'], ['tag', 'grace']), ['Both', 'HiddenHope', 'OnlyGrace', 'RemovedHope']);
+  assert.deepEqual(await run(['tag', 'Grace'], ['tag_id', T(2)]), ['Both']);
+  assert.deepEqual(await run(['tag', 'Hope in God'], ['tag_id', T(2)]), ['Both']);
+  assert.deepEqual(await run(['tag', 'Hope in God'], ['tag_id', T(1)]), ['Both']);
+  assert.deepEqual(await run(['tag', 'Joy, Peace']), ['Commas']); // a comma belongs to the name
+  assert.deepEqual(await run(['tag', 'Joy']), []);
+  assert.deepEqual(await run(['tag', 'Nothing']), []);
+  assert.deepEqual(await run(['tag', 'Grace'], ['tag', 'Nothing']), []);
+  assert.deepEqual((await get(f, TIMELINE + '?tag=' + encodeURIComponent('hope in god'))).json.entries, []);
+  preach(f, 1, '2025-05-04');
+  preach(f, 2, '2025-05-11');
+  assert.deepEqual((await get(f, TIMELINE + '?tag=' + encodeURIComponent('Hope in God'))).json.entries.map(e => e.title), ['Both']);
+  assert.deepEqual((await get(f, TIMELINE + '?tag=grace&tag=' + encodeURIComponent('hope in god'))).json.entries.map(e => e.title), ['Both']);
+  assert.equal((await get(f, TIMELINE + '?tag=grace')).json.entries.length, 2);
+  // the grouping total ignores the tag filter
+  assert.equal((await get(f, LIST + '?tag=Nothing')).json.total_preachings, 3);
+  for (const bad of ['', '   ', 'x'.repeat(41), 'a\tb', 'a\nb']) {
+    for (const path of [LIST, TIMELINE]) {
+      const res = await get(f, path + '?tag=' + encodeURIComponent(bad));
+      assert.equal(res.status, 400, JSON.stringify(bad));
+      assert.deepEqual(res.json, { error: 'invalid_request', field: 'tag' });
+    }
+  }
+  const many = Array.from({ length: 21 }, (_, i) => 'tag' + i).map(n => 'tag=' + n).join('&');
+  assert.equal((await get(f, LIST + '?' + many)).status, 400);
+  assert.equal((await get(f, LIST + '?' + many.split('&').slice(0, 20).join('&'))).status, 200);
+}));
+
+test('timeline entries carry preaching_number, repreach and the sermon\'s active tags', () => withFixture(async f => {
+  f.db.execute('DELETE FROM preaching_events WHERE id = ?', [ids.event1]);
+  sermon(f, 1, 'Grace'); preach(f, 1, '2024-01-07', { id: E(1) }); preach(f, 1, '2025-01-05', { id: E(2) });
+  tag(f, 1, 'Hope'); tag(f, 2, 'Hidden'); tag(f, 3, 'Accepted');
+  tagOn(f, 1, 1, 'manual', 0); tagOn(f, 1, 3, 'accepted', 1); tagOn(f, 1, 2, 'hidden', 2);
+  sermon(f, 2, 'Plain'); preach(f, 2, '2025-02-02', { id: E(3) });
+  const entries = Object.fromEntries((await get(f, TIMELINE)).json.entries.map(e => [e.event_id, e]));
+  const tags = [{ id: T(1), name: 'Hope', status: 'manual' }, { id: T(3), name: 'Accepted', status: 'accepted' }];
+  assert.deepEqual([entries[E(1)].preaching_number, entries[E(1)].repreach, entries[E(1)].tags], [1, false, tags]);
+  assert.deepEqual([entries[E(2)].preaching_number, entries[E(2)].repreach, entries[E(2)].tags], [2, true, tags]);
+  assert.deepEqual([entries[E(3)].preaching_number, entries[E(3)].repreach, entries[E(3)].tags], [1, false, []]);
+  assert.ok(Object.values(entries).every(e => e.number === e.preaching_number));
+}));
+
 test('a tag of another workspace never matches', () => withFixture(async f => {
   f.db.execute('INSERT INTO tags(id,workspace_id,name,name_key) VALUES (?,?,?,?)', [T(7), ids.w2, 'Grace', 'grace']);
   f.db.execute('INSERT INTO sermon_tags(workspace_id,sermon_id,tag_id,status,position) VALUES (?,?,?,?,0)', [ids.w2, ids.sermon2, T(7), 'manual']);
@@ -294,7 +354,7 @@ test('the timeline has one entry per preaching, numbered per sermon by date from
   assert.deepEqual(third, {
     event_id: E(3), sermon_id: S(1), title: 'Grace', sermon_archived: false, preached_on: '2025-06-01', date_precision: 'exact',
     raw_date: 'June 1st', occasion: null, place_id: P(1), place_name: 'Zion Hall', version_id: null, version_label: null,
-    number: 2, times_preached: 4, group: '2025'
+    number: 2, preaching_number: 2, repreach: true, tags: [], times_preached: 4, group: '2025'
   });
   const desc = await get(f, TIMELINE);
   assert.equal(desc.json.dir, 'desc');
