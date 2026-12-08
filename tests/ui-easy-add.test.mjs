@@ -633,6 +633,10 @@ test('Add preaching: failed note upload stays open with Retry, keeps aria-busy d
     await until(() => !dialog.open && /Preaching saved\./.test(textOf(dom.toast)), 'final submit uploads remaining note and closes');
     assert.equal(f.db.query('SELECT id FROM preaching_events WHERE sermon_id = ?', [createdSermonsAfterFail[0].id]).length, 1);
     assert.equal(f.db.query('SELECT id FROM sermon_versions WHERE sermon_id = ?', [createdSermonsAfterFail[0].id]).length, 2, 'PDF + Note B saved without duplicates');
+
+    // Saving routes to the sermon page, which renders after the toast. Let that render finish before the document goes away.
+    await until(() => current.includes(createdSermonsAfterFail[0].id) && /Preaching history/.test(textOf(dom.root)), 'landed on the saved sermon page');
+    await app.idle();
   } finally {
     // The save refreshes the page after the toast. Let that and any pending timers finish before the globals go away.
     await app?.idle().catch(() => {});
