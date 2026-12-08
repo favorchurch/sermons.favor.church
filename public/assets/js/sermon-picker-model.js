@@ -75,22 +75,23 @@ export function placeNameFor(placeId, places = []) {
   return found ? found.display_name : 'Unknown location';
 }
 
-/** Precompute normalized title frequencies once so sermonRowMeta runs in O(1) per row. */
-export function buildTitleCounts(sermons = []) {
-  const counts = new Map();
+/** Group sermon IDs by normalized title once, so sermonRowMeta need not rescan every sermon for each row. */
+export function buildTitleGroups(sermons = []) {
+  const groups = new Map();
   for (const s of sermons || []) {
     const norm = normalizeTitle(s?.title);
-    if (norm) counts.set(norm, (counts.get(norm) || 0) + 1);
+    if (!norm) continue;
+    if (!groups.has(norm)) groups.set(norm, []);
+    groups.get(norm).push(String(s.id ?? ''));
   }
-  return counts;
+  return groups;
 }
 
 /** Build display metadata for one sermon picker row, distinguishing same-titled sermons. */
 export function sermonRowMeta(sermon, places = [], allSermons = []) {
   const norm = normalizeTitle(sermon.title);
-  const sameTitle = norm
-    ? (allSermons instanceof Map ? (allSermons.get(norm) || 0) > 1 : allSermons.filter(s => normalizeTitle(s.title) === norm).length > 1)
-    : false;
+  const group = !norm ? [] : allSermons instanceof Map ? (allSermons.get(norm) || []) : buildTitleGroups(allSermons).get(norm) || [];
+  const sameTitle = group.length > 1;
   const count = sermon.preachCount ?? sermon.preaching_events?.length ?? 0;
   const countText = plural(count, 'preaching');
   let lastPreached;
@@ -108,21 +109,33 @@ export function sermonRowMeta(sermon, places = [], allSermons = []) {
     lastPreached,
     countText,
     sameTitle,
-    distinguisher: sameTitle ? sameTitleDetail(sermon) : '',
+    distinguisher: sameTitle ? sameTitleDetail(sermon, group) : '',
     archived: Boolean(sermon.archived_at)
   };
 }
 
+const cleanRef = id => String(id ?? '').replace(/[^0-9a-z]/gi, '');
+
+/** Shortest ID suffix length (at least 6) that tells every ID in the group apart, falling back to the whole ID. */
+function refLength(groupIds) {
+  const refs = groupIds.map(cleanRef);
+  const longest = Math.max(...refs.map(ref => ref.length));
+  for (let n = 6; n < longest; n++) {
+    if (new Set(refs.map(ref => ref.slice(-n))).size === new Set(refs).size) return n;
+  }
+  return longest;
+}
+
 /**
  * Detail line for a sermon whose title is shared: Scripture (or series), when it was added, and a short reference.
- * The reference comes from the sermon ID, so two rows never read the same even when their Scripture, series, dates
- * and preachings match or are all missing.
+ * The reference is the tail of the sermon ID, extended until it is unique among the same-titled sermons, so two rows
+ * never read the same even when their Scripture, series, dates and preachings match or are all missing.
  */
-function sameTitleDetail(sermon) {
+function sameTitleDetail(sermon, groupIds) {
   const parts = [sermon.scripture_references?.join('; ') || sermon.series_name || 'No Scripture'];
   const added = String(sermon.created_at || '').slice(0, 10);
   if (/^\d{4}-\d{2}-\d{2}$/.test(added)) parts.push(`Added ${formatWhenShort(added, 'exact')}`);
-  const ref = String(sermon.id ?? '').replace(/[^0-9a-z]/gi, '').slice(-6);
+  const ref = cleanRef(sermon.id).slice(-refLength(groupIds));
   if (ref) parts.push(`Ref\u00a0${ref}`);
   return parts.join(' · ');
 }

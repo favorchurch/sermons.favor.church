@@ -1,6 +1,6 @@
 // Shared sermon picker built on the ARIA combobox primitive and sermon-picker-model.
 import { h } from '../dom.js';
-import { buildTitleCounts, rankSermons, sermonRowMeta } from '../sermon-picker-model.js';
+import { buildTitleGroups, rankSermons, sermonRowMeta } from '../sermon-picker-model.js';
 import { createCombobox } from './combobox.js';
 import { lineIcon } from './covers.js';
 
@@ -28,7 +28,7 @@ export function createSermonPicker({
 }) {
   let allSermons = [...sermons];
   let knownPlaces = [...places];
-  let titleCounts = buildTitleCounts(allSermons);
+  let titleGroups = buildTitleGroups(allSermons);
   const isTitleMode = mode === 'title';
 
   const combo = createCombobox({
@@ -56,7 +56,7 @@ export function createSermonPicker({
         label: sermon.title,
         displayText: sermon.title,
         sermon,
-        meta: sermonRowMeta(sermon, knownPlaces, titleCounts)
+        meta: sermonRowMeta(sermon, knownPlaces, titleGroups)
       }));
     },
     renderItem: item => {
@@ -104,7 +104,7 @@ export function createSermonPicker({
     },
     updateSermons(next) {
       allSermons = [...(next || [])];
-      titleCounts = buildTitleCounts(allSermons);
+      titleGroups = buildTitleGroups(allSermons);
     },
     updatePlaces(nextPlaces) {
       knownPlaces = [...(nextPlaces || [])];

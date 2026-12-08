@@ -105,7 +105,7 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
       'easy-add-picker-open',
       'easy-add-upload-failed',
       'merge-picker-open',
-      'move-picker-open',
+      'docs-picker-open',
       'recent-panel-open',
       'sermon-detail-breadcrumb'
     ];
@@ -125,7 +125,7 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
     const severalNotesStub = await (await fetch(`${base}/__preview/proto-easy-add-several-notes.js`)).text();
     assert.doesNotMatch(severalNotesStub, /__SB_FEATURES__/, 'easy-add-several-notes keeps Google integrations off so disabled reasons show');
     assert.match(await (await fetch(`${base}/__preview/proto-merge-picker-open.js`)).text(), /merge-sermon/);
-    assert.match(await (await fetch(`${base}/__preview/proto-move-picker-open.js`)).text(), /#\/settings\/docs/);
+    assert.match(await (await fetch(`${base}/__preview/proto-docs-picker-open.js`)).text(), /#\/settings\/docs[\s\S]*#docs-sermon\[data-sermon-picker="choose"\][\s\S]*'Grace'/);
     assert.match(await (await fetch(`${base}/__preview/proto-recent-panel-open.js`)).text(), /sb-latest-float-min/);
 
     // easy-add-upload-failed fails the first PDF upload, passes on retry, and isolates writes from default.
@@ -169,7 +169,7 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
     }
 
     // Execute every interactive protoStub against a mock DOM/window harness to verify selectors and callbacks run cleanly.
-    for (const proto of ['easy-add-empty', 'easy-add-auto-linked', 'easy-add-several-notes', 'easy-add-more-details', 'easy-add-picker-open', 'easy-add-upload-failed', 'merge-picker-open', 'move-picker-open', 'recent-panel-open']) {
+    for (const proto of ['easy-add-empty', 'easy-add-auto-linked', 'easy-add-several-notes', 'easy-add-more-details', 'easy-add-picker-open', 'easy-add-upload-failed', 'merge-picker-open', 'docs-picker-open', 'recent-panel-open']) {
       const code = await (await fetch(`${base}/__preview/proto-${proto}.js`)).text();
       const events = [];
       const makeEl = (sel, attrs = {}) => ({
