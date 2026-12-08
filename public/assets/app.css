@@ -613,6 +613,7 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 .latest-float .lf-expand { display: none; }
 /* Desktop */
 @media (min-width: 761px) {
+  main:has(.latest-float) { max-width: none; padding-right: 336px; }
   .latest-float { top: 16px; right: 16px; width: 300px; }
   .latest-float .lf-bar { display: none; }
   /* Layouts with a top bar keep their header controls (account menu, workspace switcher) clear of the card. */
@@ -639,7 +640,8 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
     .latest-float .lf-bar-text { flex: 1; text-align: left; }
   .latest-float .lf-bar-chev { display: grid; transform: rotate(-90deg); transition: transform .2s ease; }
   .latest-float[data-open=true] .lf-bar-chev { transform: rotate(90deg); }
-  .latest-float .lf-panel { position: absolute; left: 0; right: 0; bottom: calc(52px + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 0; visibility: hidden; opacity: 0; transform: translateY(8px); transition: transform .2s ease, opacity .2s ease; }
+  .latest-float[data-open=true] .lf-bar { display: none; }
+  .latest-float .lf-panel { position: absolute; left: 0; right: 0; bottom: 0; padding-bottom: max(8px, env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 16px 16px 0 0; visibility: hidden; opacity: 0; transform: translateY(8px); transition: transform .2s ease, opacity .2s ease; }
   .latest-float[data-open=true] .lf-panel { visibility: visible; opacity: 1; transform: none; }
   .latest-float .lf-plus, .latest-float .lf-sheet-close { width: 44px; height: 44px; }
   .latest-float .lf-head { padding: 4px 4px 4px 14px; }
@@ -688,11 +690,16 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 .notes-paste-panel { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); }
 .notes-paste-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .notes-pending-list { display: grid; gap: 6px; }
-.notes-pending-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
-.notes-pending-copy { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.notes-pending-item { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+.notes-pending-item[data-note-status='failed'] { border-color: #efc9c9; background: var(--danger-bg); }
+html .dialog .notes-pending-item .pill-bad { color: var(--danger); }
+.notes-pending-copy { display: grid; gap: 2px; min-width: 0; flex: 1 1 180px; }
+.notes-pending-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .notes-pending-title { font-size: 13.5px; font-weight: 650; overflow-wrap: anywhere; }
 .notes-pending-meta { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-.notes-remove-btn { min-height: 44px; min-width: 44px; flex: none; }
+.notes-item-actions { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; }
+.notes-retry-btn, .notes-remove-btn { min-height: 44px; min-width: 44px; flex: none; }
+.notes-item-error { flex: 1 0 100%; margin: 2px 0 0; font-size: 13px; font-weight: 600; color: var(--danger); overflow-wrap: anywhere; }
 .add-context-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px; align-items: start; }
 .more-details { border: 1px solid var(--line); border-radius: 9px; background: var(--paper); }
 .more-details-toggle { list-style: none; cursor: pointer; padding: 10px 12px; min-height: 44px; display: flex; align-items: center; justify-content: space-between; font-size: 14px; font-weight: 650; color: var(--accent-strong); }

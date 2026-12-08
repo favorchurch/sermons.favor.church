@@ -171,8 +171,13 @@ export function docsSection(ctx) {
     places: state.places || [],
     initialSermon: chosen,
     includeArchived: true,
-    onSelect: sermon => ctx.setHash(hrefFor({ name: 'settings', section: 'docs', sermon: sermon ? sermon.id : null })),
-    onClear: () => ctx.setHash(hrefFor({ name: 'settings', section: 'docs', sermon: null }))
+    onSelect: sermon => {
+      picker.control.blur?.();
+      ctx.setHash(hrefFor({ name: 'settings', section: 'docs', sermon: sermon ? sermon.id : null }));
+    },
+    onClear: () => {
+      ctx.setHash(hrefFor({ name: 'settings', section: 'docs', sermon: null }));
+    }
   });
   // The chooser's rows come from the workspace's sermon-choices endpoint; the library list only fills it until that arrives.
   loadChoices(ctx).then(list => picker.updateSermons(list), () => {});

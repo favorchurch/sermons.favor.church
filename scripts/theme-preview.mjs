@@ -17,7 +17,7 @@ const LAYOUTS = ['a', 'c', 'original'];
 export const PREVIEW_SESSION_EXPIRES_AT = 253402300799;
 export const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'editor', 'slow', 'denied', 'blank', 'save-error', 'fresh', 'many', 'float-covered'];
 /** These fixtures start from the seeded data on every page load, so a write captured at one width can be captured again at the next. */
-const RESETTING_FIXTURES = ['slow', 'fresh', 'editor'];
+const RESETTING_FIXTURES = ['slow', 'fresh', 'editor', 'proto-upload-failed'];
 /** The slow fixture holds every write for this long, so the pending state of a form can be captured. */
 export const SLOW_WRITE_MS = 3500;
 // A 1x1 sage PNG: the preview's one seeded location thumbnail (stretched by the covers).
@@ -29,6 +29,7 @@ const PREVIEW_THUMBNAIL_PLACE = 'd1000000-0000-4000-8000-000000000002';
 const PREVIEW_PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
 const FIXTURE_COOKIE = 'sb_preview';
 const LAYOUT_COOKIE = 'sb_layout';
+const PROTO_COOKIE = 'sb_proto';
 /** The library list calls the Library view makes: GET /api/workspaces/<id>/sermons and /events. */
 const LIBRARY_LIST = /^\/api\/workspaces\/[^/]+\/(?:sermons|events)\/?$/;
 // The loading fixture holds the library list in the browser, never on the server: a script placed ahead of the app
@@ -61,6 +62,10 @@ export const PROTOTYPE_STATES = [
   'easy-add-several-notes',
   'easy-add-more-details',
   'easy-add-picker-open',
+  'easy-add-upload-failed',
+  'merge-picker-open',
+  'move-picker-open',
+  'recent-panel-open',
   'sermon-detail-breadcrumb'
 ];
 const protoStubPath = state => `/__preview/proto-${state}.js`;
@@ -112,13 +117,80 @@ addEventListener('keydown', stop, { once: true });
 `;
 const railStub = state => `try { localStorage.setItem('sb_rail', '${state}'); } catch { /* storage blocked */ }\n`;
 const protoStub = state => {
-  const enableFeatures = state === 'easy-add-several-notes'
-    ? `window.__SB_FEATURES__ = { googleDocs: true, googleDrive: true, pickDriveFile: async () => ({ label: 'Sunday Outline (Drive)', documentId: '1AbCdEfGhIjKlMnOpQrStUvWxYz', url: 'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit' }) };\n`
-    : '';
   if (state === 'sermon-detail-breadcrumb') {
     return `if (!location.hash.startsWith('#/sermons/')) location.hash = '#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001';\n`;
   }
-  return `${enableFeatures}const PDF = ${JSON.stringify(PREVIEW_PDF.toString('latin1'))};
+  if (state === 'recent-panel-open') {
+    return `try { localStorage.setItem('sb-latest-float-min', '0'); } catch {}
+let done = false;
+const timer = setInterval(() => {
+  if (done) return;
+  const float = document.querySelector('[data-latest-float]');
+  if (!float) return;
+  done = true;
+  clearInterval(timer);
+  if (window.innerWidth <= 760) {
+    if (float.getAttribute('data-open') !== 'true') float.querySelector('.lf-bar')?.click();
+  } else if (float.getAttribute('data-min') === 'true') {
+    float.querySelector('.lf-restore')?.click();
+  }
+}, 40);
+setTimeout(() => clearInterval(timer), 30000);
+`;
+  }
+  if (state === 'merge-picker-open') {
+    return `if (!location.hash.startsWith('#/sermons/b1000000-0000-4000-8000-000000000900')) location.hash = '#/sermons/b1000000-0000-4000-8000-000000000900?loc=d1000000-0000-4000-8000-000000000003';
+let done = false;
+const timer = setInterval(() => {
+  if (done) return;
+  const mergeBtn = document.querySelector('[data-action="merge-sermon"]');
+  if (!mergeBtn) return;
+  done = true;
+  clearInterval(timer);
+  mergeBtn.click();
+  setTimeout(() => {
+    const input = document.querySelector('dialog[data-dialog="merge-sermon"][open] [data-sermon-picker="choose"]');
+    if (!input) return;
+    input.focus();
+    input.value = 'Grace';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }, 40);
+}, 40);
+setTimeout(() => clearInterval(timer), 30000);
+`;
+  }
+  if (state === 'move-picker-open') {
+    return `if (!location.hash.startsWith('#/settings/docs')) location.hash = '#/settings/docs';
+let done = false;
+const timer = setInterval(() => {
+  if (done) return;
+  const input = document.querySelector('#docs-sermon[data-sermon-picker="choose"]');
+  if (!input) return;
+  done = true;
+  clearInterval(timer);
+  input.focus();
+  input.value = 'Grace';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}, 40);
+setTimeout(() => clearInterval(timer), 30000);
+`;
+  }
+  const failFirstUpload = state === 'easy-add-upload-failed'
+    ? `const realFetch = window.fetch.bind(window);
+let failedOnce = false;
+window.fetch = (input, init) => {
+  const request = input instanceof Request ? input : null;
+  const url = new URL(request ? request.url : String(input), location.href);
+  const method = (init?.method || request?.method || 'GET').toUpperCase();
+  if (!failedOnce && method === 'POST' && /\\/api\\/workspaces\\/[^/]+\\/sermons\\/[^/]+\\/versions\\/[^/]+\\/pdf\\/?$/.test(url.pathname)) {
+    failedOnce = true;
+    return Promise.resolve(new Response(JSON.stringify({ error: 'preview_error' }), { status: 500, headers: { 'content-type': 'application/json' } }));
+  }
+  return realFetch(input, init);
+};
+`
+    : '';
+  return `${failFirstUpload}const PDF = ${JSON.stringify(PREVIEW_PDF.toString('latin1'))};
 const state = ${JSON.stringify(state)};
 let done = false;
 const timer = setInterval(() => {
@@ -132,6 +204,14 @@ const timer = setInterval(() => {
     const dialog = document.querySelector('dialog[data-dialog="add-preaching"][open]');
     if (!dialog) return;
     const title = dialog.querySelector('input[name="title"]');
+    const addFile = (selector, bytes, name, type) => {
+      const input = dialog.querySelector(selector);
+      if (!input) return;
+      const dt = new DataTransfer();
+      dt.items.add(new File([bytes], name, { type }));
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    };
     if (state === 'easy-add-auto-linked' && title) {
       title.value = 'grace enough for today';
       title.dispatchEvent(new Event('input', { bubbles: true }));
@@ -153,14 +233,6 @@ const timer = setInterval(() => {
         title.value = 'Hope in Every Season';
         title.dispatchEvent(new Event('input', { bubbles: true }));
       }
-      const addFile = (selector, bytes, name, type) => {
-        const input = dialog.querySelector(selector);
-        if (!input) return;
-        const dt = new DataTransfer();
-        dt.items.add(new File([bytes], name, { type }));
-        input.files = dt.files;
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-      };
       addFile('input[name="pdf"]', Uint8Array.from(PDF, c => c.charCodeAt(0)), 'grace-notes.pdf', 'application/pdf');
       addFile('input[name="docx"]', new Uint8Array([80, 75, 3, 4, 1, 2, 3, 4]), 'sermon-outline.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
       const pasteBtn = dialog.querySelector('[data-action="toggle-paste-note"]');
@@ -170,19 +242,17 @@ const timer = setInterval(() => {
         if (area) area.value = 'Opening prayer, 2 Corinthians 12:7-10 reading, three points on sufficient grace.';
         dialog.querySelector('[data-action="commit-paste-note"]')?.click();
       }
-      const gdoc = dialog.querySelector('input[name="google_doc_url"]');
-      if (gdoc) {
-        gdoc.value = 'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUv1234/edit';
-        dialog.querySelector('[data-action="add-gdoc-note"]')?.click();
+      setTimeout(() => dialog.querySelector('[data-notes-list]')?.scrollIntoView({ block: 'nearest' }), 40);
+    } else if (state === 'easy-add-upload-failed') {
+      if (title) {
+        title.value = 'Faith in the Storm';
+        title.dispatchEvent(new Event('input', { bubbles: true }));
       }
-      const pickBtn = dialog.querySelector('[data-action="pick-drive-note"]');
-      if (pickBtn) {
-        pickBtn.click();
-        setTimeout(() => dialog.querySelector('[data-notes-list]')?.scrollIntoView({ block: 'end' }), 120);
-      }
+      addFile('input[name="pdf"]', Uint8Array.from(PDF, c => c.charCodeAt(0)), 'grace-notes.pdf', 'application/pdf');
+      setTimeout(() => dialog.querySelector('[data-action="submit"]')?.click(), 30);
     }
-  }, 60);
-}, 60);
+  }, 40);
+}, 40);
 setTimeout(() => clearInterval(timer), 30000);
 `;
 };
@@ -277,9 +347,15 @@ export async function createPreviewServer(options = {}) {
   const defaultStore = settings.empty ? 'empty' : 'full';
   const primary = await openFixture(defaultStore, settings.layout);
   const stores = new Map([[defaultStore, primary]]);
+  const settledDbs = new Set([primary.db]);
+  const evicted = new Set();
+  const trackFixture = promise => {
+    Promise.resolve(promise).then(f => { if (f?.db) settledDbs.add(f.db); }, () => {});
+    return promise;
+  };
   const fixtureFor = (name, layout) => {
-    const store = ['empty', 'no-workspace', 'viewer', 'editor', 'slow', 'blank', 'fresh', 'save-error', 'many', 'float-covered'].includes(name) ? name : defaultStore;
-    if (!stores.has(store)) stores.set(store, openFixture(store, layout));
+    const store = ['empty', 'no-workspace', 'viewer', 'editor', 'slow', 'blank', 'fresh', 'save-error', 'many', 'float-covered', 'proto-upload-failed'].includes(name) ? name : defaultStore;
+    if (!stores.has(store)) stores.set(store, trackFixture(openFixture(store, layout)));
     return stores.get(store);
   };
 
@@ -307,8 +383,9 @@ export async function createPreviewServer(options = {}) {
 
   const server = createServer(async (incoming, outgoing) => {
     const port = server.address()?.port ?? settings.port;
-    const expectedHost = incoming.headers.host;
-    if (expectedHost !== `127.0.0.1:${port}` && expectedHost !== `localhost:${port}`) return plain(outgoing, 421, 'Misdirected Request');
+    const rawHost = String(incoming.headers.host || '').toLowerCase();
+    const expectedHosts = [`127.0.0.1:${port}`, `localhost:${port}`, ...(port === 80 ? ['127.0.0.1', 'localhost'] : [])];
+    if (!expectedHosts.includes(rawHost)) return plain(outgoing, 421, 'Misdirected Request');
     try {
       if (!incoming.url || incoming.url.startsWith('//')) return plain(outgoing, 400, 'Bad Request');
       const url = new URL(incoming.url, 'http://preview.local');
@@ -346,12 +423,23 @@ export async function createPreviewServer(options = {}) {
       // The editor fixture does too: an Editor's merge is captured to its end, then again at the next width.
       const cookieFixture = readCookie(incoming.headers.cookie, FIXTURE_COOKIE);
       const cookieLayout = readCookie(incoming.headers.cookie, LAYOUT_COOKIE);
-      const fixtureName = queryFixture ?? (FIXTURES.includes(cookieFixture) ? cookieFixture : 'default');
+      const cookieProto = readCookie(incoming.headers.cookie, PROTO_COOKIE);
+      const activeProto = queryProto ?? (incoming.method === 'GET' && url.pathname === '/' ? null : cookieProto);
+      const baseFixture = queryFixture ?? (FIXTURES.includes(cookieFixture) ? cookieFixture : 'default');
+      const fixtureName = activeProto === 'easy-add-upload-failed' && baseFixture === 'default'
+        ? 'proto-upload-failed'
+        : baseFixture;
       if (incoming.method === 'GET' && url.pathname === '/' && RESETTING_FIXTURES.includes(fixtureName) && stores.has(fixtureName)) {
         const old = stores.get(fixtureName);
         stores.delete(fixtureName);
-        // Close the replaced database once any slow write still running against it has finished.
-        setTimeout(() => Promise.resolve(old).then(fixture => fixture.db.close()).catch(() => {}), SLOW_WRITE_MS + 1000).unref?.();
+        // Close the replaced database once any slow write still running against it has finished, or on server close.
+        const entry = { promise: old, timer: null };
+        entry.timer = setTimeout(() => {
+          evicted.delete(entry);
+          Promise.resolve(old).then(f => { try { f.db.close(); } catch {} settledDbs.delete(f.db); }).catch(() => {});
+        }, SLOW_WRITE_MS + 1000);
+        entry.timer.unref?.();
+        evicted.add(entry);
       }
       const requested = queryLayout ?? (LAYOUTS.includes(cookieLayout) ? cookieLayout : settings.layout);
       const fixture = await fixtureFor(fixtureName, requested);
@@ -409,6 +497,8 @@ export async function createPreviewServer(options = {}) {
       // Preview-only cookies skip Secure so every browser keeps them over local http.
       if (queryFixture !== null) setCookies.push(`${FIXTURE_COOKIE}=${queryFixture}; Path=/; SameSite=Lax; Max-Age=3600`);
       if (queryLayout !== null) setCookies.push(`${LAYOUT_COOKIE}=${queryLayout}; Path=/; SameSite=Lax; Max-Age=3600`);
+      if (queryProto === 'easy-add-upload-failed') setCookies.push(`${PROTO_COOKIE}=${queryProto}; Path=/; SameSite=Lax; Max-Age=3600`);
+      else if (queryProto !== null || (incoming.method === 'GET' && url.pathname === '/')) setCookies.push(`${PROTO_COOKIE}=; Path=/; SameSite=Lax; Max-Age=0`);
       if (setCookies.length) responseHeaders['set-cookie'] = setCookies;
       let payload = Buffer.from(await response.arrayBuffer());
       if ((response.headers.get('content-type') || '').startsWith('text/html')) {
@@ -428,8 +518,17 @@ export async function createPreviewServer(options = {}) {
       else outgoing.destroy();
     }
   });
-  // The caller closes the returned `db`; the extra fixture databases close with the server.
-  server.on('close', async () => { for (const [store, entry] of stores) if (store !== defaultStore) (await entry).db.close(); });
+  // The caller closes the returned `db`; the extra and evicted fixture databases close with the server.
+  server.on('close', () => {
+    for (const entry of evicted) clearTimeout(entry.timer);
+    for (const db of settledDbs) {
+      if (db !== primary.db) try { db.close(); } catch {}
+    }
+    settledDbs.clear();
+    const pending = [...[...stores].filter(([store]) => store !== defaultStore).map(([, p]) => p), ...[...evicted].map(e => e.promise)];
+    evicted.clear();
+    Promise.allSettled(pending.map(p => Promise.resolve(p).then(f => { try { f?.db?.close(); } catch {} })));
+  });
   return { server, db: primary.db };
 }
 

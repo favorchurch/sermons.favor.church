@@ -472,14 +472,25 @@ test('merge: confirming without a preview of the chosen target is refused and wr
   assert.equal(calls.filter(c => /\/merge/.test(c)).length, 0, 'no merge request, not even a dry run');
   assert.equal(f.db.query('SELECT COUNT(*) AS n FROM sermon_merges')[0].n, 0);
   // A preview of one target does not carry over to another.
-  buttons(dialog, 'Show what will change')[0].dispatch('click');
-  await until(() => all(dialog, e => e.hasClass('impact')).length === 1, 'preview shown');
-  const clearBtn = one(dialog, e => e.hasClass('combo-clear'));
-  assert.equal(clearBtn.hasAttribute('hidden'), false, 'clear button visible before disable');
-  clearBtn.dispatch('click');
-  one(dialog, e => e.tag === 'form').dispatch('submit');
-  await until(() => calls.filter(c => /\/merge/.test(c)).length >= 1 && /Show what will change first/.test(textOf(dialog)), 'still refused');
-  assert.equal(calls.filter(c => /\/merge/.test(c) && !/dry_run/.test(c)).length, 0, 'only the dry run was sent');
+  f.db.execute('INSERT INTO sermons(id,workspace_id,title) VALUES (?,?,?)', [uuid('c', 41), ids.w1, 'Other Merge Target']);
+  const dom2 = await mountApp(f, 'owner', { hash: sermonHash(x.dup), api: realApi(f, 'owner', calls) });
+  await until(() => /copy/.test(detailTitle(dom2)), 'the duplicate detail reloaded');
+  byAction(dom2.root, 'merge-sermon')[0].dispatch('click');
+  const dialog2 = openDialog(dom2);
+  const input2 = one(dialog2, e => e.getAttribute('data-sermon-picker') === 'choose');
+  input2.dispatch('focus');
+  one(dialog2, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).dispatch('click');
+  buttons(dialog2, 'Show what will change')[0].dispatch('click');
+  await until(() => all(dialog2, e => e.hasClass('impact')).length === 1, 'preview shown');
+  const dryRunsBeforeSwitch = calls.filter(c => /\/merge/.test(c)).length;
+  // Switch directly to a second target sermon without clicking Clear.
+  input2.value = 'Other';
+  input2.dispatch('input');
+  one(dialog2, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === uuid('c', 41)).dispatch('click');
+  assert.equal(all(dialog2, e => e.hasClass('impact')).length, 0, 'impact cleared when target changed');
+  one(dialog2, e => e.tag === 'form').dispatch('submit');
+  await until(() => /Show what will change first/.test(textOf(dialog2)), 'switched target still refused without fresh preview');
+  assert.equal(calls.filter(c => /\/merge/.test(c)).length, dryRunsBeforeSwitch, 'no merge request sent for unpreviewed second target');
 }));
 
 test('merge: a disabled Merge sermons button says why, and the reason goes away once the preview is shown', () => withFixture(async f => {

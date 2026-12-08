@@ -376,6 +376,7 @@ export function addPreachingDialog({
           pasteDraft.value = '';
           setPasteOpen(false);
           renderPendingNotes();
+          syncSubmitLabel();
           pasteToggleBtn?.focus?.();
         }
       }, 'Add pasted notes'),
@@ -412,6 +413,7 @@ export function addPreachingDialog({
     });
     gdocInput.value = '';
     renderPendingNotes();
+    syncSubmitLabel();
   };
 
   gdocInput = h('input', {
@@ -472,6 +474,7 @@ export function addPreachingDialog({
           url: parsed.url || picked.url || null
         });
         renderPendingNotes();
+        syncSubmitLabel();
       } catch (error) {
         setNotesError(error?.message || 'Could not pick from Google Drive.');
       } finally {
@@ -512,7 +515,15 @@ export function addPreachingDialog({
     setHidden(pendingList, false);
     pendingList.replaceChildren(...pendingNotes.map(entry => {
       const summary = formatNoteEntrySummary(entry);
-      return h('li', { class: 'notes-pending-item', 'data-note-kind': entry.kind },
+      const status = entry.status || 'pending';
+      const badge = status === 'failed'
+        ? h('span', { class: 'pill pill-bad', 'data-note-badge': '' }, 'Upload failed')
+        : status === 'uploading'
+          ? h('span', { class: 'pill pill-neutral', 'data-note-badge': '' }, 'Retrying…')
+          : status === 'uploaded'
+            ? h('span', { class: 'pill pill-good', 'data-note-badge': '' }, 'Attached')
+            : null;
+      return h('li', { class: 'notes-pending-item', 'data-note-kind': entry.kind, 'data-note-status': status },
         h('div', { class: 'notes-pending-copy' },
           h('span', { class: 'notes-pending-title' }, entry.label),
           h('span', { class: 'notes-pending-meta' }, `${summary.kindLabel} · ${summary.detail}`),
@@ -574,7 +585,7 @@ export function addPreachingDialog({
       return;
     }
     if (kind === 'pdf') clearPdfValidation();
-    setNotesError('');
+    setNotesError(pdfInvalidMessage);
     addedFiles.add(file);
     pendingNotes.push({
       id: uid('note'),
@@ -584,6 +595,7 @@ export function addPreachingDialog({
       sizeBytes: file.size || 0
     });
     renderPendingNotes();
+    syncSubmitLabel();
   };
 
   pdfInput.addEventListener('change', () => {
@@ -607,18 +619,26 @@ export function addPreachingDialog({
     ondrop: event => {
       event.preventDefault();
       dropzone.removeAttribute('data-dragover');
+      let batchError = '';
       for (const file of [...(event.dataTransfer?.files || [])]) {
         const isDocx = /\.docx$/i.test(file.name || '') || file.type?.includes('wordprocessingml');
         const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
-        if (isDocx) handleFilePicked(file, 'docx', { fromDrop: true });
-        else if (isPdf) {
+        if (isDocx) {
+          handleFilePicked(file, 'docx', { fromDrop: true });
+          const err = validateDocxFile(file);
+          if (err) batchError ||= err;
+        } else if (isPdf) {
           handleFilePicked(file, 'pdf', { fromDrop: true });
-          if (!validatePdfFile(file)) resetFileInput(pdfInput);
+          const err = validatePdfFile(file);
+          if (err) batchError ||= err;
+          else resetFileInput(pdfInput);
         } else {
-          setNotesError('Drop a PDF or .docx file.');
+          batchError ||= 'Drop a PDF or .docx file.';
           notesWrapper.scrollIntoView?.({ block: 'center' });
         }
       }
+      if (batchError) setNotesError(batchError);
+      else setNotesError(pdfInvalidMessage);
     }
   },
   h('p', { class: 'notes-drop-label' }, 'Drop PDF or .docx files here, or choose a note source'),
@@ -678,20 +698,23 @@ export function addPreachingDialog({
   syncPrecision();
 
   const visibleDate = () => groups[precision.control.value] || day;
-  const dateField = {
-    control: { focus: () => visibleDate().control.focus() },
-    setError: message => { for (const f of Object.values(groups)) f.setError(''); if (message) visibleDate().setError(message); }
-  };
-
-  // 4. Collapsed "More details": Date precision + Occasion
   const occasion = field({ label: 'Occasion', name: 'occasion', maxlength: 200, hint: 'Optional, for example Sunday gathering.' });
   const moreSummary = h('summary', {
     class: 'more-details-toggle',
     onkeydown: event => {
       if (event.key === 'Tab' && event.shiftKey) {
-        event.preventDefault?.();
-        event.stopPropagation?.();
-        dateField.control.focus();
+        const target = (!newPlace.wrapper.hasAttribute('hidden') && !newPlace.control.hasAttribute('disabled'))
+          ? newPlace.control
+          : (precision.control.value === 'exact' && !day.control.hasAttribute('disabled'))
+            ? day.control
+            : !locationPicker.control.hasAttribute('disabled')
+              ? locationPicker.control
+              : null;
+        if (target) {
+          event.preventDefault?.();
+          event.stopPropagation?.();
+          target.focus();
+        }
       }
     }
   }, 'More details');
@@ -705,6 +728,37 @@ export function addPreachingDialog({
     h('div', { class: 'more-details-body' },
       precision.wrapper,
       occasion.wrapper));
+
+  const revealInDetails = f => ({
+    control: { focus: () => { moreDetails.setAttribute('open', ''); f.control.focus(); } },
+    setError: message => { if (message) moreDetails.setAttribute('open', ''); f.setError(message); }
+  });
+  const dateField = {
+    control: {
+      focus: () => {
+        if (precision.control.value === 'unknown') {
+          moreDetails.setAttribute('open', '');
+          precision.control.focus();
+        } else {
+          if (precision.control.value !== 'exact') moreDetails.setAttribute('open', '');
+          visibleDate().control.focus();
+        }
+      }
+    },
+    setError: message => {
+      for (const f of Object.values(groups)) f.setError('');
+      if (!message) return;
+      if (precision.control.value === 'unknown') {
+        moreDetails.setAttribute('open', '');
+        precision.setError(message);
+      } else {
+        if (precision.control.value !== 'exact') moreDetails.setAttribute('open', '');
+        visibleDate().setError(message);
+      }
+    }
+  };
+  const precisionField = revealInDetails(precision);
+  const occasionField = revealInDetails(occasion);
 
   const contextRow = h('div', { class: 'add-context-row' },
     locationPicker.wrapper,
@@ -864,7 +918,7 @@ export function addPreachingDialog({
     fields: {
       place_id: locationPicker, display_name: newPlace,
       title: titlePicker,
-      preached_on: dateField, date_precision: precision, occasion,
+      preached_on: dateField, date_precision: precisionField, occasion: occasionField,
       pdf: { control: pdfInput, setError: msg => setNotesError(msg) }
     },
     save: async () => {
