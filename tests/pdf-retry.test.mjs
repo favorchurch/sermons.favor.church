@@ -215,7 +215,7 @@ test('a superseded worker cannot overwrite or remove the newer extraction', asyn
     const old = retryExtraction(f.ctx, async () => { entered(); await gate; return { text: 'obsolete text' }; });
     const settled = old.then(value => ({ value }), error => ({ error }));
     await started;
-    f.db.execute("UPDATE sermon_versions SET indexing_state='queued', updated_at=datetime('now', '-16 minutes') WHERE id=?", [version]);
+    f.db.execute("UPDATE sermon_versions SET indexing_state='queued', updated_at=datetime('now', '-16 minutes'), index_consent_at=datetime('now', '-16 minutes') WHERE id=?", [version]);
     assert.equal((await response(retryExtraction(f.ctx, stub))).json.state, 'awaiting_consent');
     release();
     assert.equal((await settled).error?.code, 'state_changed');
@@ -319,7 +319,7 @@ test('an expired worker paused during R2 put cannot overwrite the reclaimed text
     const old = retryExtraction(f.ctx, async () => ({ text: 'obsolete text' }));
     const oldSettled = old.then(value => ({ value }), error => ({ error }));
     await started;
-    f.db.execute("UPDATE sermon_versions SET indexing_state='queued', updated_at=datetime('now', '-16 minutes') WHERE id=?", [version]);
+    f.db.execute("UPDATE sermon_versions SET indexing_state='queued', updated_at=datetime('now', '-16 minutes'), index_consent_at=datetime('now', '-16 minutes') WHERE id=?", [version]);
     assert.equal((await response(retryExtraction(f.ctx, stub))).json.state, 'awaiting_consent');
     release();
     assert.equal((await oldSettled).error?.code, 'state_changed');
@@ -350,7 +350,7 @@ test('a superseded retry cannot replace the newer indexed text', async () => {
     const old = retryExtraction(f.ctx, async () => ({ text: 'obsolete John 3:16' }));
     const oldSettled = old.then(value => ({ value }), error => ({ error }));
     await started;
-    f.db.execute("UPDATE sermon_versions SET indexing_state='queued', updated_at=datetime('now', '-16 minutes') WHERE id=?", [version]);
+    f.db.execute("UPDATE sermon_versions SET indexing_state='queued', updated_at=datetime('now', '-16 minutes'), index_consent_at=datetime('now', '-16 minutes') WHERE id=?", [version]);
     const current = await response(retryExtraction(f.ctx, async () => ({ text: 'new Romans 8:28' })));
     assert.equal(current.json.state, 'indexed');
     release();
@@ -382,7 +382,7 @@ test('a superseded consent operation cannot overwrite the reclaimed retry index'
     };
     const consent = f.call('POST', f.w(`/sermons/${ids.sermon1}/versions/${version}/consent`), 'owner', {});
     await started;
-    f.db.execute("UPDATE sermon_versions SET indexing_state='queued', updated_at=datetime('now', '-16 minutes') WHERE id=?", [version]);
+    f.db.execute("UPDATE sermon_versions SET indexing_state='queued', updated_at=datetime('now', '-16 minutes'), index_consent_at=datetime('now', '-16 minutes') WHERE id=?", [version]);
     const current = await response(retryExtraction(f.ctx, stub));
     assert.equal(current.json.state, 'indexed');
     release();
@@ -390,5 +390,31 @@ test('a superseded consent operation cannot overwrite the reclaimed retry index'
     assert.equal(result.status, 409);
     assert.equal(f.state(), 'indexed');
     assert.equal(f.db.query('SELECT body FROM note_texts WHERE version_id=?', [version])[0].body, secret);
+  } finally { f.db.close(); }
+});
+
+test('fresh consent on old held text cannot be reclaimed as a stale extraction', async () => {
+  const f = await setup();
+  try {
+    f.db.execute("UPDATE sermon_versions SET indexing_state='awaiting_consent', updated_at=datetime('now', '-16 minutes') WHERE id=?", [version]);
+    await f.env.PRIVATE_PDFS.put(held, secret);
+    const get = f.env.PRIVATE_PDFS.get.bind(f.env.PRIVATE_PDFS);
+    let entered, release;
+    const started = new Promise(resolve => { entered = resolve; });
+    const gate = new Promise(resolve => { release = resolve; });
+    f.env.PRIVATE_PDFS.get = async k => {
+      const object = await get(k);
+      if (k !== held || !object) return object;
+      return { ...object, text: async () => { entered(); await gate; return new TextDecoder().decode(await object.arrayBuffer()); } };
+    };
+    const consent = f.call('POST', f.w(`/sermons/${ids.sermon1}/versions/${version}/consent`), 'owner', {});
+    await started;
+    try {
+      const retry = await f.call('POST', f.path, 'editor', {});
+      assert.equal(retry.status, 409);
+      assert.equal(retry.json.error, 'not_retryable');
+    } finally { release(); }
+    assert.equal((await consent).status, 200);
+    assert.equal(f.state(), 'indexed');
   } finally { f.db.close(); }
 });

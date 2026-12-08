@@ -29,7 +29,7 @@ export async function retryExtraction(c: Ctx, extract: typeof extractPdfText = e
   if (version.source_type !== 'pdf') throw new Conflict('not_pdf_version');
   if (!['failed', 'not_indexed', 'queued'].includes(version.indexing_state)) throw new Conflict('not_retryable');
   if (version.indexing_state === 'queued') {
-    const stale = await c.env.DB.prepare("SELECT datetime(?) < datetime('now', '-15 minutes') AS stale").bind(version.updated_at).first<{ stale: number | null }>();
+    const stale = await c.env.DB.prepare("SELECT datetime(?) < datetime('now', '-15 minutes') AND (? IS NULL OR datetime(?) < datetime('now', '-15 minutes')) AS stale").bind(version.updated_at, version.index_consent_at, version.index_consent_at).first<{ stale: number | null }>();
     if (!stale?.stale) throw new Conflict('not_retryable');
   }
   if (!version.r2_object_key) throw new Conflict('pdf_missing');
@@ -43,7 +43,8 @@ export async function retryExtraction(c: Ctx, extract: typeof extractPdfText = e
   const claim = claimTimestamp();
   const claimed = await c.env.DB.prepare(`UPDATE sermon_versions SET indexing_state = 'queued', updated_at = ?
     WHERE workspace_id = ? AND id = ? AND sermon_id = ? AND indexing_state = ? AND updated_at IS ? AND r2_object_key = ?
-    AND (? != 'queued' OR datetime(updated_at) < datetime('now', '-15 minutes'))
+    AND (? != 'queued' OR (datetime(updated_at) < datetime('now', '-15 minutes')
+      AND (index_consent_at IS NULL OR datetime(index_consent_at) < datetime('now', '-15 minutes'))))
     AND EXISTS (SELECT 1 FROM sermons s WHERE s.workspace_id = sermon_versions.workspace_id
       AND s.id = sermon_versions.sermon_id AND s.deleted_at IS NULL)`)
     .bind(claim, c.workspaceId, version.id, c.params.sermonId, version.indexing_state, version.updated_at, version.r2_object_key, version.indexing_state).run();
