@@ -11,11 +11,11 @@ import { Conflict, auditStatement, changes, notFound, type Ctx } from '../api/ht
 import { IndexRefused, indexVersion, purgeVersionIndex } from '../search/index.ts';
 import { MAX_PDF_BYTES, extractPdfText, hasPdfMagic, pdfKey, readCapped, sha256Hex, textKey, type ExtractFailure } from './pdf.ts';
 
-type VersionRow = { id: string; source_type: string; r2_object_key: string | null; indexing_state: string; index_consent_at: string | null };
+type VersionRow = { id: string; source_type: string; r2_object_key: string | null; indexing_state: string; index_consent_at: string | null; updated_at: string | null };
 
 /** The version, only when its sermon is live and in this workspace. */
 async function loadVersion(c: Ctx): Promise<VersionRow | null> {
-  return c.env.DB.prepare(`SELECT v.id, v.source_type, v.r2_object_key, v.indexing_state, v.index_consent_at FROM sermon_versions v
+  return c.env.DB.prepare(`SELECT v.id, v.source_type, v.r2_object_key, v.indexing_state, v.index_consent_at, v.updated_at FROM sermon_versions v
     JOIN sermons s ON s.workspace_id = v.workspace_id AND s.id = v.sermon_id
     WHERE v.workspace_id = ? AND v.sermon_id = ? AND v.id = ? AND s.deleted_at IS NULL`)
     .bind(c.workspaceId, c.params.sermonId, c.params.versionId).first<VersionRow>();
@@ -27,7 +27,7 @@ export async function retryExtraction(c: Ctx, extract: typeof extractPdfText = e
   if (!version) return notFound();
   await auditStatement(c, 'version.pdf_retry', 'sermon_version', version.id).run();
   if (version.source_type !== 'pdf') throw new Conflict('not_pdf_version');
-  if (version.indexing_state !== 'failed' && version.indexing_state !== 'not_indexed') throw new Conflict('not_retryable');
+  if (!['failed', 'not_indexed', 'queued'].includes(version.indexing_state)) throw new Conflict('not_retryable');
   if (!version.r2_object_key) throw new Conflict('pdf_missing');
 
   const bucket = c.env.PRIVATE_PDFS;
@@ -36,11 +36,13 @@ export async function retryExtraction(c: Ctx, extract: typeof extractPdfText = e
   }
   const pdf = await bucket.get(version.r2_object_key);
   if (!pdf) throw new Conflict('pdf_missing');
-  const claimed = await c.env.DB.prepare(`UPDATE sermon_versions SET indexing_state = 'queued', updated_at = CURRENT_TIMESTAMP
-    WHERE workspace_id = ? AND id = ? AND sermon_id = ? AND indexing_state = ? AND r2_object_key = ?
+  const claim = claimTimestamp();
+  const claimed = await c.env.DB.prepare(`UPDATE sermon_versions SET indexing_state = 'queued', updated_at = ?
+    WHERE workspace_id = ? AND id = ? AND sermon_id = ? AND indexing_state = ? AND updated_at IS ? AND r2_object_key = ?
+    AND (? != 'queued' OR datetime(updated_at) <= datetime('now', '-15 minutes'))
     AND EXISTS (SELECT 1 FROM sermons s WHERE s.workspace_id = sermon_versions.workspace_id
       AND s.id = sermon_versions.sermon_id AND s.deleted_at IS NULL)`)
-    .bind(c.workspaceId, version.id, c.params.sermonId, version.indexing_state, version.r2_object_key).run();
+    .bind(claim, c.workspaceId, version.id, c.params.sermonId, version.indexing_state, version.updated_at, version.r2_object_key, version.indexing_state).run();
   if (changes(claimed) !== 1) throw new Conflict('state_changed');
 
   let failure: ExtractFailure | 'storage' | null = null;
@@ -49,49 +51,72 @@ export async function retryExtraction(c: Ctx, extract: typeof extractPdfText = e
     const result = await extract(new Uint8Array(await pdf.arrayBuffer()));
     if ('failure' in result) failure = result.failure;
     else text = result.text;
-    if (!failure) await bucket.put(textKey(c.workspaceId, version.id), text, { httpMetadata: { contentType: 'text/plain; charset=utf-8' } });
-  } catch {
+    if (!failure) {
+      if (!(await ownsClaim(c, version.id, claim))) throw new Conflict('state_changed');
+      await bucket.put(claimTextKey(c.workspaceId, version.id, claim), text, { httpMetadata: { contentType: 'text/plain; charset=utf-8' } });
+      if (!(await ownsClaim(c, version.id, claim))) { await dropHeldText(c, version.id, claim); throw new Conflict('state_changed'); }
+    }
+  } catch (error) {
+    if (error instanceof Conflict) throw error;
     failure = 'storage';
   }
   if (failure) {
-    await dropHeldText(c, version.id);
-    if (!(await transition(c, version.id, 'queued', 'failed', 'version.pdf_extract_failed', { reason: failure }, true))) throw new Conflict('state_changed');
+    if (!(await ownsClaim(c, version.id, claim))) throw new Conflict('state_changed');
+    await dropHeldText(c, version.id, claim);
+    if (!(await transition(c, version.id, 'queued', 'failed', 'version.pdf_extract_failed', { reason: failure }, true, claim))) throw new Conflict('state_changed');
     return reply(200, { version_id: version.id, state: 'failed', failure_reason: failure });
   }
   if (version.index_consent_at) {
     try {
-      await indexVersion(c.env.DB, { workspaceId: c.workspaceId, versionId: version.id, text, actorId: c.actorId });
-      await dropHeldText(c, version.id);
+      if (!(await ownsClaim(c, version.id, claim))) throw new Conflict('state_changed');
+      await indexVersion(c.env.DB, { workspaceId: c.workspaceId, versionId: version.id, text, actorId: c.actorId, claimUpdatedAt: claim });
+      await dropHeldText(c, version.id, claim);
       return reply(200, { version_id: version.id, state: 'indexed', failure_reason: null });
     } catch (error) {
+      if (error instanceof Conflict) throw error;
       if (!(error instanceof IndexRefused) || error.code !== 'consent_required') {
-        await dropHeldText(c, version.id);
-        await transition(c, version.id, 'queued', 'failed', 'version.pdf_extract_failed', { reason: 'storage' }, true);
+        if (!(await ownsClaim(c, version.id, claim))) throw new Conflict('state_changed');
+        await dropHeldText(c, version.id, claim);
+        if (!(await transition(c, version.id, 'queued', 'failed', 'version.pdf_extract_failed', { reason: 'storage' }, true, claim))) throw new Conflict('state_changed');
         return reply(200, { version_id: version.id, state: 'failed', failure_reason: 'storage' });
       }
     }
   }
   let held = false;
   try {
-    held = await transition(c, version.id, 'queued', 'awaiting_consent', 'version.pdf_extracted', { characters: text.length }, true);
+    held = await transition(c, version.id, 'queued', 'awaiting_consent', 'version.pdf_extracted', { characters: text.length }, true, claim, true);
   } catch { /* Compensate below. */ }
   if (!held) {
-    await dropHeldText(c, version.id);
-    await transition(c, version.id, 'queued', 'failed', 'version.pdf_extract_failed', { reason: 'storage' }, true).catch(() => false);
+    await dropHeldText(c, version.id, claim);
+    await transition(c, version.id, 'queued', 'failed', 'version.pdf_extract_failed', { reason: 'storage' }, true, claim).catch(() => false);
     throw new Conflict('state_changed');
   }
   return reply(200, { version_id: version.id, state: 'awaiting_consent', failure_reason: null });
+}
+
+// Include random fractional digits so a failed claim cannot return to the same timestamp
+// an overlapping request observed. SQLite's datetime() still reads the time prefix.
+function claimTimestamp(): string {
+  return new Date().toISOString().replace('T', ' ').replace('Z', '') + Array.from(crypto.getRandomValues(new Uint32Array(2)), n => String(n).padStart(10, '0')).join('');
+}
+
+const claimTextKey = (workspaceId: string, versionId: string, claim: string): string => `${textKey(workspaceId, versionId)}.${claim}`;
+
+async function ownsClaim(c: Ctx, versionId: string, claim: string): Promise<boolean> {
+  return !!(await c.env.DB.prepare(`SELECT 1 FROM sermon_versions WHERE workspace_id = ? AND id = ?
+    AND indexing_state = 'queued' AND updated_at = ?`).bind(c.workspaceId, versionId, claim).first());
 }
 
 const forbidden = (): Response => reply(403, { error: 'forbidden' });
 
 /** Move a version between states only from `from`, recording the audit row in the same batch. */
 async function transition(
-  c: Ctx, versionId: string, from: string, to: string, action: string, details: Record<string, unknown>, clearConsent = false
+  c: Ctx, versionId: string, from: string, to: string, action: string, details: Record<string, unknown>, clearConsent = false, claim?: string, preserveClaim = false
 ): Promise<boolean> {
   const results = await c.env.DB.batch([
-    c.env.DB.prepare(`UPDATE sermon_versions SET indexing_state = ?, updated_at = CURRENT_TIMESTAMP${clearConsent ? ', index_consent_by = NULL, index_consent_at = NULL' : ''}
-      WHERE workspace_id = ? AND id = ? AND indexing_state = ?`).bind(to, c.workspaceId, versionId, from),
+    c.env.DB.prepare(`UPDATE sermon_versions SET indexing_state = ?, updated_at = ?${clearConsent ? ', index_consent_by = NULL, index_consent_at = NULL' : ''}
+      WHERE workspace_id = ? AND id = ? AND indexing_state = ?${claim ? ' AND updated_at = ?' : ''}`)
+      .bind(to, preserveClaim && claim ? claim : claimTimestamp(), c.workspaceId, versionId, from, ...(claim ? [claim] : [])),
     auditStatement(c, action, 'sermon_version', versionId, details, true)
   ]);
   return changes(results[0]) === 1;
@@ -120,47 +145,52 @@ export async function uploadPdf(c: Ctx, extract: typeof extractPdfText = extract
   if (!(await bucket.head(key))) {
     await bucket.put(key, bytes, { httpMetadata: { contentType: 'application/pdf' }, onlyIf: { etagDoesNotMatch: '*' } });
   }
+  const claim = claimTimestamp();
   const set = await c.env.DB.batch([
-    c.env.DB.prepare(`UPDATE sermon_versions SET r2_object_key = ?, indexing_state = 'queued', updated_at = CURRENT_TIMESTAMP
+    c.env.DB.prepare(`UPDATE sermon_versions SET r2_object_key = ?, indexing_state = 'queued', updated_at = ?
       WHERE workspace_id = ? AND id = ? AND r2_object_key IS NULL AND source_type = 'pdf' AND indexing_state = 'not_indexed'`)
-      .bind(key, c.workspaceId, version.id),
+      .bind(key, claim, c.workspaceId, version.id),
     auditStatement(c, 'version.pdf_upload', 'sermon_version', version.id, { bytes: bytes.byteLength }, true)
   ]);
   if (changes(set[0]) !== 1) throw new Conflict('pdf_already_uploaded');
 
   const extracted = await extract(bytes);
+  if (!(await ownsClaim(c, version.id, claim))) throw new Conflict('state_changed');
   let failure: ExtractFailure | 'storage' | null = null, text = '';
   if ('failure' in extracted) failure = extracted.failure;
   else {
     text = extracted.text;
     try {
       await bucket.put(textKey(c.workspaceId, version.id), text, { httpMetadata: { contentType: 'text/plain; charset=utf-8' } });
-    } catch {
+      if (!(await ownsClaim(c, version.id, claim))) { await dropHeldText(c, version.id); throw new Conflict('state_changed'); }
+    } catch (error) {
+      if (error instanceof Conflict) throw error;
       failure = 'storage';
     }
   }
   if (failure) {
     await dropHeldText(c, version.id);
-    if (!(await transition(c, version.id, 'queued', 'failed', 'version.pdf_extract_failed', { reason: failure }))) throw new Conflict('state_changed');
+    if (!(await transition(c, version.id, 'queued', 'failed', 'version.pdf_extract_failed', { reason: failure }, false, claim))) throw new Conflict('state_changed');
     return reply(201, { version_id: version.id, indexing_state: 'failed', reason: failure, bytes: bytes.byteLength });
   }
   // The text is already held. If the state cannot move to awaiting_consent (database error, or a revoke
   // landed first), delete the held text so no copy is left behind a state that cannot reach it.
   let held = false;
   try {
-    held = await transition(c, version.id, 'queued', 'awaiting_consent', 'version.pdf_extracted', { characters: text.length });
+    held = await transition(c, version.id, 'queued', 'awaiting_consent', 'version.pdf_extracted', { characters: text.length }, false, claim, true);
   } catch {
     held = false;
   }
   if (!held) {
-    await dropHeldText(c, version.id);
     const state = await loadVersion(c).catch(() => null);
+    if (state?.indexing_state === 'revoked' || state?.updated_at === claim) await dropHeldText(c, version.id);
     if (state?.indexing_state === 'revoked') return reply(409, { error: 'revoked' });
-    const failed = await transition(c, version.id, 'queued', 'failed', 'version.pdf_extract_failed', { reason: 'storage' }).catch(() => false);
-    if (!failed && state?.indexing_state === 'queued') {
+    if (state?.updated_at !== claim) throw new Conflict('state_changed');
+    const failed = await transition(c, version.id, 'queued', 'failed', 'version.pdf_extract_failed', { reason: 'storage' }, false, claim).catch(() => false);
+    if (!failed && state?.indexing_state === 'queued' && state.updated_at === claim) {
       // A failed batch can leave the upload claimed; release it only if it still owns that state.
       await c.env.DB.prepare(`UPDATE sermon_versions SET indexing_state = 'not_indexed', updated_at = CURRENT_TIMESTAMP
-        WHERE workspace_id = ? AND id = ? AND indexing_state = 'queued'`).bind(c.workspaceId, version.id).run().catch(() => {});
+        WHERE workspace_id = ? AND id = ? AND indexing_state = 'queued' AND updated_at = ?`).bind(c.workspaceId, version.id, claim).run().catch(() => {});
     }
     return reply(201, { version_id: version.id, indexing_state: 'failed', reason: 'storage', bytes: bytes.byteLength });
   }
@@ -168,13 +198,20 @@ export async function uploadPdf(c: Ctx, extract: typeof extractPdfText = extract
 }
 
 /** Delete the held extracted text. Reports whether it worked instead of throwing: callers decide what a leftover copy means. */
-async function dropHeldText(c: Ctx, versionId: string): Promise<boolean> {
+async function dropHeldText(c: Ctx, versionId: string, claim?: string): Promise<boolean> {
   try {
-    await c.env.PRIVATE_PDFS.delete(textKey(c.workspaceId, versionId));
+    await c.env.PRIVATE_PDFS.delete(claim ? claimTextKey(c.workspaceId, versionId, claim) : textKey(c.workspaceId, versionId));
     return true;
   } catch {
     return false;
   }
+}
+
+
+async function dropAllHeldText(c: Ctx, versionId: string, claim: string | null): Promise<boolean> {
+  const scoped = claim ? await dropHeldText(c, versionId, claim) : true;
+  const legacy = await dropHeldText(c, versionId);
+  return scoped && legacy;
 }
 
 /**
@@ -188,14 +225,14 @@ export async function consentToIndex(c: Ctx): Promise<Response> {
   const version = await loadVersion(c);
   if (!version) return notFound();
   if (version.indexing_state === 'indexed') {
-    return reply(200, { version_id: version.id, indexing_state: 'indexed', held_text_deleted: await dropHeldText(c, version.id) });
+    return reply(200, { version_id: version.id, indexing_state: 'indexed', held_text_deleted: await dropAllHeldText(c, version.id, version.updated_at) });
   }
   if (version.indexing_state !== 'awaiting_consent') throw new Conflict('not_awaiting_consent');
 
   const granted = await c.env.DB.batch([
-    c.env.DB.prepare(`UPDATE sermon_versions SET indexing_state = 'queued', index_consent_by = ?, index_consent_at = CURRENT_TIMESTAMP,
-      updated_at = CURRENT_TIMESTAMP WHERE workspace_id = ? AND id = ? AND indexing_state = 'awaiting_consent'`)
-      .bind(c.actorId, c.workspaceId, version.id),
+    c.env.DB.prepare(`UPDATE sermon_versions SET indexing_state = 'queued', index_consent_by = ?, index_consent_at = CURRENT_TIMESTAMP
+      WHERE workspace_id = ? AND id = ? AND indexing_state = 'awaiting_consent' AND updated_at IS ?`)
+      .bind(c.actorId, c.workspaceId, version.id, version.updated_at),
     auditStatement(c, 'version.consent', 'sermon_version', version.id, {}, true)
   ]);
   if (changes(granted[0]) !== 1) throw new Conflict('not_awaiting_consent');
@@ -203,24 +240,24 @@ export async function consentToIndex(c: Ctx): Promise<Response> {
   const bucket = c.env.PRIVATE_PDFS;
   let result: { characters: number; references: number };
   try {
-    const stored = await bucket.get(textKey(c.workspaceId, version.id));
+    const stored = (version.updated_at && await bucket.get(claimTextKey(c.workspaceId, version.id, version.updated_at))) || await bucket.get(textKey(c.workspaceId, version.id));
     if (!stored) throw new IndexRefused('empty_text');
-    result = await indexVersion(c.env.DB, { workspaceId: c.workspaceId, versionId: version.id, text: await stored.text(), actorId: c.actorId });
+    result = await indexVersion(c.env.DB, { workspaceId: c.workspaceId, versionId: version.id, text: await stored.text(), actorId: c.actorId, claimUpdatedAt: version.updated_at });
   } catch (error) {
     if (!(error instanceof IndexRefused)) {
       // Storage or database trouble: hand the decision back to the Owner so consent can be retried.
-      await transition(c, version.id, 'queued', 'awaiting_consent', 'version.consent_reset', {}, true);
+      await transition(c, version.id, 'queued', 'awaiting_consent', 'version.consent_reset', {}, true, version.updated_at ?? undefined, true);
       throw error;
     }
     // Consent lost to a concurrent revoke changes nothing here; otherwise the text is unusable.
     if (error.code !== 'consent_required') {
-      await transition(c, version.id, 'queued', 'failed', 'version.index_failed', { reason: error.code }, true);
-      await dropHeldText(c, version.id);
+      if (await transition(c, version.id, 'queued', 'failed', 'version.index_failed', { reason: error.code }, true, version.updated_at ?? undefined))
+        await dropAllHeldText(c, version.id, version.updated_at);
     }
     throw new Conflict(error.code);
   }
   // Indexing is done; a failed delete is not an error. The response says so and the Owner can repeat consent to retry.
-  return reply(200, { version_id: version.id, indexing_state: 'indexed', ...result, held_text_deleted: await dropHeldText(c, version.id) });
+  return reply(200, { version_id: version.id, indexing_state: 'indexed', ...result, held_text_deleted: await dropAllHeldText(c, version.id, version.updated_at) });
 }
 
 /**
@@ -237,11 +274,11 @@ export async function revokeIndexing(c: Ctx): Promise<Response> {
   if (version.indexing_state === 'not_indexed' && version.r2_object_key === null) throw new Conflict('nothing_to_revoke');
 
   if (version.indexing_state !== 'revoked') {
-    if (!(await transition(c, version.id, version.indexing_state, 'revoked', 'version.revoke', { from: version.indexing_state })))
+    if (!(await transition(c, version.id, version.indexing_state, 'revoked', 'version.revoke', { from: version.indexing_state }, false, version.updated_at ?? undefined, true)))
       throw new Conflict('state_changed');
   }
   await purgeVersionIndex(c.env.DB, c.workspaceId, version.id);
-  await c.env.PRIVATE_PDFS.delete(textKey(c.workspaceId, version.id));
+  if (!(await dropAllHeldText(c, version.id, version.updated_at))) throw new Error('held_text_delete_failed');
   return reply(200, { version_id: version.id, indexing_state: 'revoked' });
 }
 
