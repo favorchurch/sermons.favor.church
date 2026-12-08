@@ -20,7 +20,7 @@ All mutations need `Origin` equal to `PUBLIC_ORIGIN`. Workspace routes are under
 | `POST /invitations` `{email, role}` | 201 `{invitation_id, role, invited_email, token, accept_url, acceptance_endpoint, expires_in_seconds, email: {status}}`. 409 `member_exists`, 429 `invite_limit_reached`. |
 | `GET /invitations` | 200 `{invitations: [{id, email, role, created_at, expires_at, expired, invited_by, send_count, last_sent_at, email_status, can_manage}]}`. Unaccepted, unrevoked invites, newest first, expired ones flagged. No token or hash. |
 | `POST /invitations/:id/resend` | 200, same shape as create. 404, 403, 409 `invitation_not_pending`, 409 `member_exists`, 429. |
-| `DELETE /invitations/:id` | 200 `{invitation_id, revoked: true}`. Revoking an already revoked invite is also 200 and writes no second audit row. 404, 403, 409 `invitation_not_pending` (already accepted). |
+| `POST /invitations/:id/revoke` (also `DELETE /invitations/:id`) | 200 `{invitation_id, revoked: true}`. Revoking an already revoked invite is also 200 and writes no second audit row. 404, 403, 409 `invitation_not_pending` (already accepted). |
 | `POST /api/invitations/accept` `{token}` | The code path, unchanged: 200 `{workspace_id, role}`, 404 `invitation_not_available`, 409 `already_a_member`. |
 | `GET /invite/<token>` | The email link. 303 to `/invite` with the token parked in a cookie (below). |
 | `GET /invite`, `POST /invite/accept` | The accept page (below). |
