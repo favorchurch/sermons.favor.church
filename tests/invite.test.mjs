@@ -62,8 +62,8 @@ test('create emails the accept link through the INVITE_EMAIL binding and still r
   const f = await fixture();
   try {
     const j = await f.create('New.Person@example.test', 'editor');
-    assert.equal(j.email_delivery, 'sent');
-    assert.equal(j.accept_url, origin + '/invite/accept#token=' + j.token);
+    assert.equal(j.email.status, 'sent');
+    assert.equal(j.accept_url, origin + '/invite/' + j.token);
     assert.equal(f.sent.length, 1);
     const message = f.sent[0], mail = parse(message);
     assert.equal(message.to, 'new.person@example.test');
@@ -83,7 +83,7 @@ test('mode off, unset or unrecognised sends nothing and the code path still work
     try {
       const j = await f.create('someone@favor.church');
       assert.equal(f.sent.length, 0, String(mode));
-      assert.equal(j.email_delivery, 'off');
+      assert.deepEqual(j.email, { status: 'disabled' });
       assert.match(j.token, /^[A-Za-z0-9_-]{43}$/);
       assert.deepEqual(deliveries(f), [{ kind: 'create', delivery: 'off' }]);
     } finally { f.db.close(); }
@@ -93,16 +93,16 @@ test('mode off, unset or unrecognised sends nothing and the code path still work
 test('staff_only suppresses every recipient outside favor.church', async () => {
   const f = await fixture({ mode: 'staff_only' });
   try {
-    assert.equal((await f.create('pastor@favor.church')).email_delivery, 'sent');
+    assert.equal((await f.create('pastor@favor.church')).email.status, 'sent');
     assert.equal(f.sent.length, 1);
     for (const email of ['pastor@gmail.com', 'x@favor.church.evil.test', 'x@evil-favor.church', 'x@mail.favor.church', 'x@FAVOR.CHURCH.example.test']) {
       const j = await f.create(email);
-      assert.equal(j.email_delivery, 'suppressed', email);
+      assert.equal(j.email.status, 'suppressed', email);
       assert.match(j.token, /^[A-Za-z0-9_-]{43}$/);
     }
     assert.equal(f.sent.length, 1, 'nothing else was sent');
     // Upper-case staff domain is normalised by parseEmail and counts as staff.
-    assert.equal((await f.create('Boss@FAVOR.church')).email_delivery, 'sent');
+    assert.equal((await f.create('Boss@FAVOR.church')).email.status, 'sent');
     assert.equal(f.sent.at(-1).to, 'boss@favor.church');
   } finally { f.db.close(); }
 });
@@ -111,12 +111,12 @@ test('on mode refuses recipients that are not a plain mailbox, and a sender off 
   const f = await fixture({ mode: 'on' });
   try {
     const j = await f.create('a,b@example.test');
-    assert.equal(j.email_delivery, 'suppressed');
+    assert.equal(j.email.status, 'suppressed');
     assert.equal(f.sent.length, 0);
   } finally { f.db.close(); }
   const g = await fixture({ mode: 'on', from: 'attacker@evil.test' });
   try {
-    assert.equal((await g.create('someone@example.test')).email_delivery, 'failed');
+    assert.equal((await g.create('someone@example.test')).email.status, 'failed');
     assert.equal(g.sent.length, 0);
   } finally { g.db.close(); }
 });
@@ -130,7 +130,7 @@ test('delivery failure or a missing binding still creates the invite and never l
       assert.equal(res.status, 201);
       const text = await res.text();
       assert.ok(!/boom|SECRET/.test(text));
-      assert.equal(JSON.parse(text).email_delivery, 'failed');
+      assert.equal(JSON.parse(text).email.status, 'failed');
       assert.deepEqual(deliveries(f), [{ kind: 'create', delivery: 'failed' }]);
       assert.equal(count(f, 'SELECT 1 FROM workspace_invitations'), 1);
     } finally { f.db.close(); }
@@ -204,8 +204,8 @@ test('resend makes the old token invalid on both paths and restarts the 7-day ex
     assert.equal(res.status, 200);
     const second = await res.json();
     assert.notEqual(second.token, first.token);
-    assert.equal(second.email_delivery, 'sent');
-    assert.equal(second.accept_url, origin + '/invite/accept#token=' + second.token);
+    assert.equal(second.email.status, 'sent');
+    assert.equal(second.accept_url, origin + '/invite/' + second.token);
     assert.ok(row(f, 'SELECT expires_at FROM workspace_invitations WHERE id=?', first.invitation_id).expires_at > now() + 6 * 86400);
     assert.deepEqual(deliveries(f), [{ kind: 'create', delivery: 'sent' }, { kind: 'resend', delivery: 'sent' }]);
     assert.ok(parse(f.sent[1]).body.includes(second.accept_url));
@@ -248,8 +248,11 @@ test('revoked invites cannot be accepted by code or link, resent or revoked agai
     assert.equal((await f.call('POST', '/api/invitations/accept', ids.invitee, { token: j.token })).status, 404);
     assert.equal((await f.accept(ids.invitee, j.token)).status, 404);
     assert.equal((await f.call('POST', inv(ids.w1, '/' + j.invitation_id + '/resend'), ids.owner)).status, 409);
-    assert.equal((await f.call('DELETE', inv(ids.w1, '/' + j.invitation_id), ids.owner)).status, 409);
-    assert.equal(row(f, "SELECT COUNT(*) AS n FROM audit_events WHERE action='invitation.revoke' AND target_id=?", j.invitation_id).n, 1);
+    const again = await f.call('DELETE', inv(ids.w1, '/' + j.invitation_id), ids.owner);
+    assert.equal(again.status, 200, 'revoking twice succeeds');
+    assert.deepEqual(await again.json(), { invitation_id: j.invitation_id, revoked: true });
+    assert.equal((await f.call('DELETE', inv(ids.w1, '/' + j.invitation_id), ids.admin)).status, 200);
+    assert.equal(row(f, "SELECT COUNT(*) AS n FROM audit_events WHERE action='invitation.revoke' AND target_id=?", j.invitation_id).n, 1, 'no second audit row');
     assert.equal((await (await f.call('GET', inv(), ids.owner)).json()).invitations.length, 0);
     // Accepted invites are not pending either.
     const k = await f.create('invitee@example.test');
@@ -328,9 +331,9 @@ test('the pending list shows delivery state but never a token or hash', async ()
     const { invitations } = JSON.parse(text);
     assert.equal(invitations.length, 2, 'accepted invites are not pending');
     const byEmail = Object.fromEntries(invitations.map(i => [i.email, i]));
-    assert.equal(byEmail['a@favor.church'].delivery, 'sent');
+    assert.equal(byEmail['a@favor.church'].email_status, 'sent');
     assert.equal(byEmail['a@favor.church'].send_count, 1);
-    assert.equal(byEmail['b@example.test'].delivery, 'suppressed');
+    assert.equal(byEmail['b@example.test'].email_status, 'suppressed');
     assert.equal(byEmail['b@example.test'].send_count, 2);
     assert.equal(byEmail['b@example.test'].expired, false);
     assert.equal(byEmail['b@example.test'].invited_by, 'Name owner');
@@ -341,32 +344,117 @@ test('the pending list shows delivery state but never a token or hash', async ()
   } finally { f.db.close(); }
 });
 
-test('the accept page is the same generic page for every token and signed-out state, and carries no token', async () => {
+test('GET /invite/<token> parks the token and redirects, whatever the token; /invite is one generic page', async () => {
   const f = await fixture();
   try {
     const j = await f.create('invitee@example.test');
-    const get = (path, actor) => handleRequest(new Request(origin + path, { headers: actor ? { cookie: SESSION_COOKIE + '=' + f.tokens[actor] } : {} }), f.env);
-    const valid = await get('/invite/accept?token=' + j.token), bogus = await get('/invite/accept?token=' + randomToken());
-    assert.equal(valid.status, 200);
-    assert.equal(bogus.status, 200);
-    const validText = await valid.text();
-    assert.equal(validText, await bogus.text());
-    assert.ok(!validText.includes(j.token));
-    assert.equal(valid.headers.get('set-cookie'), null);
-    assert.equal(valid.headers.get('cache-control'), 'no-store, private');
-    assert.match(valid.headers.get('content-type'), /^text\/html/);
-    // The inline script is the only script and the CSP allows exactly its hash.
-    const script = validText.match(/<script>([\s\S]*?)<\/script>/)[1];
-    const hash = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(script))).toString('base64');
-    const csp = valid.headers.get('content-security-policy');
-    assert.ok(csp.includes("script-src 'sha256-" + hash + "'"));
+    const get = (path, { actor, cookie } = {}) => handleRequest(new Request(origin + path, { headers: { ...(actor || cookie ? { cookie: [actor ? SESSION_COOKIE + '=' + f.tokens[actor] : '', cookie ?? ''].filter(Boolean).join('; ') } : {}) } }), f.env);
+    const unknown = randomToken();
+    const real = await get('/invite/' + j.token), bogus = await get('/invite/' + unknown);
+    const shape = (r, t) => [r.status, r.headers.get('location'), r.headers.get('set-cookie').replace(t, 'T'), r.headers.get('cache-control'), r.headers.get('referrer-policy')];
+    assert.deepEqual(shape(real, j.token), shape(bogus, unknown));
+    assert.deepEqual(shape(real, j.token), [303, '/invite', '__Host-sb_invite=T; Path=/; Max-Age=900; Secure; HttpOnly; SameSite=Lax', 'no-store, private', 'no-referrer']);
+    assert.equal(await real.text(), '');
+    // A malformed token parks nothing.
+    for (const junk of ['short', 'x'.repeat(44), 'a%20b']) {
+      const res = await get('/invite/' + junk);
+      assert.equal(res.status, 303, junk);
+      assert.equal(res.headers.get('location'), '/invite');
+      assert.equal(res.headers.get('set-cookie'), null);
+    }
+    // /invite is the same page for a parked valid token, a parked unknown token and no token at all (no code field once parked).
+    const pages = [];
+    for (const cookie of ['__Host-sb_invite=' + j.token, '__Host-sb_invite=' + unknown]) pages.push(await (await get('/invite', { cookie })).text());
+    assert.equal(pages[0], pages[1]);
+    assert.ok(!pages[0].includes(j.token));
+    assert.ok(!pages[0].includes('name="token"'));
+    const bare = await get('/invite');
+    assert.equal(bare.status, 200);
+    assert.ok((await bare.text()).includes('name="token"'), 'no parked token: paste-a-code field');
+    const first = await get('/invite', { cookie: '__Host-sb_invite=' + j.token });
+    assert.equal(first.headers.get('set-cookie'), null);
+    assert.equal(first.headers.get('cache-control'), 'no-store, private');
+    assert.match(first.headers.get('content-type'), /^text\/html/);
+    const csp = first.headers.get('content-security-policy');
+    assert.ok(!/script/.test(csp) && !pages[0].includes('<script'), 'no scripts at all');
     assert.match(csp, /form-action 'self'/);
     assert.match(csp, /frame-ancestors 'none'/);
-    assert.ok(validText.includes('Continue with Google'));
-    // Signed in, the button changes but the page still says nothing about the token.
-    const signedIn = await (await get('/invite/accept?token=' + j.token, ids.invitee)).text();
+    assert.ok(pages[0].includes('Continue with Google'));
+    const signedIn = await (await get('/invite', { actor: ids.invitee, cookie: '__Host-sb_invite=' + j.token })).text();
     assert.ok(signedIn.includes('Accept invitation'));
     assert.ok(!signedIn.includes(j.token));
+    // /invite/accept stays a page too, and other methods on a token path are not routed.
+    assert.equal((await get('/invite/accept')).status, 200);
+    const post = await handleRequest(new Request(origin + '/invite/' + j.token, { method: 'POST', headers: { origin } }), f.env);
+    assert.equal(post.status, 404);
+  } finally { f.db.close(); }
+});
+
+test('signed in as the wrong account, the page says so with the invited address masked, and nothing is accepted', async () => {
+  const f = await fixture();
+  try {
+    const j = await f.create('invitee@example.test', 'viewer');
+    const wrong = await f.accept(ids.viewer, j.token);
+    assert.equal(wrong.status, 403);
+    const text = await wrong.text();
+    assert.ok(text.includes('i***@e***.test'), text);
+    assert.ok(!text.includes('invitee@example.test') && !text.includes(j.token));
+    assert.ok(/not the Google account you are signed in with/.test(text));
+    // The token stays parked so the right account can resume.
+    assert.equal(wrong.headers.get('set-cookie'), null);
+    assert.equal(row(f, 'SELECT accepted_at FROM workspace_invitations WHERE id=?', j.invitation_id).accepted_at, null);
+    // Other failures stay generic and never show an address, even for the wrong account.
+    for (const sql of ["UPDATE workspace_invitations SET revoked_at=CURRENT_TIMESTAMP", 'UPDATE workspace_invitations SET expires_at=1']) {
+      f.db.execute(sql);
+      const gone = await f.accept(ids.viewer, j.token);
+      assert.equal(gone.status, 404);
+      const goneText = await gone.text();
+      assert.ok(!/\*\*\*/.test(goneText) && !goneText.includes('different'), 'generic');
+      f.db.execute('UPDATE workspace_invitations SET revoked_at=NULL, expires_at=?', [now() + 3600]);
+    }
+    // The code path still answers 404 for the wrong account.
+    assert.equal((await f.call('POST', '/api/invitations/accept', ids.viewer, { token: j.token })).status, 404);
+    // A signed-out visitor never gets this message.
+    const out = await f.accept(null, j.token);
+    assert.equal(out.status, 303);
+  } finally { f.db.close(); }
+});
+
+test('GET /invite shows a signed-in invitee the workspace and role, and nobody else', async () => {
+  const f = await fixture();
+  try {
+    f.db.execute("UPDATE workspaces SET name=? WHERE id=?", ['Grace <b>&"Chapel"</b>', ids.w1]);
+    const j = await f.create('invitee@example.test', 'editor');
+    const get = (actor, token) => handleRequest(new Request(origin + '/invite', { headers: { cookie: [actor ? SESSION_COOKIE + '=' + f.tokens[actor] : '', token ? '__Host-sb_invite=' + token : ''].filter(Boolean).join('; ') } }), f.env);
+    const mine = await get(ids.invitee, j.token), text = await mine.text();
+    assert.equal(mine.status, 200);
+    assert.ok(text.includes('invited to join <strong>Grace &#60;b&#62;&#38;&#34;Chapel&#34;&#60;/b&#62;</strong> as Editor.'), text);
+    assert.ok(!text.includes('<b>') && !text.includes(j.token));
+    assert.ok(text.includes('Accept invitation'));
+    // A signed-out visitor learns nothing about the token.
+    const out = await (await get(null, j.token)).text();
+    assert.ok(!out.includes('Chapel') && !out.includes('Editor'));
+    // Another signed-in account gets the wrong-account page, not the workspace.
+    const wrong = await get(ids.viewer, j.token), wrongText = await wrong.text();
+    assert.equal(wrong.status, 403);
+    assert.ok(wrongText.includes('i***@e***.test') && !wrongText.includes('Chapel') && !wrongText.includes('Editor'));
+    assert.equal(wrong.headers.get('set-cookie'), null);
+    // Dead tokens (unknown, revoked, expired, replaced) get the generic page and the cookie is cleared.
+    const dead = [randomToken()];
+    f.db.execute('UPDATE workspace_invitations SET revoked_at=CURRENT_TIMESTAMP');
+    dead.push(j.token);
+    for (const token of dead) {
+      const res = await get(ids.invitee, token), body = await res.text();
+      assert.equal(res.status, 404);
+      assert.match(res.headers.get('set-cookie'), /__Host-sb_invite=; .*Max-Age=0/);
+      assert.ok(body.includes('cannot be used') && !body.includes('Chapel'));
+    }
+    f.db.execute('UPDATE workspace_invitations SET revoked_at=NULL, expires_at=1');
+    assert.equal((await get(ids.invitee, j.token)).status, 404, 'expired');
+    f.db.execute('UPDATE workspace_invitations SET expires_at=?', [now() + 3600]);
+    const fresh = await (await f.call('POST', inv(ids.w1, '/' + j.invitation_id + '/resend'), ids.owner)).json();
+    assert.equal((await get(ids.invitee, j.token)).status, 404, 'replaced token');
+    assert.equal((await get(ids.invitee, fresh.token)).status, 200);
   } finally { f.db.close(); }
 });
 
@@ -405,14 +493,13 @@ test('a signed-out post cannot tell a real token from an unknown one', async () 
   } finally { f.db.close(); }
 });
 
-test('signed in: the right account joins by link once, any other outcome is one generic page', async () => {
+test('signed in: the right account joins by link once, every other unusable case is one generic page', async () => {
   const f = await fixture();
   try {
     const j = await f.create('invitee@example.test', 'viewer');
     const unknown = await (await f.accept(ids.viewer, randomToken())).text();
     const wrong = await f.accept(ids.viewer, j.token);
-    assert.equal(wrong.status, 404);
-    assert.equal(await wrong.text(), unknown);
+    assert.equal(wrong.status, 403, 'a real token for another account gets the wrong-account page');
     assert.equal(row(f, 'SELECT accepted_at FROM workspace_invitations WHERE id=?', j.invitation_id).accepted_at, null);
     const ok = await f.accept(ids.invitee, j.token);
     assert.equal(ok.status, 303);
@@ -447,10 +534,10 @@ test('the link survives Google sign-in through a parked cookie, and sign-in with
     const withCookie = new Request(callback.url, { headers: { cookie: callback.headers.get('cookie') + '; __Host-sb_invite=' + parked } });
     const done = await handleRequest(withCookie, f.env);
     assert.equal(done.status, 303);
-    assert.equal(done.headers.get('location'), '/invite/accept');
+    assert.equal(done.headers.get('location'), '/invite');
     const session = done.headers.get('set-cookie').match(/__Host-sb_session=([^;]+)/)[1];
     const cookies = SESSION_COOKIE + '=' + session + '; __Host-sb_invite=' + parked;
-    const pageRes = await handleRequest(new Request(origin + '/invite/accept', { headers: { cookie: cookies } }), f.env);
+    const pageRes = await handleRequest(new Request(origin + '/invite', { headers: { cookie: cookies } }), f.env);
     const text = await pageRes.text();
     assert.ok(text.includes('Accept invitation'));
     assert.ok(!text.includes('name="token"') && !text.includes(parked));
@@ -509,10 +596,10 @@ test('database failures in list, resend and revoke return a generic 503', async 
   } finally { f.db.close(); }
 });
 
-test('migration 0013 counts invitations made before it toward the 24-hour limit', () => {
+test('migration 0015 counts invitations made before it toward the 24-hour limit', () => {
   const dir = new URL('../migrations/', import.meta.url);
   const files = readdirSync(dir).filter(name => name.endsWith('.sql')).sort();
-  const target = files.indexOf('0013_invitation_sends.sql');
+  const target = files.indexOf('0015_invitation_sends.sql');
   assert.ok(target > 0);
   const db = new DatabaseSync(':memory:');
   try {
@@ -521,7 +608,7 @@ test('migration 0013 counts invitations made before it toward the 24-hour limit'
     db.exec("INSERT INTO user_accounts(id,email_normalized,display_name) VALUES('o','o@example.test','O')");
     db.exec("INSERT INTO workspaces(id,name,owner_account_id) VALUES('w','W','o')");
     db.exec("INSERT INTO workspace_invitations(id,workspace_id,email_normalized,invited_role,token_hash,invited_by_account_id,expires_at,created_at) VALUES('i1','w','a@example.test','viewer','h1','o',1,CURRENT_TIMESTAMP),('i2','w','b@example.test','viewer','h2','o',1,datetime('now','-3 days'))");
-    db.exec(readFileSync(new URL('0013_invitation_sends.sql', dir), 'utf8'));
+    db.exec(readFileSync(new URL('0015_invitation_sends.sql', dir), 'utf8'));
     const sends = db.prepare('SELECT invitation_id, kind, delivery FROM invitation_sends ORDER BY invitation_id').all();
     assert.deepEqual(sends.map(s => ({ ...s })), [{ invitation_id: 'i1', kind: 'create', delivery: 'off' }, { invitation_id: 'i2', kind: 'create', delivery: 'off' }]);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM invitation_sends WHERE workspace_id='w' AND created_at > datetime('now','-1 day')").get().n, 1);

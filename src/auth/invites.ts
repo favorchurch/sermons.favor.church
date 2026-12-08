@@ -16,15 +16,15 @@ const INVITE_COOKIE_SECONDS = 15 * 60;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 type Actor = { id: string; email_normalized: string; display_name: string };
-type InviteRow = { id: string; workspace_id: string; invited_role: Role };
+type PendingInvite = { id: string; workspace_id: string; invited_role: Role; email_normalized: string; workspace_name: string };
 type StoredInvite = { id: string; email_normalized: string; invited_role: Role; accepted_at: string | null; revoked_at: string | null; workspace_name: string };
 
 // The window and the cap live in SQL so counting and inserting happen in one statement.
 const UNDER_LIMIT = `(SELECT COUNT(*) FROM invitation_sends WHERE workspace_id = ? AND created_at > datetime('now','-1 day')) < ${INVITE_LIMIT}`;
 
-/** The link carries the token in the fragment, so it never reaches the server, access logs or Referer headers until the visitor submits it. */
+/** GET on this link parks the token in a short-lived HttpOnly cookie and redirects to /invite, so the token leaves the address bar at once. */
 function acceptUrl(origin: string, token: string): string {
-  return origin + '/invite/accept#token=' + token;
+  return origin + '/invite/' + token;
 }
 
 async function isActiveMember(env: Env, workspaceId: string, email: string): Promise<boolean> {
@@ -43,10 +43,15 @@ async function sendAndRecord(env: Env, sendId: string, mail: Parameters<typeof d
   return delivery;
 }
 
+/** The API names the "off" mode "disabled". */
+function emailStatus(delivery: Delivery | 'pending'): string {
+  return delivery === 'off' ? 'disabled' : delivery;
+}
+
 function issued(invitationId: string, role: Role, email: string, token: string, origin: string, delivery: Delivery) {
   return {
-    invitation_id: invitationId, role, email, token, expires_in_seconds: INVITE_SECONDS,
-    accept_url: acceptUrl(origin, token), acceptance_endpoint: origin + '/api/invitations/accept', email_delivery: delivery
+    invitation_id: invitationId, role, invited_email: email, token, expires_in_seconds: INVITE_SECONDS,
+    accept_url: acceptUrl(origin, token), acceptance_endpoint: origin + '/api/invitations/accept', email: { status: emailStatus(delivery) }
   };
 }
 
@@ -95,8 +100,8 @@ export async function listInvitations(env: Env, workspaceId: string, actorRole: 
     ORDER BY i.created_at DESC, i.id LIMIT 200`).bind(workspaceId).all<PendingRow>();
   const now = NOW();
   return reply(200, {
-    invitations: (rows.results || []).map(row => ({
-      ...row, expired: row.expires_at <= now, can_manage: canInvite(actorRole, row.role)
+    invitations: (rows.results || []).map(({ delivery, ...row }) => ({
+      ...row, email_status: emailStatus(delivery), expired: row.expires_at <= now, can_manage: canInvite(actorRole, row.role)
     }))
   });
 }
@@ -109,14 +114,17 @@ async function manageable(env: Env, workspaceId: string, invitationId: string, a
     WHERE i.id = ? AND i.workspace_id = ?`).bind(invitationId, workspaceId).first<StoredInvite>();
   if (!invite) return reply(404, { error: 'not_found' });
   if (!canInvite(actorRole, invite.invited_role)) return reply(403, { error: 'forbidden' });
-  if (invite.accepted_at || invite.revoked_at) return reply(409, { error: 'invitation_not_pending' });
   return invite;
 }
+
+const notPending = (invite: StoredInvite) => invite.accepted_at || invite.revoked_at ? reply(409, { error: 'invitation_not_pending' }) : null;
 
 /** Issues a new token (the old one stops working at once), restarts the 7-day expiry and emails the link. Counts against the 20-per-24h limit. */
 export async function resendInvitation(env: Env, workspaceId: string, invitationId: string, actor: Actor, actorRole: Role, origin: string): Promise<Response> {
   const invite = await manageable(env, workspaceId, invitationId, actorRole);
   if (invite instanceof Response) return invite;
+  const stale = notPending(invite);
+  if (stale) return stale;
   if (await isActiveMember(env, workspaceId, invite.email_normalized)) return reply(409, { error: 'member_exists' });
   const sendId = crypto.randomUUID(), rawToken = randomToken();
   const results = await env.DB.batch([
@@ -132,7 +140,7 @@ export async function resendInvitation(env: Env, workspaceId: string, invitation
   if (results[0]?.meta?.changes !== 1) {
     // Either the cap was hit or the invitation changed since it was read.
     const now = await manageable(env, workspaceId, invitationId, actorRole);
-    return now instanceof Response ? now : reply(429, { error: 'invite_limit_reached' });
+    return now instanceof Response ? now : notPending(now) ?? reply(429, { error: 'invite_limit_reached' });
   }
   const delivery = await sendAndRecord(env, sendId, {
     to: invite.email_normalized, workspaceName: invite.workspace_name, inviterName: actor.display_name, role: invite.invited_role, acceptUrl: acceptUrl(origin, rawToken)
@@ -143,6 +151,9 @@ export async function resendInvitation(env: Env, workspaceId: string, invitation
 export async function revokeInvitation(env: Env, workspaceId: string, invitationId: string, actor: Actor, actorRole: Role): Promise<Response> {
   const invite = await manageable(env, workspaceId, invitationId, actorRole);
   if (invite instanceof Response) return invite;
+  // Revoking twice is a success with no second audit row. An accepted invite cannot be revoked.
+  if (invite.revoked_at && !invite.accepted_at) return reply(200, { invitation_id: invitationId, revoked: true });
+  if (invite.accepted_at) return reply(409, { error: 'invitation_not_pending' });
   const results = await env.DB.batch([
     env.DB.prepare(`UPDATE workspace_invitations SET revoked_at = CURRENT_TIMESTAMP
       WHERE id = ? AND workspace_id = ? AND accepted_at IS NULL AND revoked_at IS NULL`).bind(invitationId, workspaceId),
@@ -150,22 +161,43 @@ export async function revokeInvitation(env: Env, workspaceId: string, invitation
       SELECT ?, ?, ?, 'invitation.revoke', 'invitation', ? WHERE changes() = 1`)
       .bind(crypto.randomUUID(), workspaceId, actor.id, invitationId)
   ]);
-  if (results[0]?.meta?.changes !== 1) return reply(409, { error: 'invitation_not_pending' });
+  if (results[0]?.meta?.changes !== 1) {
+    // Lost a race: another revoke is fine, an acceptance is not.
+    const now = await manageable(env, workspaceId, invitationId, actorRole);
+    if (now instanceof Response || now.accepted_at) return now instanceof Response ? now : reply(409, { error: 'invitation_not_pending' });
+  }
   return reply(200, { invitation_id: invitationId, revoked: true });
 }
 
-type Redeemed = { ok: true; workspace_id: string; role: Role } | { ok: false; status: 404 | 409; error: string };
+type Redeemed = { ok: true; workspace_id: string; role: Role } | { ok: false; status: 403 | 404 | 409; error: string; invited_email_masked?: string };
+
+/** "pastor@example.org" becomes "p***@e***.org": enough for the right person to recognise, not enough to learn the address. */
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf('@');
+  const local = email.slice(0, at), domain = email.slice(at + 1);
+  const dot = domain.lastIndexOf('.');
+  const name = dot > 0 ? domain.slice(0, dot) : domain, tld = dot > 0 ? domain.slice(dot) : '';
+  return local.slice(0, 1) + '***@' + name.slice(0, 1) + '***' + tld;
+}
+
+/** The usable invitation behind a raw token: unexpired, unrevoked, unaccepted, in a live workspace. */
+async function findPending(env: Env, tokenHash: string): Promise<PendingInvite | null> {
+  return env.DB.prepare(`SELECT i.id, i.workspace_id, i.invited_role, i.email_normalized, w.name AS workspace_name
+    FROM workspace_invitations i JOIN workspaces w ON w.id = i.workspace_id
+    WHERE i.token_hash = ? AND i.expires_at > ?
+      AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND w.deleted_at IS NULL`)
+    .bind(tokenHash, NOW()).first<PendingInvite>();
+}
 
 /** Shared by the JSON code path and the accept page, so both enforce the same email match, expiry, revocation and one-time use. */
 export async function redeemInvite(env: Env, account: Actor, raw: string): Promise<Redeemed> {
   if (!TOKEN.test(raw)) return { ok: false, status: 404, error: 'invitation_not_available' };
   const tokenHash = await sha256(raw);
-  const invitation = await env.DB.prepare(`SELECT i.id, i.workspace_id, i.invited_role
-    FROM workspace_invitations i JOIN workspaces w ON w.id = i.workspace_id
-    WHERE i.token_hash = ? AND i.email_normalized = ? AND i.expires_at > ?
-      AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND w.deleted_at IS NULL`)
-    .bind(tokenHash, account.email_normalized, NOW()).first<InviteRow>();
+  const invitation = await findPending(env, tokenHash);
   if (!invitation) return { ok: false, status: 404, error: 'invitation_not_available' };
+  if (invitation.email_normalized !== account.email_normalized) {
+    return { ok: false, status: 403, error: 'wrong_account', invited_email_masked: maskEmail(invitation.email_normalized) };
+  }
   if (await membership(env, invitation.workspace_id, account.id)) return { ok: false, status: 409, error: 'already_a_member' };
   const attempt = crypto.randomUUID();
   const result = await env.DB.batch([
@@ -197,37 +229,40 @@ export async function acceptInviteByCode(request: Request, env: Env, account: Ac
   const raw = typeof body?.token === 'string' ? body.token : '';
   if (!TOKEN.test(raw)) return reply(400, { error: 'invalid_invitation' });
   const result = await redeemInvite(env, account, raw);
-  return result.ok ? reply(200, { workspace_id: result.workspace_id, role: result.role }) : reply(result.status, { error: result.error });
+  if (result.ok) return reply(200, { workspace_id: result.workspace_id, role: result.role });
+  return result.error === 'wrong_account' ? reply(404, { error: 'invitation_not_available' }) : reply(result.status, { error: result.error });
 }
 
 // ---- Accept page -------------------------------------------------------------------------------------------------
-// GET shows the same page whatever the token, so a visitor learns nothing about it. The token rides in the link's
-// fragment; a tiny inline script (allowed by hash in the CSP) copies it into the form and strips it from the address bar.
-// A signed-out visitor's POST parks the token in an HttpOnly cookie and goes to Google; sign-in returns here.
+// GET /invite/<token> parks the token in a 15-minute HttpOnly cookie without looking it up and redirects to /invite. A
+// signed-out visitor sees the same page whatever the token. A signed-in one sees the workspace and role if the token is
+// theirs. A signed-out POST goes to Google and sign-in returns to /invite.
 
 const PAGE_CSS = ":root{--ground:#f8f9f5;--ink:#26392c;--muted:#5a6b5e;--accent:#476b51;--rule:#dce5db}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px 16px;background:var(--ground);color:var(--ink);font:16px/1.5 ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif}main{width:min(100%,408px);background:#fff;border:1px solid var(--rule);border-radius:10px;padding:24px;display:grid;gap:16px}h1{margin:0;font-size:24px;line-height:1.2}p{margin:0;color:var(--muted)}label{display:grid;gap:4px;font-size:14px}input{font:inherit;padding:10px;border:1px solid var(--rule);border-radius:6px}button{font:600 16px/1 inherit;min-height:48px;border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:6px;cursor:pointer}:focus-visible{outline:3px solid #1d5fa8;outline-offset:2px}.error{color:#8a2b1f}";
-const PAGE_SCRIPT = "(function(){var f=document.getElementById('f');if(!f||!f.elements.token)return;var h=location.hash.slice(1);if(h.indexOf('token=')===0)h=h.slice(6);if(/^[A-Za-z0-9_-]{43}$/.test(h)){f.elements.token.value=h;document.getElementById('code').hidden=true;history.replaceState(null,'',location.pathname)}})()";
-let scriptHash: Promise<string> | undefined;
-function pageScriptHash(): Promise<string> {
-  scriptHash ??= crypto.subtle.digest('SHA-256', new TextEncoder().encode(PAGE_SCRIPT)).then(d => btoa(String.fromCharCode(...new Uint8Array(d))));
-  return scriptHash;
-}
 
-async function page(status: number, signedIn: boolean, hasCookieToken: boolean, error?: string): Promise<Response> {
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const roleLabel = (role: Role) => role.charAt(0).toUpperCase() + role.slice(1);
+
+function page(status: number, signedIn: boolean, hasToken: boolean, error?: string, offer?: PendingInvite): Response {
   const headers = noStoreHeaders();
   headers.set('content-type', 'text/html; charset=utf-8');
-  headers.set('content-security-policy', `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${await pageScriptHash()}'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`);
-  const field = hasCookieToken ? '' : '<label id="code">Invitation code<input name="token" autocomplete="off" spellcheck="false" maxlength="64"></label>';
+  headers.set('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+  const field = hasToken ? '' : '<label>Invitation code<input name="token" autocomplete="off" spellcheck="false" maxlength="64"></label>';
   const html = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Sermon Bank invitation</title><style>' + PAGE_CSS + '</style>' +
     '<main><h1>Join a Sermon Bank workspace</h1>' +
-    (error ? '<p class="error" role="alert">' + error + '</p>' : '<p>Use the Google account this invitation was sent to.</p>') +
-    '<form id="f" method="post" action="/invite/accept" style="display:grid;gap:16px">' + field +
-    '<button type="submit">' + (signedIn ? 'Accept invitation' : 'Continue with Google') + '</button></form></main>' +
-    (hasCookieToken ? '' : '<script>' + PAGE_SCRIPT + '</script>') + '</html>';
+    (error ? '<p class="error" role="alert">' + error + '</p>'
+      : offer ? '<p>You have been invited to join <strong>' + escapeHtml(offer.workspace_name) + '</strong> as ' + roleLabel(offer.invited_role) + '.</p>'
+      : '<p>Use the Google account this invitation was sent to.</p>') +
+    '<form method="post" action="/invite/accept" style="display:grid;gap:16px">' + field +
+    '<button type="submit">' + (signedIn ? 'Accept invitation' : 'Continue with Google') + '</button></form></main></html>';
   return new Response(html, { status, headers });
 }
 
-const UNAVAILABLE = 'This invitation cannot be used. It may have expired, been replaced, been cancelled or already been used, or it was sent to a different Google account. Ask the person who invited you for a new one.';
+const UNAVAILABLE = 'This invitation cannot be used. It may have expired, been replaced, been cancelled or already been used. Ask the person who invited you for a new one.';
+
+function wrongAccount(masked: string): string {
+  return 'This invitation was sent to ' + masked + ', which is not the Google account you are signed in with. Sign out, then sign in with the invited account and open the link again.';
+}
 
 function seeOther(location: string, ...cookies: string[]): Response {
   const headers = noStoreHeaders();
@@ -249,23 +284,48 @@ export function pendingInviteToken(request: Request): string | null {
   return value && TOKEN.test(value) ? value : null;
 }
 
-export async function handleAcceptPage(request: Request, env: Env, origin: string, account: Actor | null): Promise<Response> {
-  const parked = pendingInviteToken(request);
-  if (request.method === 'GET') return page(200, !!account, !!(account && parked));
+/** GET /invite: generic for a signed-out visitor or no parked token. For a signed-in visitor with one, validated here. */
+async function invitePage(request: Request, env: Env, account: Actor | null): Promise<Response> {
+  const token = pendingInviteToken(request);
+  if (!account || !token) return page(200, !!account, !!token);
+  const invitation = await findPending(env, await sha256(token));
+  if (!invitation) return unavailable();
+  if (invitation.email_normalized !== account.email_normalized) return page(403, true, true, wrongAccount(maskEmail(invitation.email_normalized)));
+  return page(200, true, true, undefined, invitation);
+}
+
+/** Dead link for a signed-in visitor: say so and drop the parked token. */
+function unavailable(): Response {
+  const response = page(404, true, false, UNAVAILABLE);
+  response.headers.append('set-cookie', clearInviteCookie());
+  return response;
+}
+
+/** Routes /invite, /invite/<token> (GET handoff) and POST /invite/accept. `segment` is the part after /invite/, if any. */
+export async function handleInviteRoute(request: Request, env: Env, origin: string, getAccount: () => Promise<Actor | null>, segment: string | undefined): Promise<Response> {
+  if (request.method === 'GET') {
+    if (segment === undefined || segment === 'accept') return invitePage(request, env, await getAccount());
+    // No lookup here: a real and an unknown token get the same answer.
+    return seeOther('/invite', ...(TOKEN.test(segment) ? [inviteCookie(segment)] : []));
+  }
+  if (segment !== 'accept') return reply(404, { error: 'not_found' });
   if (!requiresSameOrigin(request, origin)) return reply(403, { error: 'invalid_origin' });
+  const account = await getAccount();
   const type = request.headers.get('content-type')?.toLowerCase() ?? '';
   let submitted = '';
   if (type.startsWith('application/x-www-form-urlencoded') && Number(request.headers.get('content-length') ?? 0) <= 8192) {
     const text = await request.text();
     if (text.length <= 8192) submitted = new URLSearchParams(text).get('token')?.trim() ?? '';
   }
-  const token = TOKEN.test(submitted) ? submitted : parked;
+  const token = TOKEN.test(submitted) ? submitted : pendingInviteToken(request);
   if (!token) return page(400, !!account, false, UNAVAILABLE);
-  // Signed out: remember the token (no lookup, so nothing is revealed) and sign in with Google, which returns to this page.
+  // Signed out: remember the token (no lookup, so nothing is revealed) and sign in with Google, which returns to /invite.
   if (!account) return seeOther('/auth/google/start', inviteCookie(token));
   const result = await redeemInvite(env, account, token);
   if (result.ok || result.error === 'already_a_member') return seeOther('/', clearInviteCookie());
-  const response = await page(404, true, false, UNAVAILABLE);
-  response.headers.append('set-cookie', clearInviteCookie());
-  return response;
+  if (result.error === 'wrong_account' && result.invited_email_masked) {
+    // Keep the parked token so the right account can resume after switching.
+    return page(403, true, true, wrongAccount(result.invited_email_masked));
+  }
+  return unavailable();
 }
