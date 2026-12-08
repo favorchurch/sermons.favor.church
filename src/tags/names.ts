@@ -18,9 +18,8 @@ export function tagName(value: unknown, field = 'name'): string {
 }
 
 /**
- * The key a validated name is unique under: each character of the name lowercased. The migration backfill folds
- * with a per-character table generated from this same rule (see tests/tags.test.mjs), so migrated and new names
- * share keys.
+ * The key a validated name is unique under: each character of the name lowercased. The migration backfill derives
+ * names and keys with the same rule (tests/tags.test.mjs compares them), so migrated and new names share keys.
  */
 export const tagKey = (name: string): string => [...name].map(ch => ch.toLowerCase()).join('');
 

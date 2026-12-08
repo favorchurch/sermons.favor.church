@@ -577,6 +577,44 @@ test('POST /tag-suggestions stores suggestions as tag rows with ids; accept and 
   });
 });
 
+test('GET /tags returns the hidden tags and suggestions computed from the sermon as it is now, writing nothing', async () => {
+  await withFixture(async f => {
+    const get = async who => (await f.call('GET', f.w(T('/tags')), who)).json;
+    setText(f, 'Forgiveness and Mercy', 'Compassion for neighbors. Compassion and mercy.');
+    // Nothing is stored yet: the read still has suggestions, with no tag ids, and the viewer's read writes nothing.
+    const first = await get('viewer');
+    assert.deepEqual(first.suggested.map(s => s.name).sort(), ['Compassion', 'Forgiveness', 'Mercy']);
+    assert.ok(first.suggested.every(s => s.id === null && s.existing === false));
+    assert.deepEqual([first.tags, first.hidden, first.limit], [[], [], 20]);
+    assert.deepEqual(states(f.db, A), []);
+    assert.equal(f.db.query('SELECT COUNT(*) n FROM tags')[0].n, 0);
+    // A title change is reflected at once: nothing stale is served.
+    setText(f, 'Stewardship Matters', 'Stewardship of money. Stewardship matters.');
+    const second = await get('viewer');
+    assert.ok(second.suggested.some(s => s.name === 'Stewardship') && !second.suggested.some(s => s.name === 'Forgiveness'), second.suggested.map(s => s.name).join());
+    // So is indexed note text.
+    f.db.execute("INSERT INTO note_texts(workspace_id,sermon_id,version_id,body,consent_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)",
+      [ids.w1, A, ids.version1, 'Generosity generosity generosity. Generosity again.']);
+    assert.ok((await get('viewer')).suggested.some(s => s.name === 'Generosity'));
+    // Stored suggestions give their tag id; accept and hide by that id.
+    const stored = Object.fromEntries((await refresh(f)).json.suggestions.map(s => [s.name, s.tag_id]));
+    const withIds = await get('viewer');
+    assert.deepEqual(Object.fromEntries(withIds.suggested.map(s => [s.name, s.id])), stored);
+    assert.equal((await byId(f, 'editor', stored.Stewardship, 'hide')).status, 200);
+    assert.equal((await byId(f, 'editor', stored.Generosity, 'accept')).status, 201);
+    const after = await get('viewer');
+    assert.deepEqual(after.hidden, [{ id: stored.Stewardship, name: 'Stewardship' }]);
+    assert.deepEqual(after.tags, [{ id: stored.Generosity, name: 'Generosity', status: 'accepted' }]);
+    assert.ok(!after.suggested.some(s => ['Stewardship', 'Generosity'].includes(s.name)), 'decided names are not suggested again');
+    // A removed tag is not hidden and not suggested.
+    assert.equal((await f.call('DELETE', f.w(T('/tags/' + stored.Generosity)), 'editor')).status, 200);
+    const removed = await get('viewer');
+    assert.deepEqual(removed.hidden.map(h => h.name), ['Stewardship']);
+    assert.ok(!removed.suggested.some(s => s.name === 'Generosity'));
+    fkClean(f.db);
+  });
+});
+
 test('refresh replaces suggestions nobody decided and leaves decided rows alone', async () => {
   await withFixture(async f => {
     setText(f, 'Hospitality. Matters');
@@ -677,71 +715,132 @@ test('tag identity is NFKC, lowercase and collapsed whitespace', async () => {
   });
 });
 
-test('0016 backfill folds every character the way tagName and tagKey do', () => {
-  const dir = new URL('../migrations/', import.meta.url);
-  const migration = readFileSync(new URL('0016_tags.sql', dir), 'utf8');
-  // The fold table is literal in the migration. It must agree with this engine's NFKC and toLowerCase. The Unicode
-  // version of the engine that generated it can differ from the one running this test, so a handful of characters
-  // assigned or changed between versions may disagree; anything beyond that means the table is wrong.
-  const unquote = s => (s === 'NULL' ? null : s.slice(1, -1).replace(/''/g, "'"));
-  const table = new Map();
-  for (const m of migration.matchAll(/\('((?:[^']|'')*)',(NULL|'(?:[^']|'')*'),(NULL|'(?:[^']|'')*')\)/g)) {
-    const c = m[1].replace(/''/g, "'");
-    table.set(c, { n: unquote(m[2]) ?? c, k: unquote(m[3]) ?? c });
-  }
-  const engine = ch => {
-    const n = ch.normalize('NFKC').replace(/\s/g, ' ');
-    return { n, k: [...n].map(x => x.toLowerCase()).join('') };
+// The backfill runs NFKC itself (SQLite has none) from tables generated with this engine's NFKD, NFC and
+// toLowerCase. The engine running the test can have another Unicode version than the one that generated them, so a
+// handful of characters assigned or changed between versions may disagree. Anything beyond that means a table is wrong.
+const migrationTables = () => {
+  const migration = readFileSync(new URL('../migrations/0016_tags.sql', import.meta.url), 'utf8');
+  const unq = s => s.replace(/''/g, "'");
+  const rows = (table, cols) => {
+    const body = (migration.match(new RegExp('INSERT INTO ' + table + '\\([^)]*\\) VALUES\\n[\\s\\S]*?\\);\\n', 'g')) || []).join('\n');
+    const cell = "'((?:[^']|'')*)'", num = '(\\d+)';
+    const re = new RegExp('\\(' + cols.map(c => (c === 'n' ? num : cell)).join(',') + '\\)', 'g');
+    return [...body.matchAll(re)].map(m => m.slice(1).map((v, i) => (cols[i] === 'n' ? Number(v) : unq(v))));
   };
-  let drift = 0, listed = 0;
+  return {
+    migration,
+    nfkd: rows('tag_nfkd_tmp', ['s', 's']),
+    ccc: rows('tag_ccc_tmp', ['s', 'n']),
+    comp: rows('tag_comp_tmp', ['s', 's', 's']),
+    lower: rows('tag_lower_tmp', ['s', 's'])
+  };
+};
+const everyChar = function* () {
   for (let cp = 0x20; cp <= 0x10ffff; cp++) {
     if ((cp >= 0xd800 && cp <= 0xdfff) || (cp >= 0x7f && cp <= 0x9f)) continue;
-    const ch = String.fromCodePoint(cp), want = engine(ch), has = table.get(ch);
-    const changes = want.n !== ch || want.k !== ch;
-    if (has) listed++;
-    if (changes ? !has || has.n !== want.n || has.k !== want.k : Boolean(has)) drift++;
+    yield String.fromCodePoint(cp);
   }
-  assert.ok(listed > 6000, 'table size ' + listed);
-  assert.ok(drift <= 40, drift + ' characters differ between the table and this engine');
+};
 
+test('0016 backfill tables agree with this engine (NFKD, combining order, composition, lowercase)', () => {
+  const { nfkd, ccc, comp, lower } = migrationTables();
+  assert.ok(nfkd.length > 5000 && ccc.length > 900 && comp.length > 900 && lower.length > 1400, [nfkd.length, ccc.length, comp.length, lower.length].join(' '));
+  const hangul = ch => ch >= '가' && ch <= '힣';
+  const mismatch = (listed, expected) => {
+    const have = new Map(listed), want = new Map(expected);
+    let drift = 0;
+    for (const [k, v] of want) if (have.get(k) !== v) drift++;
+    for (const k of have.keys()) if (!want.has(k)) drift++;
+    return drift;
+  };
+  const nfkdWant = [], lowerWant = [];
+  for (const ch of everyChar()) {
+    const d = ch.normalize('NFKD');
+    if (d !== ch && !hangul(ch)) nfkdWant.push([ch, d]);
+    const l = ch.toLowerCase();
+    if (l !== ch) lowerWant.push([ch, l]);
+  }
+  assert.ok(mismatch(nfkd, nfkdWant) <= 40, 'nfkd table drift ' + mismatch(nfkd, nfkdWant));
+  assert.ok(mismatch(lower, lowerWant) <= 40, 'lowercase table drift ' + mismatch(lower, lowerWant));
+  let compDrift = 0;
+  for (const [a, b, r] of comp) if ((a + b).normalize('NFC') !== r) compDrift++;
+  assert.ok(compDrift <= 40, 'composition table drift ' + compDrift);
+  // Combining classes are ranks: a mark of a lower rank is never moved behind a higher one, equal ranks keep their order.
+  const byRank = new Map();
+  for (const [ch, rank] of ccc) byRank.set(rank, [...(byRank.get(rank) || []), ch]);
+  const ranks = [...byRank.keys()].sort((x, y) => x - y);
+  assert.ok(ranks.length >= 50, 'ranks ' + ranks.length);
+  let orderDrift = 0;
+  ranks.forEach((rank, i) => {
+    const mark = byRank.get(rank)[0], same = byRank.get(rank).at(-1);
+    if ((mark + same).normalize('NFD') !== mark + same) orderDrift++;
+    if (i === 0) return;
+    const lowerMark = byRank.get(ranks[i - 1])[0];
+    if ((lowerMark + mark).normalize('NFD') !== lowerMark + mark || (mark + lowerMark).normalize('NFD') !== lowerMark + mark) orderDrift++;
+  });
+  assert.ok(orderDrift <= 5, 'combining order drift ' + orderDrift);
+});
+
+// Characters whose Unicode properties have not changed in years, so the differential test below does not depend on
+// the engine's Unicode version.
+const STABLE = [
+  ...'aeiouAEIOUnNcCszZ', ...'ǝơƯ', ...'ａＡﬁǅ①', '¨', '´', 'Å', 'Ω', 'ẛ', ' ', '　', '\u2028', '﻿', ' ', ' ', ' ',
+  'İ', 'Σ', 'ς', 'É', 'é', 'ا', 'ٔ', 'ٕ', 'ש', 'ׁ', 'ׂ', 'ำ', 'ຳ', 'ཱ', 'ི', 'ཱི', '̈́', 'ͅ', 'ι',
+  'ᄀ', 'ᅡ', 'ᆨ', 'ᇂ', '가', '각', '힣', 'ㄱ', 'ㅏ', '゙', '゚', 'か', 'は', 'ে', 'া', 'େ', 'ା',
+  ...Array.from({ length: 0x70 }, (_, i) => String.fromCodePoint(0x300 + i)), '̖', '̣', '̴', 'ً', 'ุ', '่', '़', '्'
+];
+
+test('0016 backfill gives the name and key tagName and tagKey give, across character boundaries', () => {
+  const { migration } = migrationTables();
+  const dir = new URL('../migrations/', import.meta.url);
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys=ON');
   for (const file of readdirSync(dir).filter(n => n.endsWith('.sql') && n < '0016_tags.sql').sort()) db.exec(readFileSync(new URL(file, dir), 'utf8'));
   db.exec("INSERT INTO user_accounts(id,email_normalized,display_name) VALUES ('u','a@example.test','A')");
   const put = db.prepare('INSERT INTO sermons(id,workspace_id,title,tags_json) VALUES (?,?,?,?)');
   const makeWorkspace = db.prepare("INSERT INTO workspaces(id,name,owner_account_id) VALUES (?,'W','u')");
-  const cases = [];
-  for (let cp = 0x20; cp <= 0x10ffff; cp++) {
-    if ((cp >= 0xd800 && cp <= 0xdfff) || (cp >= 0x7f && cp <= 0x9f)) continue;
-    const ch = String.fromCodePoint(cp);
-    if (table.has(ch) || cp % 97 === 0) cases.push(ch);
-  }
-  cases.push('Ｇｒａｃｅ\u00a0\u3000ＡＢＣ①', 'Éxodo', 'éxodo', 'ΣΑΣ', 'ǅ', 'İstanbul', 'ﬃ ligature', '　 lead', 'a\u2028b', 'x\ufeffy', '① ② ③', '  ｜｜  ');
-  cases.forEach((ch, i) => {
-    makeWorkspace.run('w' + i);
-    put.run('s' + i, 'w' + i, 'S', JSON.stringify([ch]));
-  });
+  // Targeted: canonical reordering across a compatibility decomposition (review finding F6), composition across
+  // characters, Hangul jamo, and one string per character that changes under NFKC.
+  const cases = [
+    '¨̖', '¨̖̣', 'é', 'ệ', 'á̖̣', 'Å', 'Å', '각', '한', '각',
+    '´̣', 'ﬁ́', 'ཱི', '่ำ', 'Ｇｒａｃｅ 　ＡＢＣ①', 'ΣΑΣ', 'İstanbul', 'x﻿y', '  \u2028  '
+  ];
+  let seed = 7;
+  const rnd = n => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+  for (let i = 0; i < 4000; i++) cases.push(Array.from({ length: 1 + rnd(7) }, () => STABLE[rnd(STABLE.length)]).join(''));
+  db.exec('BEGIN');
+  cases.forEach((text, i) => { makeWorkspace.run('w' + i); put.run('s' + i, 'w' + i, 'S', JSON.stringify([text])); });
+  db.exec('COMMIT');
   db.exec(migration);
   const got = new Map(db.prepare('SELECT workspace_id, name, name_key FROM tags').all().map(r => [r.workspace_id, r]));
-  let skipped = 0;
-  cases.forEach((ch, i) => {
-    // What the table says, applied the way tagName and tagKey apply the rule.
-    const name = [...ch].map(x => (table.get(x)?.n ?? x)).join('').replace(/\s+/g, ' ').trim();
-    const row = got.get('w' + i);
-    const label = JSON.stringify(ch) + ' U+' + ch.codePointAt(0).toString(16);
-    if (!name) { skipped++; assert.equal(row, undefined, label); return; }
+  let blank = 0;
+  cases.forEach((text, i) => {
+    const row = got.get('w' + i), label = [...text].map(c => 'U+' + c.codePointAt(0).toString(16)).join(' ');
+    let name = null;
+    try { name = tagName(text); } catch { /* blank */ }
+    if (name === null) { blank++; assert.equal(row, undefined, label); return; }
     assert.ok(row, 'missing tag for ' + label);
-    assert.equal(row.name, [...name].slice(0, 40).join(''), 'name of ' + label);
-    assert.equal(row.name_key, [...row.name].map(x => (table.get(x)?.k ?? x)).join(''), 'key of ' + label);
-    // And where the engine agrees with the table (nearly everywhere) it is exactly what tagName and tagKey give.
-    let direct = null;
-    try { direct = tagName(ch); } catch { /* not a valid tag name */ }
-    if (direct !== null && [...ch].every(x => engine(x).n === (table.get(x)?.n ?? x))) {
-      assert.equal(row.name, direct, label);
-      assert.equal(row.name_key, tagKey(direct), label);
-    }
+    assert.equal(row.name, name, 'name of ' + label);
+    assert.equal(row.name_key, tagKey(name), 'key of ' + label);
   });
-  assert.ok(skipped > 10, 'blank names are skipped');
+  assert.ok(blank > 3, 'blank names are skipped');
+  assert.equal(got.get('w0').name, '̖̈', 'U+00A8 U+0316 sorts its marks across the decomposition');
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'tag_%_tmp' OR name LIKE 'legacy%'").get().n, 0, 'temporary tables are dropped');
+  db.close();
+});
+
+test('0016 backfill keeps one tag for spellings that differ only by character order or composition', () => {
+  const dir = new URL('../migrations/', import.meta.url);
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys=ON');
+  for (const file of readdirSync(dir).filter(n => n.endsWith('.sql') && n < '0016_tags.sql').sort()) db.exec(readFileSync(new URL(file, dir), 'utf8'));
+  db.exec("INSERT INTO user_accounts(id,email_normalized,display_name) VALUES ('u','a@example.test','A')");
+  db.exec("INSERT INTO workspaces(id,name,owner_account_id) VALUES ('w','W','u')");
+  db.prepare('INSERT INTO sermons(id,workspace_id,title,tags_json) VALUES (?,?,?,?)')
+    .run('s1', 'w', 'S1', JSON.stringify(['¨̖', '̖̈', ' ̖̈', 'é', 'é', 'É', '가', '가']));
+  db.exec(readFileSync(new URL('0016_tags.sql', dir), 'utf8'));
+  assert.deepEqual(db.prepare('SELECT name, name_key FROM tags ORDER BY name_key').all().map(r => [r.name, r.name_key]),
+    [['é', 'é'], ['̖̈', '̖̈'], ['가', '가']]);
   db.close();
 });
 
