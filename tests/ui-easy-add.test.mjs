@@ -177,8 +177,8 @@ test('sermonRowMeta gives same-titled sermons different details even with identi
     assert.equal(new Set(text).size, rows.length, `${name}: every row reads differently (${text.join(' // ')})`);
   }
   const missing = sermonRowMeta(groups['missing Scripture and series'][0], places, groups['missing Scripture and series']);
-  assert.equal(missing.distinguisher, 'No Scripture · Added Jan 4, 2026 · Ref 111111');
-  assert.equal(sermonRowMeta(groups['missing created date and identical metadata'][0], places, groups['missing created date and identical metadata']).distinguisher, 'No Scripture · Ref 333333');
+  assert.equal(missing.distinguisher, 'No Scripture · Added Jan 4, 2026 · Ref\u00a0111111');
+  assert.equal(sermonRowMeta(groups['missing created date and identical metadata'][0], places, groups['missing created date and identical metadata']).distinguisher, 'No Scripture · Ref\u00a0333333');
   const solo = twin({ id: 'solo' });
   assert.equal(sermonRowMeta(solo, places, [solo]).distinguisher, '', 'a unique title shows no distinguisher');
 });
@@ -199,12 +199,12 @@ test('rankSermons orders closest match then most recent, and sermonRowMeta disti
   assert.equal(m3.lastPreached, 'Last preached Nov 29, 2026 at Lakeside Hall');
   assert.equal(m3.countText, '3 preachings');
   assert.equal(m3.sameTitle, true);
-  assert.equal(m3.distinguisher, '2 Cor 12:9 · Ref s3', 'Scripture first, then a short reference from the ID');
+  assert.equal(m3.distinguisher, '2 Cor 12:9 · Ref\u00a0s3', 'Scripture first, then a short reference from the ID');
 
     const m4 = sermonRowMeta(sermons[3], places, sermons);
   assert.equal(m4.lastPreached, 'Not preached yet');
   assert.equal(m4.countText, '0 preachings');
-  assert.equal(m4.distinguisher, 'Romans 5:1 · Ref s4');
+  assert.equal(m4.distinguisher, 'Romans 5:1 · Ref\u00a0s4');
 
   const uniqueMeta = sermonRowMeta(sermons[0], places, sermons);
   assert.equal(uniqueMeta.sameTitle, false);

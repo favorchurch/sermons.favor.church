@@ -123,7 +123,7 @@ function sameTitleDetail(sermon) {
   const added = String(sermon.created_at || '').slice(0, 10);
   if (/^\d{4}-\d{2}-\d{2}$/.test(added)) parts.push(`Added ${formatWhenShort(added, 'exact')}`);
   const ref = String(sermon.id ?? '').replace(/[^0-9a-z]/gi, '').slice(-6);
-  if (ref) parts.push(`Ref ${ref}`);
+  if (ref) parts.push(`Ref\u00a0${ref}`);
   return parts.join(' · ');
 }
 
