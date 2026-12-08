@@ -420,6 +420,44 @@ test('signed in as the wrong account, the page says so with the invited address 
   } finally { f.db.close(); }
 });
 
+test('GET /invite shows a signed-in invitee the workspace and role, and nobody else', async () => {
+  const f = await fixture();
+  try {
+    f.db.execute("UPDATE workspaces SET name=? WHERE id=?", ['Grace <b>&"Chapel"</b>', ids.w1]);
+    const j = await f.create('invitee@example.test', 'editor');
+    const get = (actor, token) => handleRequest(new Request(origin + '/invite', { headers: { cookie: [actor ? SESSION_COOKIE + '=' + f.tokens[actor] : '', token ? '__Host-sb_invite=' + token : ''].filter(Boolean).join('; ') } }), f.env);
+    const mine = await get(ids.invitee, j.token), text = await mine.text();
+    assert.equal(mine.status, 200);
+    assert.ok(text.includes('invited to join <strong>Grace &#60;b&#62;&#38;&#34;Chapel&#34;&#60;/b&#62;</strong> as Editor.'), text);
+    assert.ok(!text.includes('<b>') && !text.includes(j.token));
+    assert.ok(text.includes('Accept invitation'));
+    // A signed-out visitor learns nothing about the token.
+    const out = await (await get(null, j.token)).text();
+    assert.ok(!out.includes('Chapel') && !out.includes('Editor'));
+    // Another signed-in account gets the wrong-account page, not the workspace.
+    const wrong = await get(ids.viewer, j.token), wrongText = await wrong.text();
+    assert.equal(wrong.status, 403);
+    assert.ok(wrongText.includes('i***@e***.test') && !wrongText.includes('Chapel') && !wrongText.includes('Editor'));
+    assert.equal(wrong.headers.get('set-cookie'), null);
+    // Dead tokens (unknown, revoked, expired, replaced) get the generic page and the cookie is cleared.
+    const dead = [randomToken()];
+    f.db.execute('UPDATE workspace_invitations SET revoked_at=CURRENT_TIMESTAMP');
+    dead.push(j.token);
+    for (const token of dead) {
+      const res = await get(ids.invitee, token), body = await res.text();
+      assert.equal(res.status, 404);
+      assert.match(res.headers.get('set-cookie'), /__Host-sb_invite=; .*Max-Age=0/);
+      assert.ok(body.includes('cannot be used') && !body.includes('Chapel'));
+    }
+    f.db.execute('UPDATE workspace_invitations SET revoked_at=NULL, expires_at=1');
+    assert.equal((await get(ids.invitee, j.token)).status, 404, 'expired');
+    f.db.execute('UPDATE workspace_invitations SET expires_at=?', [now() + 3600]);
+    const fresh = await (await f.call('POST', inv(ids.w1, '/' + j.invitation_id + '/resend'), ids.owner)).json();
+    assert.equal((await get(ids.invitee, j.token)).status, 404, 'replaced token');
+    assert.equal((await get(ids.invitee, fresh.token)).status, 200);
+  } finally { f.db.close(); }
+});
+
 test('POST /invite/accept refuses cross-origin and origin-less posts without changing anything', async () => {
   const f = await fixture();
   try {
@@ -558,10 +596,10 @@ test('database failures in list, resend and revoke return a generic 503', async 
   } finally { f.db.close(); }
 });
 
-test('migration 0013 counts invitations made before it toward the 24-hour limit', () => {
+test('migration 0015 counts invitations made before it toward the 24-hour limit', () => {
   const dir = new URL('../migrations/', import.meta.url);
   const files = readdirSync(dir).filter(name => name.endsWith('.sql')).sort();
-  const target = files.indexOf('0013_invitation_sends.sql');
+  const target = files.indexOf('0015_invitation_sends.sql');
   assert.ok(target > 0);
   const db = new DatabaseSync(':memory:');
   try {
@@ -570,7 +608,7 @@ test('migration 0013 counts invitations made before it toward the 24-hour limit'
     db.exec("INSERT INTO user_accounts(id,email_normalized,display_name) VALUES('o','o@example.test','O')");
     db.exec("INSERT INTO workspaces(id,name,owner_account_id) VALUES('w','W','o')");
     db.exec("INSERT INTO workspace_invitations(id,workspace_id,email_normalized,invited_role,token_hash,invited_by_account_id,expires_at,created_at) VALUES('i1','w','a@example.test','viewer','h1','o',1,CURRENT_TIMESTAMP),('i2','w','b@example.test','viewer','h2','o',1,datetime('now','-3 days'))");
-    db.exec(readFileSync(new URL('0013_invitation_sends.sql', dir), 'utf8'));
+    db.exec(readFileSync(new URL('0015_invitation_sends.sql', dir), 'utf8'));
     const sends = db.prepare('SELECT invitation_id, kind, delivery FROM invitation_sends ORDER BY invitation_id').all();
     assert.deepEqual(sends.map(s => ({ ...s })), [{ invitation_id: 'i1', kind: 'create', delivery: 'off' }, { invitation_id: 'i2', kind: 'create', delivery: 'off' }]);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM invitation_sends WHERE workspace_id='w' AND created_at > datetime('now','-1 day')").get().n, 1);

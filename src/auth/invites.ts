@@ -16,7 +16,7 @@ const INVITE_COOKIE_SECONDS = 15 * 60;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 type Actor = { id: string; email_normalized: string; display_name: string };
-type InviteRow = { id: string; workspace_id: string; invited_role: Role };
+type PendingInvite = { id: string; workspace_id: string; invited_role: Role; email_normalized: string; workspace_name: string };
 type StoredInvite = { id: string; email_normalized: string; invited_role: Role; accepted_at: string | null; revoked_at: string | null; workspace_name: string };
 
 // The window and the cap live in SQL so counting and inserting happen in one statement.
@@ -180,15 +180,20 @@ export function maskEmail(email: string): string {
   return local.slice(0, 1) + '***@' + name.slice(0, 1) + '***' + tld;
 }
 
+/** The usable invitation behind a raw token: unexpired, unrevoked, unaccepted, in a live workspace. */
+async function findPending(env: Env, tokenHash: string): Promise<PendingInvite | null> {
+  return env.DB.prepare(`SELECT i.id, i.workspace_id, i.invited_role, i.email_normalized, w.name AS workspace_name
+    FROM workspace_invitations i JOIN workspaces w ON w.id = i.workspace_id
+    WHERE i.token_hash = ? AND i.expires_at > ?
+      AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND w.deleted_at IS NULL`)
+    .bind(tokenHash, NOW()).first<PendingInvite>();
+}
+
 /** Shared by the JSON code path and the accept page, so both enforce the same email match, expiry, revocation and one-time use. */
 export async function redeemInvite(env: Env, account: Actor, raw: string): Promise<Redeemed> {
   if (!TOKEN.test(raw)) return { ok: false, status: 404, error: 'invitation_not_available' };
   const tokenHash = await sha256(raw);
-  const invitation = await env.DB.prepare(`SELECT i.id, i.workspace_id, i.invited_role, i.email_normalized
-    FROM workspace_invitations i JOIN workspaces w ON w.id = i.workspace_id
-    WHERE i.token_hash = ? AND i.expires_at > ?
-      AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND w.deleted_at IS NULL`)
-    .bind(tokenHash, NOW()).first<InviteRow & { email_normalized: string }>();
+  const invitation = await findPending(env, tokenHash);
   if (!invitation) return { ok: false, status: 404, error: 'invitation_not_available' };
   if (invitation.email_normalized !== account.email_normalized) {
     return { ok: false, status: 403, error: 'wrong_account', invited_email_masked: maskEmail(invitation.email_normalized) };
@@ -229,19 +234,25 @@ export async function acceptInviteByCode(request: Request, env: Env, account: Ac
 }
 
 // ---- Accept page -------------------------------------------------------------------------------------------------
-// GET /invite/<token> parks the token in a 15-minute HttpOnly cookie without looking it up and redirects to /invite, so
-// every visitor sees the same page whatever the token. A signed-out POST goes to Google and sign-in returns to /invite.
+// GET /invite/<token> parks the token in a 15-minute HttpOnly cookie without looking it up and redirects to /invite. A
+// signed-out visitor sees the same page whatever the token. A signed-in one sees the workspace and role if the token is
+// theirs. A signed-out POST goes to Google and sign-in returns to /invite.
 
 const PAGE_CSS = ":root{--ground:#f8f9f5;--ink:#26392c;--muted:#5a6b5e;--accent:#476b51;--rule:#dce5db}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px 16px;background:var(--ground);color:var(--ink);font:16px/1.5 ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif}main{width:min(100%,408px);background:#fff;border:1px solid var(--rule);border-radius:10px;padding:24px;display:grid;gap:16px}h1{margin:0;font-size:24px;line-height:1.2}p{margin:0;color:var(--muted)}label{display:grid;gap:4px;font-size:14px}input{font:inherit;padding:10px;border:1px solid var(--rule);border-radius:6px}button{font:600 16px/1 inherit;min-height:48px;border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:6px;cursor:pointer}:focus-visible{outline:3px solid #1d5fa8;outline-offset:2px}.error{color:#8a2b1f}";
 
-function page(status: number, signedIn: boolean, hasToken: boolean, error?: string): Response {
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const roleLabel = (role: Role) => role.charAt(0).toUpperCase() + role.slice(1);
+
+function page(status: number, signedIn: boolean, hasToken: boolean, error?: string, offer?: PendingInvite): Response {
   const headers = noStoreHeaders();
   headers.set('content-type', 'text/html; charset=utf-8');
   headers.set('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
   const field = hasToken ? '' : '<label>Invitation code<input name="token" autocomplete="off" spellcheck="false" maxlength="64"></label>';
   const html = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Sermon Bank invitation</title><style>' + PAGE_CSS + '</style>' +
     '<main><h1>Join a Sermon Bank workspace</h1>' +
-    (error ? '<p class="error" role="alert">' + error + '</p>' : '<p>Use the Google account this invitation was sent to.</p>') +
+    (error ? '<p class="error" role="alert">' + error + '</p>'
+      : offer ? '<p>You have been invited to join <strong>' + escapeHtml(offer.workspace_name) + '</strong> as ' + roleLabel(offer.invited_role) + '.</p>'
+      : '<p>Use the Google account this invitation was sent to.</p>') +
     '<form method="post" action="/invite/accept" style="display:grid;gap:16px">' + field +
     '<button type="submit">' + (signedIn ? 'Accept invitation' : 'Continue with Google') + '</button></form></main></html>';
   return new Response(html, { status, headers });
@@ -273,10 +284,27 @@ export function pendingInviteToken(request: Request): string | null {
   return value && TOKEN.test(value) ? value : null;
 }
 
+/** GET /invite: generic for a signed-out visitor or no parked token. For a signed-in visitor with one, validated here. */
+async function invitePage(request: Request, env: Env, account: Actor | null): Promise<Response> {
+  const token = pendingInviteToken(request);
+  if (!account || !token) return page(200, !!account, !!token);
+  const invitation = await findPending(env, await sha256(token));
+  if (!invitation) return unavailable();
+  if (invitation.email_normalized !== account.email_normalized) return page(403, true, true, wrongAccount(maskEmail(invitation.email_normalized)));
+  return page(200, true, true, undefined, invitation);
+}
+
+/** Dead link for a signed-in visitor: say so and drop the parked token. */
+function unavailable(): Response {
+  const response = page(404, true, false, UNAVAILABLE);
+  response.headers.append('set-cookie', clearInviteCookie());
+  return response;
+}
+
 /** Routes /invite, /invite/<token> (GET handoff) and POST /invite/accept. `segment` is the part after /invite/, if any. */
 export async function handleInviteRoute(request: Request, env: Env, origin: string, getAccount: () => Promise<Actor | null>, segment: string | undefined): Promise<Response> {
   if (request.method === 'GET') {
-    if (segment === undefined || segment === 'accept') return page(200, !!(await getAccount()), !!pendingInviteToken(request));
+    if (segment === undefined || segment === 'accept') return invitePage(request, env, await getAccount());
     // No lookup here: a real and an unknown token get the same answer.
     return seeOther('/invite', ...(TOKEN.test(segment) ? [inviteCookie(segment)] : []));
   }
@@ -299,7 +327,5 @@ export async function handleInviteRoute(request: Request, env: Env, origin: stri
     // Keep the parked token so the right account can resume after switching.
     return page(403, true, true, wrongAccount(result.invited_email_masked));
   }
-  const response = page(404, true, false, UNAVAILABLE);
-  response.headers.append('set-cookie', clearInviteCookie());
-  return response;
+  return unavailable();
 }

@@ -29,7 +29,7 @@ All mutations need `Origin` equal to `PUBLIC_ORIGIN`. Workspace routes are under
 
 ## Limits and expiry
 
-- 20 creates plus resends per workspace in a rolling 24 hours. The 21st gets 429 `invite_limit_reached`. The count lives in `invitation_sends` (migration `0013_invitation_sends.sql`), one row per create or resend. The cap is checked inside the same statement that writes the invite, so concurrent requests cannot go over. Revoking does not count. Invitations made before the migration were backfilled as sends.
+- 20 creates plus resends per workspace in a rolling 24 hours. The 21st gets 429 `invite_limit_reached`. The count lives in `invitation_sends` (migration `0015_invitation_sends.sql`), one row per create or resend. The cap is checked inside the same statement that writes the invite, so concurrent requests cannot go over. Revoking does not count. Invitations made before the migration were backfilled as sends.
 - An invite expires 7 days after it was created or last resent. This applies to the link and the code, because both go through one redeem function.
 - Resend replaces the token hash, so the old token (link or code) stops working at once, and restarts the 7-day expiry. An expired invite can be resent.
 - Revoked, expired, replaced and used invites all behave as "not available" on both paths.
@@ -55,7 +55,7 @@ Delivery uses the Cloudflare `send_email` binding `INVITE_EMAIL` (declared at th
 The link is `PUBLIC_ORIGIN/invite/<token>`.
 
 1. `GET /invite/<token>` does no lookup. A well-formed token is parked in an HttpOnly `__Host-sb_invite` cookie for 15 minutes and the visitor gets 303 to `/invite`. A malformed token gets the same redirect without a cookie. A real and an unknown token get identical answers, and the redirect response has `Referrer-Policy: no-referrer`.
-2. `GET /invite` (and `/invite/accept`) returns the same static page for every visitor and token: a button, or a paste-a-code field when no token is parked. It has no scripts.
+2. `GET /invite` (and `/invite/accept`) has no scripts. A signed-out visitor, or one with no parked token, gets the same static page whatever the token: a button, or a paste-a-code field when no token is parked. A signed-in visitor with a parked token has it validated: if it is theirs the page names the workspace (HTML-escaped) and role above the Accept button. If it belongs to another address they get the wrong-account message (403). An unusable one gets the generic page (404) and the parked cookie is cleared.
 3. `POST /invite/accept` (form post, same origin only, otherwise 403), using the posted code or the parked token:
    - Signed out: the token stays parked and the visitor is sent to Google sign-in, which returns to `/invite`.
    - Signed in: the shared redeem function runs. Success, or already a member, goes to `/` and clears the cookie.
