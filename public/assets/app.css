@@ -741,6 +741,9 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
   .latest-float[data-open=true] .lf-bar-chev { transform: rotate(90deg); }
   .latest-float .lf-panel { position: absolute; left: 0; right: 0; bottom: calc(52px + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 0; visibility: hidden; opacity: 0; transform: translateY(8px); transition: transform .2s ease, opacity .2s ease; }
   .latest-float[data-open=true] .lf-panel { visibility: visible; opacity: 1; transform: none; }
+  /* One bar only: an open sheet has its own "Recent sermons" header, so the collapsed bar hides and the sheet sits on the screen edge. Rico 12-07. */
+  .latest-float[data-open=true] .lf-bar { display: none; }
+  .latest-float[data-open=true] .lf-panel { bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
   .latest-float .lf-plus, .latest-float .lf-sheet-close { width: 44px; height: 44px; }
   .latest-float .lf-head { padding: 4px 4px 4px 14px; }
   .latest-float .lf-sheet-close { display: grid; }
