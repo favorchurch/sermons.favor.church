@@ -8,7 +8,7 @@ import {
 import { membership, type Membership } from './membership.ts';
 import {
   inviteMember, listInvitations, resendInvitation, revokeInvitation, acceptInviteByCode,
-  handleAcceptPage, pendingInviteToken
+  handleInviteRoute, pendingInviteToken
 } from './invites.ts';
 import { handleLibraryRoute } from '../api/index.ts';
 import { FAVICON_PATH, isStaticPath, serveFavicon, serveStatic } from '../ui/assets.ts';
@@ -127,7 +127,7 @@ async function finishLogin(request: Request, env: Env): Promise<Response> {
     await env.DB.prepare(`INSERT INTO auth_sessions(token_hash, account_id, expires_at)
       VALUES(?, ?, ?)`).bind(await sha256(rawSession), account.id, NOW() + SESSION_SECONDS).run();
     // An invitation link parked its token before sign-in: return to the accept page, which reads it from the cookie.
-    const response = redirect(pendingInviteToken(request) ? '/invite/accept' : '/', sessionCookie(rawSession, SESSION_SECONDS));
+    const response = redirect(pendingInviteToken(request) ? '/invite' : '/', sessionCookie(rawSession, SESSION_SECONDS));
     response.headers.append('set-cookie', clearFlowCookie());
     return response;
   } catch {
@@ -299,7 +299,8 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
       if (await session(request, env)) return await serveStatic(request, env);
       return pathname === '/' && request.method === 'GET' ? signInPage(getCookie(request, 'sb_layout') ?? undefined) : reply(404, { error: 'not_found' });
     }
-    if ((request.method === 'GET' || request.method === 'POST') && pathname === '/invite/accept') return await handleAcceptPage(request, env, origin, await session(request, env));
+    const invitePath = /^\/invite(?:\/([^/]*))?$/.exec(pathname);
+    if (invitePath && (request.method === 'GET' || request.method === 'POST')) return await handleInviteRoute(request, env, origin, () => session(request, env), invitePath[1]);
     if (request.method === 'GET' && pathname === '/auth/google/start') return await startLogin(request, env);
     if (request.method === 'GET' && pathname === '/auth/google/callback') return await finishLogin(request, env);
     if (request.method === 'POST' && pathname === '/auth/logout') return await logout(request, env, origin);
