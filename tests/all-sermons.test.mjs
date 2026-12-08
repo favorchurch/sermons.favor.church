@@ -284,6 +284,15 @@ test('tag=<name> filters by tag name, ignoring case and spacing, AND across name
   assert.equal((await get(f, LIST + '?' + many.split('&').slice(0, 20).join('&'))).status, 200);
 }));
 
+test('tag=<name> folds the name the way tags are stored (NFKC, case)', () => withFixture(async f => {
+  tag(f, 1, 'Grace'); tag(f, 2, '1st John');
+  sermon(f, 1, 'A'); tagOn(f, 1, 1);
+  sermon(f, 2, 'B'); tagOn(f, 2, 2);
+  const run = async name => titles(await get(f, LIST + '?tag=' + encodeURIComponent(name)));
+  assert.deepEqual(await run('\uFF27\uFF52\uFF41\uFF43\uFF45'), ['A']); // fullwidth "Grace"
+  assert.deepEqual(await run('\u2460st John'), ['B']); // circled digit one
+}));
+
 test('timeline entries carry preaching_number, repreach and the sermon\'s active tags', () => withFixture(async f => {
   f.db.execute('DELETE FROM preaching_events WHERE id = ?', [ids.event1]);
   sermon(f, 1, 'Grace'); preach(f, 1, '2024-01-07', { id: E(1) }); preach(f, 1, '2025-01-05', { id: E(2) });

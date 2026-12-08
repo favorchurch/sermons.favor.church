@@ -30,7 +30,7 @@ Query: `sort`, `dir`, `archived`, `tag`, `tag_id`.
 | `sort` | `last_preached` (default), `title`, `scripture`, `times_preached`, `created` |
 | `dir` | `asc` or `desc`. Default `asc` for `title` and `scripture`, `desc` for the rest |
 | `archived` | `exclude` (default) or `include` |
-| `tag` | A tag name, matched ignoring case and extra spaces. Repeat it for several: a sermon must have **all** of them (AND). A comma is part of the name, not a separator. An empty, control-character or over-40-character name is `400` with `field: "tag"` |
+| `tag` | A tag name, matched the way tag names are stored (NFKC, ignoring case and extra spaces). Repeat it for several: a sermon must have **all** of them (AND). A comma is part of the name, not a separator. An empty, control-character or over-40-character name is `400` with `field: "tag"` |
 | `tag_id` | A tag id. Repeat it or comma separate several. Combines with `tag` (AND) |
 
 At most 20 distinct `tag` and `tag_id` terms in all (`400` beyond that). A name or id no tag has matches nothing, so the list is empty.

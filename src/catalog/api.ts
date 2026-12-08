@@ -5,7 +5,7 @@
  */
 import { reply, isUuid } from '../auth/security.ts';
 import { Invalid, type Ctx } from '../api/http.ts';
-import { MAX_TAGS, tagKeys, tagName } from '../tags/names.ts';
+import { MAX_TAGS, tagKey, tagName } from '../tags/names.ts';
 import { ACTIVE } from '../tags/store.ts';
 import { GROUPINGS, defaultGrouping, groupKey, type Grouping } from './grouping.ts';
 
@@ -44,10 +44,10 @@ function tagTerms(c: Ctx): TagTerm[] {
     WHERE st.workspace_id = s.workspace_id AND st.sermon_id = s.id AND st.status IN (${ACTIVE})`;
   const seen = new Set<string>(), terms: TagTerm[] = [];
   for (const raw of c.url.searchParams.getAll('tag')) {
-    const { key, ascii } = tagKeys(tagName(raw, 'tag'));
+    const key = tagKey(tagName(raw, 'tag'));
     if (seen.has('n:' + key)) continue;
     seen.add('n:' + key);
-    terms.push({ sql: `${active} AND t.name_key IN (?, ?))`, args: [key, ascii] });
+    terms.push({ sql: `${active} AND t.name_key = ?)`, args: [key] });
   }
   for (const raw of c.url.searchParams.getAll('tag_id')) {
     for (const id of raw.split(',')) {
