@@ -19,7 +19,7 @@ All routes live under `/api/workspaces/:workspaceId`. Ids are UUIDs.
 | POST | `/sermons` | `title`, `scripture_references[]`, `series_name`, `description`, `tags[]` (names; stored through the tag model, see [tags.md](tags.md)) |
 | GET | `/sermons/:id` | sermon (with `has_pdf`) plus `versions[]`, `preaching_events[]`, `locations[]` (the preachings grouped by location, see Merging sermons) and `merged_sermons[]` (the old ids that now resolve here, see Merging sermons) |
 | PATCH | `/sermons/:id` | any of the create fields; `scripture_references` replaces the list |
-| DELETE | `/sermons/:id` | soft-delete; Editor and above (`409 sermon_merged` if merged away) |
+| DELETE | `/sermons/:id` | soft-delete; Editor and above (`409 sermon_merged` if merged away). Returns `{sermon_id, deleted: true}` |
 | POST | `/sermons/:id/archive`, `/restore` | `409` if already in that state |
 | GET/POST | `/sermons/:id/versions` | `label`, `source_type` (`google_doc`\|`pdf`\|`external`), `source_url` (https), `google_document_id` |
 | PATCH | `/sermons/:id/versions/:vid` | `label`; source fields only while `indexing_state` is `not_indexed` (else `409 source_locked`) |
