@@ -181,20 +181,21 @@ test('two simultaneous failed-version claims permit only one extractor', async (
   } finally { f.db.close(); }
 });
 
-test('stale extraction claim is reclaimed, while fresh claim is refused', async () => {
+test('queued extraction claims are not retryable regardless of age', async () => {
   const f = await setup();
   try {
-    f.db.execute("UPDATE sermon_versions SET indexing_state='queued', updated_at=CURRENT_TIMESTAMP WHERE id=?", [version]);
-    assert.equal((await f.call('POST', f.path, 'editor', {})).status, 409);
-    f.db.execute("UPDATE sermon_versions SET updated_at=datetime('now', '-16 minutes') WHERE id=?", [version]);
-    const result = await response(retryExtraction(f.ctx, stub));
-    assert.equal(result.json.state, 'awaiting_consent');
-    assert.equal(f.state(), 'awaiting_consent');
-    assert.equal(f.heldText(), secret);
+    for (const age of ['now', '-16 minutes']) {
+      f.db.execute("UPDATE sermon_versions SET indexing_state='queued', updated_at=datetime('now', ?) WHERE id=?", [age, version]);
+      const result = await f.call('POST', f.path, 'editor', {});
+      assert.equal(result.status, 409);
+      assert.equal(result.json.error, 'not_retryable');
+      assert.equal(f.state(), 'queued');
+    }
+    assert.equal(f.audit().filter(x => x.action === 'version.pdf_retry').length, 2);
   } finally { f.db.close(); }
 });
 
-test('an expired worker cannot overwrite or remove the reclaimed extraction', async () => {
+test('a superseded worker cannot overwrite or remove the newer extraction', async () => {
   const f = await setup();
   try {
     let release, entered;
@@ -203,7 +204,7 @@ test('an expired worker cannot overwrite or remove the reclaimed extraction', as
     const old = retryExtraction(f.ctx, async () => { entered(); await gate; return { text: 'obsolete text' }; });
     const settled = old.then(value => ({ value }), error => ({ error }));
     await started;
-    f.db.execute("UPDATE sermon_versions SET updated_at=datetime('now', '-16 minutes') WHERE id=?", [version]);
+    f.db.execute("UPDATE sermon_versions SET indexing_state='failed', updated_at=datetime('now', '-16 minutes') WHERE id=?", [version]);
     assert.equal((await response(retryExtraction(f.ctx, stub))).json.state, 'awaiting_consent');
     release();
     assert.equal((await settled).error?.code, 'state_changed');
@@ -307,7 +308,7 @@ test('an expired worker paused during R2 put cannot overwrite the reclaimed text
     const old = retryExtraction(f.ctx, async () => ({ text: 'obsolete text' }));
     const oldSettled = old.then(value => ({ value }), error => ({ error }));
     await started;
-    f.db.execute("UPDATE sermon_versions SET updated_at=datetime('now', '-16 minutes') WHERE id=?", [version]);
+    f.db.execute("UPDATE sermon_versions SET indexing_state='failed', updated_at=datetime('now', '-16 minutes') WHERE id=?", [version]);
     assert.equal((await response(retryExtraction(f.ctx, stub))).json.state, 'awaiting_consent');
     release();
     assert.equal((await oldSettled).error?.code, 'state_changed');
@@ -335,17 +336,19 @@ test('a superseded retry cannot replace the newer indexed text', async () => {
       }
       return statement;
     };
-    const old = retryExtraction(f.ctx, async () => ({ text: 'obsolete indexed text' }));
+    const old = retryExtraction(f.ctx, async () => ({ text: 'obsolete John 3:16' }));
     const oldSettled = old.then(value => ({ value }), error => ({ error }));
     await started;
-    f.db.execute("UPDATE sermon_versions SET updated_at=datetime('now', '-16 minutes') WHERE id=?", [version]);
-    const current = await response(retryExtraction(f.ctx, stub));
+    f.db.execute("UPDATE sermon_versions SET indexing_state='failed', updated_at=datetime('now', '-16 minutes') WHERE id=?", [version]);
+    const current = await response(retryExtraction(f.ctx, async () => ({ text: 'new Romans 8:28' })));
     assert.equal(current.json.state, 'indexed');
     release();
     const result = await oldSettled;
     assert.ok(result.error, 'the superseded worker must not report success');
     assert.equal(f.state(), 'indexed');
-    assert.equal(f.db.query('SELECT body FROM note_texts WHERE version_id=?', [version])[0].body, secret);
+    assert.equal(f.db.query('SELECT body FROM note_texts WHERE version_id=?', [version])[0].body, 'new Romans 8:28');
+    assert.deepEqual(f.db.query('SELECT book, chapter, verse_start FROM note_reference_tokens WHERE version_id=?', [version]).map(row => ({ ...row })),
+      [{ book: 'Romans', chapter: 8, verse_start: 28 }]);
   } finally { f.db.close(); }
 });
 
@@ -368,7 +371,7 @@ test('a superseded consent operation cannot overwrite the reclaimed retry index'
     };
     const consent = f.call('POST', f.w(`/sermons/${ids.sermon1}/versions/${version}/consent`), 'owner', {});
     await started;
-    f.db.execute("UPDATE sermon_versions SET updated_at=datetime('now', '-16 minutes') WHERE id=?", [version]);
+    f.db.execute("UPDATE sermon_versions SET indexing_state='failed', updated_at=datetime('now', '-16 minutes') WHERE id=?", [version]);
     const current = await response(retryExtraction(f.ctx, stub));
     assert.equal(current.json.state, 'indexed');
     release();
