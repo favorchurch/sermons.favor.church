@@ -27,7 +27,7 @@ const {
 } = await import(J('add-preaching-model.js'));
 
 const { rankSermons, sermonRowMeta } = await import(J('sermon-picker-model.js'));
-const { createApi } = await import(J('api.js'));
+const { ApiError, createApi } = await import(J('api.js'));
 const { createApp } = await import(J('app.js'));
 const { hrefFor, sermonHref } = await import(J('router.js'));
 const { createSermonPicker } = await import(J('views/sermon-picker.js'));
@@ -814,6 +814,93 @@ test('Add preaching: when the sermon list cannot be loaded the form says so and 
     await until(() => !dialog.open, 'saved');
     assert.equal(f.db.query("SELECT COUNT(*) AS n FROM sermons WHERE title = 'Typed Without Matching'")[0].n, 1);
     await landed(dom, f.db.query("SELECT id FROM sermons WHERE title = 'Typed Without Matching'")[0].id);
+  } finally {
+    f.db.close();
+    delete globalThis.document;
+  }
+});
+
+test('Google Drive notes need a real picker adapter: without one the control is off, says why, and nothing is invented', async () => {
+  assert.deepEqual(resolveNotesFeatures({ googleDocs: true, googleDrive: true }), {
+    googleDocs: true,
+    googleDrive: false,
+    disabledReason: 'Choosing a file from Google Drive is not available in this workspace yet.'
+  });
+  assert.equal(resolveNotesFeatures({ googleDocs: true, googleDrive: true, pickDriveFile: async () => null }).googleDrive, true);
+  assert.equal(resolveNotesFeatures({ googleDocs: false, googleDrive: true, pickDriveFile: async () => null }).googleDrive, true, 'the adapter and the flag are what Drive needs');
+  assert.equal(resolveNotesFeatures({ googleDocs: true, googleDrive: false, pickDriveFile: async () => null }).googleDrive, false, 'an adapter alone does not turn Drive on');
+
+  const f = await fixture();
+  try {
+    f.env.GOOGLE_DOCS_NOTES = 'true';
+    f.env.GOOGLE_DRIVE_NOTES = 'true';
+    const dom = await mountApp(f, 'editor', { hash: '#/library', today: '2026-12-08', features: { googleDocs: true, googleDrive: true } });
+    const dialog = openAdd(dom);
+    const driveBtn = one(dialog, e => e.getAttribute('data-action') === 'pick-drive-note');
+    assert.equal(driveBtn.hasAttribute('disabled'), true);
+    assert.equal(driveBtn.getAttribute('aria-disabled'), 'true');
+    assert.match(textOf(one(dialog, e => e.hasAttribute('data-notes-disabled-reason'))), /Google Drive is not available/);
+    assert.equal(one(dialog, e => e.getAttribute('data-action') === 'add-gdoc-note').hasAttribute('disabled'), false, 'Google Docs links still work');
+    driveBtn.dispatch('click');
+    await settle();
+    assert.equal(all(dialog, e => e.hasClass('notes-pending-item')).length, 0, 'no Drive file is made up');
+  } finally {
+    f.db.close();
+    delete globalThis.document;
+  }
+});
+
+test('Add preaching: a note the server stored but whose response was lost is not added twice when Retry sends it again', async () => {
+  const f = await fixture();
+  try {
+    f.env.PRIVATE_PDFS = { data: new Map(), async head(k) { return this.data.has(k) ? { key: k } : null; }, async put(k, v) { this.data.set(k, v); }, async get(k) { return this.data.get(k) || null; }, async delete(k) { this.data.delete(k); } };
+    f.env.GOOGLE_DOCS_NOTES = 'true';
+    const real = realApi(f, 'editor');
+    const keys = [];
+    // The first attempt of every note reaches the server and is stored, but the answer never gets back.
+    const api = {
+      ...real,
+      postBinary: async (path, body, type, options) => {
+        const first = !keys.includes(options.headers['idempotency-key']);
+        keys.push(options.headers['idempotency-key']);
+        const result = await real.postBinary(path, body, type, options);
+        if (first) throw new ApiError(0, 'network');
+        return result;
+      },
+      post: async (path, body, options) => {
+        if (!/\/notes$/.test(path)) return real.post(path, body, options);
+        const first = !keys.includes(options.headers['idempotency-key']);
+        keys.push(options.headers['idempotency-key']);
+        const result = await real.post(path, body, options);
+        if (first) throw new ApiError(0, 'network');
+        return result;
+      }
+    };
+    const dom = await mountApp(f, 'editor', { hash: '#/library', today: '2026-12-08', features: { googleDocs: true, googleDrive: false }, api });
+    const dialog = openAdd(dom);
+    field(dialog, 'title').value = 'Lost Response Sunday';
+    one(dialog, e => e.getAttribute('data-action') === 'toggle-paste-note').dispatch('click');
+    field(dialog, 'pasted_notes_draft').value = 'Outline that must be saved once.';
+    one(dialog, e => e.getAttribute('data-action') === 'commit-paste-note').dispatch('click');
+    field(dialog, 'google_doc_url').value = 'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQr2/edit';
+    one(dialog, e => e.getAttribute('data-action') === 'add-gdoc-note').dispatch('click');
+
+    submitForm(dialog);
+    const submit = one(dialog, e => e.getAttribute('data-action') === 'submit');
+    await until(() => /Retry failed notes/.test(textOf(submit)), 'both uploads reported as failed');
+    const event = f.db.query("SELECT e.id FROM preaching_events e JOIN sermons s ON s.id = e.sermon_id WHERE s.title = 'Lost Response Sunday'")[0];
+    assert.equal(f.db.query('SELECT COUNT(*) AS n FROM preaching_notes WHERE event_id = ?', [event.id])[0].n, 2, 'the server did store both');
+    assert.equal(all(dialog, e => e.hasClass('notes-pending-item')).length, 2, 'and the page, which never heard back, still lists both');
+
+    submitForm(dialog);
+    await until(() => !dialog.open && /Preaching saved with 2 notes\./.test(textOf(dom.toast)), 'retry completes');
+    assert.equal(f.db.query('SELECT COUNT(*) AS n FROM preaching_notes WHERE event_id = ?', [event.id])[0].n, 2, 'the retry added nothing');
+    assert.deepEqual(f.db.query('SELECT kind FROM preaching_notes WHERE event_id = ? ORDER BY created_at, rowid', [event.id]).map(n => n.kind), ['text', 'google_doc']);
+    assert.equal(keys.length, 4);
+    assert.equal(new Set(keys).size, 2, 'each note kept its own key across the retry');
+    assert.ok(keys.every(k => /^[A-Za-z0-9_-]{8,128}$/.test(k)));
+    assert.equal(f.db.query("SELECT COUNT(*) AS n FROM audit_events WHERE action = 'note.create'")[0].n, 2, 'and audited once each');
+    await landed(dom, f.db.query("SELECT id FROM sermons WHERE title = 'Lost Response Sunday'")[0].id);
   } finally {
     f.db.close();
     delete globalThis.document;

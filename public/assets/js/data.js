@@ -60,16 +60,20 @@ export async function listAllPlaces(api, path) {
   return { places: unique(places), fallback: fallback || emptyFallback() };
 }
 
-/** POST one pending note (see add-preaching-model) to the notes API: raw bytes or text with the label in the query, or JSON for Google links. */
+/**
+ * POST one pending note (see add-preaching-model) to the notes API: raw bytes or text with the label in the query, or JSON for Google links.
+ * The note's idempotency key travels with every attempt, so a retry after a lost response gets the first result back instead of a second note.
+ */
 export function addNote(api, path, note) {
   const label = String(note.label || '').trim().slice(0, 120);
   const query = label ? `?label=${encodeURIComponent(label)}` : '';
+  const options = note.idempotencyKey ? { headers: { 'idempotency-key': note.idempotencyKey } } : undefined;
   switch (note.kind) {
-    case 'pdf': return api.postBinary(`${path}${query}`, note.file, 'application/pdf');
-    case 'docx': return api.postBinary(`${path}${query}`, note.file, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
-    case 'text': return api.postBinary(`${path}${query}`, note.text, 'text/plain; charset=utf-8');
-    case 'google_doc': return api.post(path, { kind: 'google_doc', label, google_document_id: note.documentId });
-    case 'drive': return api.post(path, { kind: 'drive', label, google_document_id: note.documentId, source_url: note.url || null });
+    case 'pdf': return api.postBinary(`${path}${query}`, note.file, 'application/pdf', options);
+    case 'docx': return api.postBinary(`${path}${query}`, note.file, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', options);
+    case 'text': return api.postBinary(`${path}${query}`, note.text, 'text/plain; charset=utf-8', options);
+    case 'google_doc': return api.post(path, { kind: 'google_doc', label, google_document_id: note.documentId }, options);
+    case 'drive': return api.post(path, { kind: 'drive', label, google_document_id: note.documentId, source_url: note.url || null }, options);
     default: return Promise.reject(new Error('unknown note kind'));
   }
 }

@@ -10,6 +10,11 @@ const GOOGLE_DOC_ID_RE = /^[A-Za-z0-9_-]{10,128}$/;
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 export const DEFAULT_NOTES_DISABLED_REASON = 'Google Docs and Drive are not connected in this workspace yet.';
+export const DRIVE_PICKER_UNAVAILABLE_REASON = 'Choosing a file from Google Drive is not available in this workspace yet.';
+
+/** One fresh key per pending note, kept across its retries: the server answers a repeat with the note it already stored. */
+export const newIdempotencyKey = () =>
+  Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
 
 /** Return the most recent near-exact active sermon match for `typedTitle`, skipping `dismissedIds`. */
 export function findNearExactMatch(typedTitle, sermons = [], { dismissedIds = null } = {}) {
@@ -130,12 +135,15 @@ export function formatNoteEntrySummary(entry) {
   }
 }
 
-/** Normalize the workspace feature config for Google Docs and Drive notes. */
+/**
+ * Normalize the workspace feature config for Google Docs and Drive notes. Drive needs a real picker adapter
+ * (`pickDriveFile`) as well as the flag: without one the control stays off, because nothing could say which file was chosen.
+ */
 export function resolveNotesFeatures(features = {}) {
   const googleDocs = Boolean(features?.googleDocs);
-  const googleDrive = Boolean(features?.googleDrive);
-  const disabledReason = typeof features?.disabledReason === 'string' && features.disabledReason.trim()
-    ? features.disabledReason.trim()
-    : DEFAULT_NOTES_DISABLED_REASON;
+  const pickerMissing = Boolean(features?.googleDrive) && typeof features?.pickDriveFile !== 'function';
+  const googleDrive = Boolean(features?.googleDrive) && !pickerMissing;
+  const custom = typeof features?.disabledReason === 'string' ? features.disabledReason.trim() : '';
+  const disabledReason = custom || (pickerMissing && googleDocs ? DRIVE_PICKER_UNAVAILABLE_REASON : DEFAULT_NOTES_DISABLED_REASON);
   return { googleDocs, googleDrive, disabledReason };
 }

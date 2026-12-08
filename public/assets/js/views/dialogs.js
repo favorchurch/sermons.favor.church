@@ -7,7 +7,7 @@ import { describeError, ApiError } from '../api.js';
 import { PRECISION_OPTIONS, plural } from '../format.js';
 import { COVER_PALETTES, NO_LOCATION_ID, locationCover, validateThumbnailFile } from '../locations-model.js';
 import {
-  defaultPreachingDate, findNearExactMatch, formatNoteEntrySummary, parseGoogleDocInput,
+  defaultPreachingDate, findNearExactMatch, formatNoteEntrySummary, newIdempotencyKey, parseGoogleDocInput,
   resolveInitialPlaceId, resolveNotesFeatures, validateDocxFile, validatePdfFile
 } from '../add-preaching-model.js';
 import { lineIcon, thumbnailSrc } from './covers.js';
@@ -457,9 +457,7 @@ export function addPreachingDialog({
       driveBtn.setAttribute('disabled', '');
       setNotesError(pdfInvalidMessage);
       try {
-        const picked = typeof features?.pickDriveFile === 'function'
-          ? await features.pickDriveFile()
-          : { label: 'Sermon manuscript (Drive)', documentId: 'drive-picked-doc-01', url: 'https://docs.google.com/document/d/' + 'drive-picked-doc-01/edit' };
+        const picked = await features.pickDriveFile();
         if (!picked) return;
         const parsed = picked.documentId ? { documentId: picked.documentId, url: picked.url || null } : parseGoogleDocInput(picked.url);
         if (parsed.error && !picked.documentId) {
@@ -847,6 +845,7 @@ export function addPreachingDialog({
     const failed = [];
     for (const entry of [...pendingNotes]) {
       entry.error = '';
+      entry.idempotencyKey ??= newIdempotencyKey();
       try {
         await client.addNote(loggedEvent.id, entry);
         pendingNotes.splice(pendingNotes.indexOf(entry), 1);
