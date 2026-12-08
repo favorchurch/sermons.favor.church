@@ -4,7 +4,7 @@
 import { h } from '../dom.js';
 import { LIBRARY_HREF, hrefFor, locationHref, notesHref, sermonHref } from '../router.js';
 import { SOURCE_LABELS, formatStamp, formatWhen, indexingStatus, plural } from '../format.js';
-import { canEdit } from '../permissions.js';
+import { canEdit, isOwner } from '../permissions.js';
 import { coverFor, spineIndex } from '../covers.js';
 import { NO_LOCATION_ID, detailLocationGroups } from '../locations-model.js';
 import { isThemed, lineIcon, miniBookCover } from './covers.js';
@@ -67,6 +67,26 @@ function breadcrumb(ctx) {
   return h('div', { class: 'back-bar' },
     h('a', { class: 'back-link', href: libraryHref },
       isThemed() ? lineIcon('arrowLeft', 16) : '← ', 'Library'));
+}
+
+/** A Scripture or tag chip. Owners get a remove control on tags (the API stays the authority). */
+function tagChip(tag, { owner, removeTag }, className) {
+  return h('li', { class: className, 'data-tag': tag },
+    tag,
+    owner && removeTag
+      ? h('button', {
+        type: 'button', class: 'chip-remove', 'data-action': 'remove-tag', 'data-tag': tag,
+        'aria-label': `Remove tag ${tag}`, title: 'Remove tag', onclick: () => removeTag(tag)
+      }, lineIcon('close', 12))
+      : null);
+}
+
+/** Owners can correct the Scripture detected for the sermon. */
+function scriptureEditor(ctx, owner) {
+  return owner && ctx.editScripture
+    ? h('button', { type: 'button', class: 'btn btn-quiet btn-sm scripture-edit', 'data-action': 'edit-scripture', onclick: ctx.editScripture },
+      lineIcon('edit', 14), 'Edit Scripture')
+    : null;
 }
 
 function occasionLine(event, { editor, editEvent }) {
@@ -144,6 +164,7 @@ function sermonTabs(sermon, tab, q, route, className = 'view-tabs sermon-tabs') 
 
 function themedSermonPage(ctx, { editor, history }) {
   const { sermon, route = {} } = ctx;
+  const owner = isOwner(ctx.role);
   const swatch = spineIndex(sermon);
   const versions = sermon.versions || [];
   const onNotes = ctx.tab === 'notes';
@@ -159,8 +180,9 @@ function themedSermonPage(ctx, { editor, history }) {
           (sermon.scripture_references?.length || sermon.tags?.length)
             ? h('ul', { class: 'detail-chips', 'aria-label': 'Scripture and tags' },
               ...(sermon.scripture_references || []).map(ref => h('li', { class: 'chip-scripture' }, ref)),
-              ...(sermon.tags || []).map(tag => h('li', { class: 'chip-tag' }, tag)))
-            : null)),
+              ...(sermon.tags || []).map(tag => tagChip(tag, { owner, removeTag: ctx.removeTag }, 'chip-tag')))
+            : null,
+          scriptureEditor(ctx, owner))),
       editor
         ? h('div', { class: 'detail-actions' },
           sermon.archived_at ? null : h('button', { type: 'button', class: 'btn btn-primary', 'data-action': 'log', onclick: ctx.logPreaching }, lineIcon('plus', 16), 'Add preaching'),
@@ -202,6 +224,7 @@ export function sermonPage(ctx) {
   if (isThemed(ctx.layout)) return themedSermonPage(ctx, { editor, history });
 
   const cover = coverFor(sermon);
+  const owner = isOwner(role);
   return h('article', { class: 'detail', 'data-view': 'sermon-detail' },
     breadcrumb(ctx),
     h('header', { class: `detail-head cover-${cover.palette}` },
@@ -211,7 +234,8 @@ export function sermonPage(ctx) {
         sermon.archived_at ? h('p', null, h('span', { class: 'pill pill-warn' }, 'Archived')) : null,
         h('ul', { class: 'chips', 'aria-label': 'Scripture and tags' },
           ...(sermon.scripture_references || []).map(ref => h('li', { class: 'chip chip-ref' }, ref)),
-          ...(sermon.tags || []).map(tag => h('li', { class: 'chip' }, tag)))),
+          ...(sermon.tags || []).map(tag => tagChip(tag, { owner, removeTag: ctx.removeTag }, 'chip'))),
+        scriptureEditor(ctx, owner)),
       editor
         ? h('div', { class: 'detail-actions' },
           h('button', { type: 'button', class: 'btn', 'data-action': 'edit', onclick: ctx.edit }, 'Edit'),

@@ -190,6 +190,11 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .detail-titles h1 { font-family: var(--serif); font-weight: 500; font-size: clamp(28px, 4vw, 46px); letter-spacing: -1.3px; line-height: 1.1; overflow-wrap: anywhere; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 650; background: #ffffffb3; color: #26392c; border: 1px solid #ffffff80; overflow-wrap: anywhere; }
+.chip-remove { display: inline-flex; align-items: center; justify-content: center; margin-left: 6px; padding: 2px; min-width: 20px; min-height: 20px; border: 0; border-radius: 999px; background: transparent; color: inherit; cursor: pointer; vertical-align: middle; }
+.chip-remove:hover, .chip-remove:focus-visible { background: #26392c26; }
+.chip-remove:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.scripture-edit { margin-top: 6px; }
+.notes-pending-error { display: block; color: #8a1c1c; font-size: 12.5px; overflow-wrap: anywhere; }
 .chip:not(.chip-ref) { font-weight: 500; border-style: dashed; border-color: #26392c80; }
 .detail-actions { display: flex; gap: 8px; flex-wrap: wrap; align-content: start; }
 .view-only { font-size: 12.5px; font-weight: 650; background: #ffffffb3; color: var(--ink); padding: 6px 12px; border-radius: 999px; align-self: start; }

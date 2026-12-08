@@ -9,8 +9,9 @@ import {
   LIBRARY_HREF, libraryHref, parseRoute, hrefFor, locationHref, sermonHref, notesHref, cleanQuery, hasLibraryView, hasSearchScope
 } from './router.js';
 import { createPrefs } from './prefs.js';
+import { plural } from './format.js';
 import { summarise } from './library-model.js';
-import { DEFAULT_LOCATION_SORT, NO_FILTERS, NO_LOCATION_ID, emptyFallback, fallbackLocation, sortEventsNewest } from './locations-model.js';
+import { DEFAULT_LOCATION_SORT, NO_FILTERS, NO_LOCATION_ID, emptyFallback, fallbackLocation } from './locations-model.js';
 import { mostRecentSunday } from './add-preaching-model.js';
 import { header, workspaceBar } from './views/shell.js';
 import { hideTip } from './tooltip.js';
@@ -24,9 +25,9 @@ import { shapeSearch, stagesFor } from './search-model.js';
 import { settingsPage } from './views/settings.js';
 import { joinForm } from './views/join.js';
 import { loadingState, emptyState, errorState, deniedState } from './views/states.js';
-import { canEdit } from './permissions.js';
+import { canEdit, isOwner } from './permissions.js';
 import {
-  addPreachingDialog, confirmArchiveDialog, editEventDialog, editSermonDialog, locationDialog, mergeSermonDialog,
+  addPreachingDialog, confirmArchiveDialog, editEventDialog, editScriptureDialog, editSermonDialog, locationDialog, mergeSermonDialog,
   mergeLocationDialog, newDraftDialog, newWorkspaceDialog, workspaceNameError, workspaceNameField
 } from './views/dialogs.js';
 
@@ -428,33 +429,24 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     render();
   };
 
-  function latestPlaceId() {
-    for (const event of sortEventsNewest(state.events)) {
-      if (event.place_id && state.places.some(p => p.id === event.place_id)) return event.place_id;
-    }
-    return null;
-  }
-
   function openAddPreaching({ placeId = null, sermonId = null, date = null, features: overrideFeatures = null, initialNotes = [], moreDetailsOpen = false } = {}) {
     return addPreachingDialog({
       client,
       places: state.places,
-      sermons: state.items,
+      sermons: state.items, // first paint only: the dialog replaces it with the sermon-choices list as soon as that arrives
       defaultPlaceId: placeId,
-      lastPlaceId: latestPlaceId(),
       defaultSermonId: sermonId,
       defaultDate: date || mostRecentSunday(today()),
       features: overrideFeatures ?? state.features,
       initialNotes,
       moreDetailsOpen,
-      onPartial: refreshAndRender,
+      // The dialog was closed after the preaching was saved but with notes still waiting: say so, then refresh.
+      onPartial: async info => {
+        if (info?.notesFailed) toast(`Preaching saved, but ${plural(info.notesFailed, 'note')} did not upload. Add them again from the sermon.`);
+        await refreshAndRender();
+      },
       onSaved: async result => {
-        if (result?.pdfFailed) toast(`Preaching saved, but the PDF could not be uploaded. ${result.pdfFailed}`);
-        else if (result?.pdfLinkFailed) toast(`Preaching saved and the PDF was uploaded as a version, but it could not be linked to this preaching. ${result.pdfLinkFailed}`);
-        else if (result?.noteFailed) toast(`Preaching saved, but a note link could not be attached. ${result.noteFailed}`);
-        else if (result?.versionLinkFailed) toast(`Preaching saved and notes were attached as a version, but the version could not be linked to this preaching. ${result.versionLinkFailed}`);
-        else if (result?.prototypeNotesSkipped?.length) toast('Preaching saved. Word (.docx) and pasted notes are preview-only right now.');
-        else toast('Preaching saved.');
+        toast(result?.notesAdded ? `Preaching saved with ${plural(result.notesAdded, 'note')}.` : 'Preaching saved.');
         await refreshLibrary();
         if (result?.sermonId) {
           const current = currentRoute();
@@ -547,13 +539,21 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       notes: route.tab === 'notes' ? notesView(route, sermon) : null,
       edit: () => editSermonDialog({ client, sermon, onSaved: done('Changes saved.') }),
       logPreaching: () => openAddPreaching({ placeId: route.loc || null, sermonId: sermon.id }),
+      // Owners only: drop a generated tag, or correct the detected Scripture. Both send just their own field.
+      removeTag: isOwner(state.role) ? async tag => {
+        try {
+          await client.updateSermon(sermon.id, { tags: (sermon.tags || []).filter(t => t !== tag) });
+        } catch (error) { toast(describeError(error)); return; }
+        await done(`Tag “${tag}” removed.`)();
+      } : null,
+      editScripture: isOwner(state.role) ? () => editScriptureDialog({ client, sermon, onSaved: done('Scripture saved.') }) : null,
       editEvent: event => editEventDialog({
         client, event, places: state.places, versions: sermon.versions || [],
         onSaved: done('Preaching updated.')
       }),
       mergeSermon: canEdit(state.role) ? () => mergeSermonDialog({
         client, sermon, places: state.places,
-        others: state.items.filter(s => s.id !== sermon.id && !s.archived_at),
+        others: state.items.filter(s => s.id !== sermon.id && !s.archived_at), // first paint only, replaced by sermon-choices
         onDone: async merged => {
           const survivor = merged?.target;
           toast(survivor ? `Merged into “${survivor.title}”.` : 'Sermons merged.');

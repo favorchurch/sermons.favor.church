@@ -26,6 +26,21 @@ export function findNearExactMatch(typedTitle, sermons = [], { dismissedIds = nu
   return candidates[0];
 }
 
+/** The church's calendar: Rock and the pilot workspace both run on Manila time, whatever the browser's zone is. */
+export const CHURCH_TIME_ZONE = 'Asia/Manila';
+
+/** The calendar day (YYYY-MM-DD) it is in Asia/Manila at `now`. */
+export function manilaToday(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: CHURCH_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
+  const part = type => parts.find(p => p.type === type).value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
+/** Date prefill for Add preaching: the most recent Sunday in Asia/Manila (today when today is Sunday). */
+export function defaultPreachingDate(now = new Date()) {
+  return mostRecentSunday(manilaToday(now));
+}
+
 /** Most recent Sunday on or before `day` (YYYY-MM-DD). Falls back to `day` if invalid. */
 export function mostRecentSunday(day) {
   const parsed = parseDay(day);

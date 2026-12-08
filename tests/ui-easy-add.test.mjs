@@ -14,7 +14,9 @@ const J = path => join(root, 'public/assets/js', path);
 const {
   findNearExactMatch,
   formatNoteEntrySummary,
+  defaultPreachingDate,
   isNearExactMatch,
+  manilaToday,
   mostRecentSunday,
   normalizeTitle,
   parseGoogleDocInput,
@@ -27,6 +29,7 @@ const {
 const { rankSermons, sermonRowMeta } = await import(J('sermon-picker-model.js'));
 const { createApi } = await import(J('api.js'));
 const { createApp } = await import(J('app.js'));
+const { hrefFor, sermonHref } = await import(J('router.js'));
 const { createSermonPicker } = await import(J('views/sermon-picker.js'));
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 10));
@@ -40,7 +43,7 @@ async function until(predicate, label = 'condition') {
 
 function realApi(f, actor) {
   return createApi({
-    fetchImpl: (path, init = {}) => handleRequest(new Request(origin + path, {
+    fetchImpl: (path, init = {}) => (f.requests ??= []).push(`${init.method || 'GET'} ${path}`) && handleRequest(new Request(origin + path, {
       method: init.method || 'GET',
       headers: { ...init.headers, cookie: `${SESSION_COOKIE}=${f.tokens[actor]}`, ...(['GET', 'HEAD'].includes(init.method || 'GET') ? {} : { origin }) },
       body: init.body
@@ -244,6 +247,8 @@ test('shared sermon picker implements combobox/listbox/aria-activedescendant and
 test('Add preaching: layout order, auto-link + Different sermon, More details collapsed, no Scripture/Create-new, and 5 note kinds', async () => {
   const f = await fixture();
   try {
+    // This person's own last preaching was at Harbor Chapel: that is what the form prefills.
+    assert.equal((await f.call('POST', f.w(`/sermons/${ids.sermon1}/events`), 'editor', { preached_on: '2025-05-04', place_id: ids.place1 })).status, 201);
     const dom = await mountApp(f, 'editor', { hash: '#/library', today: '2026-12-08' });
     one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
     const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
@@ -267,9 +272,11 @@ test('Add preaching: layout order, auto-link + Different sermon, More details co
     assert.ok(one(details, e => e.getAttribute('name') === 'occasion'));
     assert.ok(one(details, e => e.getAttribute('name') === 'date_precision'));
 
-    // Prefilled location (most recent event at Harbor Chapel) and date (most recent Sunday = 2026-12-06)
-    assert.equal(one(dialog, e => e.getAttribute('name') === 'place_id').value, ids.place1);
+    // Prefilled date (most recent Sunday = 2026-12-06) at once, and the last-used location once the server has answered
     assert.equal(one(dialog, e => e.getAttribute('name') === 'preached_on').value, '2026-12-06');
+    await until(() => one(dialog, e => e.getAttribute('name') === 'place_id').value === ids.place1, 'last-used location prefilled');
+    assert.equal(one(dialog, e => e.hasAttribute('data-location-picker')).value, 'Harbor Chapel');
+    assert.ok(f.requests.some(r => r === `GET /api/workspaces/${ids.w1}/places/last-used`), 'read from the server, not browser storage');
 
     // Disabled Drive & Docs when feature config is off (even clicking programmatically adds nothing)
     const gdocInput = one(dialog, e => e.getAttribute('name') === 'google_doc_url');
@@ -286,10 +293,15 @@ test('Add preaching: layout order, auto-link + Different sermon, More details co
 
     // Auto-link on typo + saved-notes hint + Different sermon keeps dismissed across typing; title mode Enter keeps typed text
     const titleInput = one(dialog, e => e.getAttribute('name') === 'title');
-    titleInput.value = 'Alpha Hpoe Sermon';
-    titleInput.dispatch('input');
     const banner = one(dialog, e => e.hasAttribute('data-adding-to'));
     const savedHint = one(dialog, e => e.hasAttribute('data-saved-notes-hint'));
+    // The sermons to match come from the sermon-choices endpoint, so typing waits for them if it must.
+    await until(() => {
+      titleInput.value = 'Alpha Hpoe Sermon';
+      titleInput.dispatch('input');
+      return !banner.hasAttribute('hidden');
+    }, 'sermon choices loaded and typo matched');
+    assert.ok(f.requests.some(r => r.startsWith(`GET /api/workspaces/${ids.w1}/sermon-choices`)));
     assert.equal(banner.hasAttribute('hidden'), false);
     assert.match(textOf(banner), /Adding to:\s*Alpha Hope Sermon/);
     assert.equal(savedHint.hasAttribute('hidden'), false);
@@ -320,6 +332,8 @@ test('Add preaching: layout order, auto-link + Different sermon, More details co
       async get(k) { return this.data.get(k) || null; },
       async delete(k) { this.data.delete(k); }
     };
+    f.env.GOOGLE_DOCS_NOTES = 'true';
+    f.env.GOOGLE_DRIVE_NOTES = 'true';
     const domOn = await mountApp(f, 'editor', {
       hash: '#/library',
       today: '2026-12-08',
@@ -353,13 +367,17 @@ test('Add preaching: layout order, auto-link + Different sermon, More details co
     all(dlg, e => e.getAttribute('data-action') === 'remove-note')[1].dispatch('click');
     assert.equal(all(dlg, e => e.hasClass('notes-pending-item')).length, 5, 'remove-before-save works');
     one(dlg, e => e.tag === 'form').dispatch('submit');
-    await until(() => !dlg.open && /preview-only right now/.test(textOf(domOn.toast)), 'form saved with PDF, 2 Google Docs, Drive, and preview notes notice');
+    await until(() => !dlg.open && /Preaching saved with 5 notes/.test(textOf(domOn.toast)), 'form saved, then its 5 notes uploaded');
     await until(() => domOn.app.state.phase === 'ready' && /All Notes Preaching/.test(textOf(domOn.root)), 'detail settled after save');
     const createdSermon = f.db.query("SELECT id FROM sermons WHERE title = 'All Notes Preaching'")[0];
     assert.ok(createdSermon, 'new sermon created');
-    const createdVersions = f.db.query('SELECT label, source_type, google_document_id FROM sermon_versions WHERE sermon_id = ? ORDER BY created_at, id', [createdSermon.id]);
-    assert.equal(createdVersions.length, 4, 'PDF + 2 Google Docs + Drive saved with unique labels without 409');
-    assert.match(textOf(domOn.toast), /preview-only right now/);
+    const createdEvent = f.db.query('SELECT id FROM preaching_events WHERE sermon_id = ?', [createdSermon.id]);
+    assert.equal(createdEvent.length, 1);
+    const saved = f.db.query('SELECT kind, label, google_document_id FROM preaching_notes WHERE event_id = ? ORDER BY created_at, rowid', [createdEvent[0].id]);
+    assert.deepEqual(saved.map(n => n.kind), ['pdf', 'text', 'google_doc', 'google_doc', 'drive'], 'every kind is a note on the preaching, in the order added');
+    assert.deepEqual(saved.map(n => n.label).slice(0, 2), ['handout.pdf', 'Pasted notes']);
+    assert.equal(saved[4].google_document_id, '1AbCdEfGhIjKlMnOpQr');
+    assert.equal(f.db.query('SELECT COUNT(*) AS n FROM sermon_versions WHERE sermon_id = ?', [createdSermon.id])[0].n, 0, 'notes are not versions any more');
   } finally {
     f.db.close();
     delete globalThis.document;
@@ -433,8 +451,11 @@ test('Edge regressions: titlePicker clear syncs banner, locationPicker blur reve
 
     // Picking an option in title mode then clicking clear (x) hides "Adding to:" banner
     const titleInput = one(dialog, e => e.getAttribute('name') === 'title');
-    titleInput.value = 'Alpha';
-    titleInput.dispatch('input');
+    await until(() => {
+      titleInput.value = 'Alpha';
+      titleInput.dispatch('input');
+      return all(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).length === 1;
+    }, 'sermon choices loaded');
     one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).dispatch('click');
     const banner = one(dialog, e => e.hasAttribute('data-adding-to'));
     assert.equal(banner.hasAttribute('hidden'), false);
@@ -479,4 +500,301 @@ test('CSS specificity and responsive rules for Add preaching dialogs', () => {
   assert.match(appCss, /\.dialog \.add-context-row\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/, 'mobile dialog context row stacks cleanly');
   assert.match(otherCss, /html\[data-layout="a"\] \.dialog \.notes-btn,\s*html\[data-layout="c"\] \.dialog \.notes-btn\b/, 'other.css scopes .notes-btn inside .dialog to beat generic button padding');
   assert.match(otherCss, /html\[data-layout="a"\] \.dialog \.combo-control \.combo-input,\s*html\[data-layout="c"\] \.dialog \.combo-control \.combo-input\b/, 'other.css keeps combo right clear-button room inside .dialog');
+});
+
+
+// ---------------------------------------------------------------- wired to the real APIs
+
+const openAdd = (dom, { hash = null } = {}) => {
+  if (hash) dom.go(hash);
+  one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
+  return one(dom.document.body, e => e.tag === 'dialog' && e.open);
+};
+const submitForm = dialog => one(dialog, e => e.tag === 'form').dispatch('submit');
+const field = (dialog, name) => one(dialog, e => e.getAttribute('name') === name);
+/** The save has finished its follow-up: the app is on the sermon's own page (a route change would close the next dialog). */
+const landed = (dom, sermonId) => until(() => dom.hash().includes(sermonId) && /Preaching history/.test(textOf(dom.root)), 'landed on the sermon page');
+const sermonCount = f => f.db.query('SELECT COUNT(*) AS n FROM sermons WHERE workspace_id = ?', [ids.w1])[0].n;
+
+test('Add preaching: an auto-linked title attaches to that sermon, no match creates one, and Different sermon reverts to create-or-pick', async () => {
+  const f = await fixture();
+  try {
+    const dom = await mountApp(f, 'editor', { hash: '#/library', today: '2026-12-08' });
+
+    // 1. A near-exact title links to the existing sermon: its preaching is added there and no sermon is created.
+    let dialog = openAdd(dom);
+    const banner = () => one(dialog, e => e.hasAttribute('data-adding-to'));
+    await until(() => {
+      field(dialog, 'title').value = 'Alpha Hpoe Sermon';
+      field(dialog, 'title').dispatch('input');
+      return !banner().hasAttribute('hidden');
+    }, 'auto-link');
+    submitForm(dialog);
+    await until(() => !dialog.open && /Preaching saved\./.test(textOf(dom.toast)), 'linked save');
+    assert.equal(sermonCount(f), 1, 'a linked title never creates a sermon');
+    const linked = f.db.query('SELECT sermon_id, preached_on, date_precision FROM preaching_events WHERE preached_on = ?', ['2026-12-06']);
+    assert.deepEqual(linked.map(r => ({ ...r })), [{ sermon_id: ids.sermon1, preached_on: '2026-12-06', date_precision: 'exact' }]);
+
+    // 2. A title with no match creates the sermon and attaches the preaching to it.
+    await landed(dom, ids.sermon1);
+    dialog = openAdd(dom, { hash: '#/library' });
+    await until(() => f.requests.filter(r => r.includes('/sermon-choices')).length >= 2, 'choices requested');
+    field(dialog, 'title').value = 'Brand New Message';
+    field(dialog, 'title').dispatch('input');
+    assert.equal(banner().hasAttribute('hidden'), true);
+    submitForm(dialog);
+    await until(() => !dialog.open && sermonCount(f) === 2, 'created save');
+    const created = f.db.query("SELECT id FROM sermons WHERE title = 'Brand New Message'")[0];
+    assert.equal(f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE sermon_id = ?', [created.id])[0].n, 1);
+
+    // 3. Different sermon drops the auto-link: saving creates a sermon with the typed title instead of attaching.
+    await landed(dom, created.id);
+    dialog = openAdd(dom, { hash: '#/library' });
+    await until(() => {
+      field(dialog, 'title').value = 'Alpha Hope Sermon';
+      field(dialog, 'title').dispatch('input');
+      return !banner().hasAttribute('hidden');
+    }, 'auto-link again');
+    one(dialog, e => e.getAttribute('data-action') === 'clear-sermon-link').dispatch('click');
+    assert.equal(banner().hasAttribute('hidden'), true);
+    submitForm(dialog);
+    await until(() => !dialog.open && sermonCount(f) === 3, 'different sermon save');
+    const twins = f.db.query("SELECT id FROM sermons WHERE title = 'Alpha Hope Sermon' ORDER BY created_at, rowid");
+    assert.equal(twins.length, 2);
+    const newTwin = twins.find(s => s.id !== ids.sermon1);
+    assert.equal(f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE sermon_id = ?', [newTwin.id])[0].n, 1, 'the preaching went to the new sermon');
+    assert.equal(f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE sermon_id = ?', [ids.sermon1])[0].n, 2, 'and not to the one that was dismissed');
+    await landed(dom, newTwin.id);
+  } finally {
+    f.db.close();
+    delete globalThis.document;
+  }
+});
+
+test('Add preaching: a note that fails keeps the preaching, names the note, and Retry uploads only what is left', async () => {
+  const f = await fixture();
+  try {
+    f.env.PRIVATE_PDFS = { data: new Map(), async head(k) { return this.data.has(k) ? { key: k } : null; }, async put(k, v) { this.data.set(k, v); }, async get(k) { return this.data.get(k) || null; }, async delete(k) { this.data.delete(k); } };
+    // The page believes Google Docs is on, but the server has it switched off, so the link note is refused.
+    const dom = await mountApp(f, 'editor', { hash: '#/library', today: '2026-12-08', features: { googleDocs: true, googleDrive: false } });
+    const dialog = openAdd(dom);
+    field(dialog, 'title').value = 'Retry Notes Sunday';
+    one(dialog, e => e.getAttribute('data-action') === 'toggle-paste-note').dispatch('click');
+    field(dialog, 'pasted_notes_draft').value = 'Opening outline.';
+    one(dialog, e => e.getAttribute('data-action') === 'commit-paste-note').dispatch('click');
+    const link = field(dialog, 'google_doc_url');
+    link.value = 'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQr2/edit';
+    one(dialog, e => e.getAttribute('data-action') === 'add-gdoc-note').dispatch('click');
+    assert.equal(all(dialog, e => e.hasClass('notes-pending-item')).length, 2);
+
+    submitForm(dialog);
+    const submit = one(dialog, e => e.getAttribute('data-action') === 'submit');
+    await until(() => /Retry failed notes/.test(textOf(submit)), 'retry offered');
+    assert.equal(dialog.open, true, 'the dialog stays open so the failure can be seen');
+    const errorBox = one(dialog, e => e.hasClass('form-error'));
+    assert.match(textOf(errorBox), /Preaching saved\. 1 note could not be uploaded: Google Doc \(Google Docs and Drive notes are not set up/);
+    const failedItem = one(dialog, e => e.hasClass('notes-pending-item'));
+    assert.equal(all(dialog, e => e.hasClass('notes-pending-item')).length, 1, 'the pasted note went up and left the list');
+    assert.match(textOf(failedItem), /Google Doc/);
+    assert.match(textOf(one(failedItem, e => e.hasAttribute('data-note-error'))), /Not uploaded: .*not set up/);
+    const eventsAfterFirst = f.db.query('SELECT id FROM preaching_events WHERE preached_on = ?', ['2026-12-06']);
+    assert.equal(eventsAfterFirst.length, 1, 'the preaching exists');
+    assert.equal(f.db.query('SELECT kind FROM preaching_notes WHERE event_id = ?', [eventsAfterFirst[0].id]).length, 1);
+    assert.equal(field(dialog, 'title').hasAttribute('disabled'), true, 'the preaching fields are locked once it is saved');
+    assert.equal(field(dialog, 'preached_on').hasAttribute('disabled'), true);
+
+    // Retry while it still fails: nothing is logged or uploaded twice.
+    submitForm(dialog);
+    await until(() => !submit.hasAttribute('disabled') && /not set up/.test(textOf(errorBox)), 'second failure shown');
+    assert.equal(f.db.query('SELECT id FROM preaching_events WHERE preached_on = ?', ['2026-12-06']).length, 1, 'retry never logs the preaching again');
+    assert.equal(sermonCount(f), 2, 'and never creates a second sermon');
+    assert.equal(f.db.query('SELECT kind FROM preaching_notes WHERE event_id = ?', [eventsAfterFirst[0].id]).length, 1);
+
+    // The server is fixed: Retry uploads the one note that was left, and the dialog closes.
+    f.env.GOOGLE_DOCS_NOTES = 'true';
+    submitForm(dialog);
+    await until(() => !dialog.open && /Preaching saved with 2 notes\./.test(textOf(dom.toast)), 'retry succeeded: the earlier note and this one');
+    assert.deepEqual(f.db.query('SELECT kind FROM preaching_notes WHERE event_id = ? ORDER BY created_at, rowid', [eventsAfterFirst[0].id]).map(n => n.kind), ['text', 'google_doc']);
+    assert.equal(f.db.query('SELECT id FROM preaching_events WHERE preached_on = ?', ['2026-12-06']).length, 1);
+    await landed(dom, f.db.query("SELECT id FROM sermons WHERE title = 'Retry Notes Sunday'")[0].id);
+  } finally {
+    f.db.close();
+    delete globalThis.document;
+  }
+});
+
+test('Add preaching: removing the failed note turns Retry into Finish, and closing early reports the missing note', async () => {
+  const f = await fixture();
+  try {
+    f.env.PRIVATE_PDFS = { data: new Map(), async head(k) { return this.data.has(k) ? { key: k } : null; }, async put(k, v) { this.data.set(k, v); }, async get(k) { return this.data.get(k) || null; }, async delete(k) { this.data.delete(k); } };
+    const docx = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    const attachBadDocx = dialog => {
+      const input = field(dialog, 'docx');
+      input.files = [new File(['this is not a zip file'], 'draft.docx', { type: docx })];
+      input.dispatch('change');
+    };
+    const dom = await mountApp(f, 'editor', { hash: '#/library', today: '2026-12-08' });
+
+    let dialog = openAdd(dom);
+    field(dialog, 'title').value = 'Finish Sunday';
+    attachBadDocx(dialog);
+    submitForm(dialog);
+    let submit = one(dialog, e => e.getAttribute('data-action') === 'submit');
+    await until(() => /Retry failed notes/.test(textOf(submit)), 'docx refused');
+    assert.match(textOf(one(dialog, e => e.hasClass('form-error'))), /draft\.docx \(That file is not a Word \(\.docx\) document\./);
+    one(dialog, e => e.getAttribute('data-action') === 'remove-note').dispatch('click');
+    assert.equal(all(dialog, e => e.hasClass('notes-pending-item')).length, 0);
+    assert.match(textOf(submit), /Finish/);
+    submitForm(dialog);
+    await until(() => !dialog.open && /Preaching saved\./.test(textOf(dom.toast)), 'finished with no notes');
+    assert.equal(f.db.query('SELECT COUNT(*) AS n FROM preaching_notes').map(r => r.n)[0], 0);
+    assert.equal(f.db.query('SELECT id FROM preaching_events WHERE preached_on = ?', ['2026-12-06']).length, 1);
+    await landed(dom, f.db.query("SELECT id FROM sermons WHERE title = 'Finish Sunday'")[0].id);
+
+    // Closing with the note still waiting keeps the preaching and says that the note did not upload.
+    dialog = openAdd(dom, { hash: '#/library' });
+    field(dialog, 'title').value = 'Closed Early Sunday';
+    attachBadDocx(dialog);
+    submitForm(dialog);
+    submit = one(dialog, e => e.getAttribute('data-action') === 'submit');
+    await until(() => /Retry failed notes/.test(textOf(submit)), 'docx refused again');
+    one(dialog, e => e.getAttribute('data-action') === 'cancel').dispatch('click');
+    await until(() => /1 note did not upload/.test(textOf(dom.toast)), 'early close reported');
+    assert.equal(f.db.query("SELECT COUNT(*) AS n FROM sermons WHERE title = 'Closed Early Sunday'")[0].n, 1, 'the preaching and its sermon are kept');
+    await settle(); await settle(); await settle(); // the refresh that follows the close
+  } finally {
+    f.db.close();
+    delete globalThis.document;
+  }
+});
+
+test('Add preaching: the last-used location fills in unless a place is given or the person has already chosen one', async () => {
+  const f = await fixture();
+  try {
+    assert.equal((await f.call('POST', f.w(`/sermons/${ids.sermon1}/events`), 'editor', { preached_on: '2025-05-04', place_id: ids.place1 })).status, 201);
+    const dom = await mountApp(f, 'editor', { hash: '#/library', today: '2026-12-08' });
+
+    // The person picks No location before the server's answer arrives: their choice stands.
+    let dialog = openAdd(dom);
+    one(one(dialog, e => e.hasAttribute('data-location-picker')).parent.parent.parent, e => e.hasClass('combo-clear')).dispatch('click');
+    await settle(); await settle(); await settle();
+    assert.equal(field(dialog, 'place_id').value, '', 'a choice made first is never overwritten');
+    one(dialog, e => e.getAttribute('data-action') === 'cancel').dispatch('click');
+
+    // An explicit No location context is respected, and the server is not even asked.
+    const before = f.requests.filter(r => r.includes('/places/last-used')).length;
+    dialog = openAdd(dom, { hash: '#/locations/none' });
+    await settle(); await settle();
+    assert.equal(field(dialog, 'place_id').value, '');
+    assert.equal(f.requests.filter(r => r.includes('/places/last-used')).length, before);
+    one(dialog, e => e.getAttribute('data-action') === 'cancel').dispatch('click');
+
+    // Another person with no history of their own gets no prefill.
+    const other = await mountApp(f, 'admin', { hash: '#/library', today: '2026-12-08' });
+    dialog = openAdd(other);
+    await settle(); await settle(); await settle();
+    assert.equal(field(dialog, 'place_id').value, '', 'last-used is per person');
+  } finally {
+    f.db.close();
+    delete globalThis.document;
+  }
+});
+
+test('the date prefill is the most recent Sunday in Asia/Manila: Sunday itself, mid-week, and across midnight in Manila', () => {
+  const at = iso => new Date(iso);
+  assert.equal(defaultPreachingDate(at('2026-12-06T04:00:00Z')), '2026-12-06', 'Sunday itself (noon in Manila)');
+  assert.equal(defaultPreachingDate(at('2026-12-09T10:00:00Z')), '2026-12-06', 'mid-week (Wednesday)');
+  assert.equal(defaultPreachingDate(at('2026-12-10T02:00:00Z')), '2026-12-06', 'Thursday');
+  assert.equal(defaultPreachingDate(at('2026-12-12T15:59:59Z')), '2026-12-06', 'Saturday 23:59:59 in Manila is still the previous Sunday');
+  assert.equal(defaultPreachingDate(at('2026-12-12T16:00:00Z')), '2026-12-13', 'Sunday 00:00 in Manila is already Sunday');
+  assert.equal(defaultPreachingDate(at('2026-12-05T17:00:00Z')), '2026-12-06', 'still Saturday in UTC, already Sunday in Manila');
+  assert.equal(defaultPreachingDate(at('2026-12-06T15:59:59Z')), '2026-12-06', 'Sunday 23:59:59 in Manila');
+  assert.equal(defaultPreachingDate(at('2026-12-06T16:00:00Z')), '2026-12-06', 'Monday 00:00 in Manila goes back to that Sunday');
+  assert.equal(manilaToday(at('2026-12-31T16:00:00Z')), '2027-01-01', 'across the new year');
+  assert.equal(defaultPreachingDate(at('2027-01-02T00:00:00Z')), '2026-12-27', 'the Sunday may be in the previous year');
+  const main = readFileSync(J('main.js'), 'utf8');
+  assert.match(main, /today: \(\) => manilaToday\(\)/, 'the app clock is the Manila day, not the browser\'s');
+  assert.doesNotMatch(main, /localToday/);
+});
+
+test('every sermon chooser reads the sermon-choices endpoint: Merge into lists a sermon the library had not loaded', async () => {
+  const f = await fixture();
+  try {
+    const dom = await mountApp(f, 'editor', { hash: sermonHref(ids.sermon1), today: '2026-12-08' });
+    await until(() => dom.app.state.phase === 'ready' && all(dom.root, e => e.getAttribute('data-action') === 'merge-sermon').length === 1, 'sermon page');
+    const extra = 'c0000000-0000-4000-8000-0000000000c9';
+    f.db.execute('INSERT INTO sermons(id,workspace_id,title) VALUES (?,?,?)', [extra, ids.w1, 'Added After Load']);
+    assert.ok(!dom.app.state.items.some(s => s.id === extra), 'the library list does not have it');
+    one(dom.root, e => e.getAttribute('data-action') === 'merge-sermon').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    const input = one(dialog, e => e.getAttribute('data-sermon-picker') === 'choose');
+    await until(() => {
+      input.dispatch('focus');
+      return all(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === extra).length === 1;
+    }, 'merge candidates loaded from sermon-choices');
+    assert.ok(f.requests.some(r => r.startsWith(`GET /api/workspaces/${ids.w1}/sermon-choices`)));
+    assert.equal(all(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).length, 0, 'the sermon being merged is never offered');
+  } finally {
+    f.db.close();
+    delete globalThis.document;
+  }
+});
+
+for (const layout of ['a', 'original']) {
+  test(`sermon page (${layout}): owners see a remove control on generated tags and can edit detected Scripture; everyone else cannot`, async () => {
+    const f = await fixture();
+    try {
+      f.db.execute('UPDATE sermons SET tags_json = ? WHERE id = ?', [JSON.stringify(['grace', 'hope']), ids.sermon1]);
+      const open = async actor => {
+        const dom = await mountApp(f, actor, { hash: sermonHref(ids.sermon1), today: '2026-12-08', layout });
+        await until(() => dom.app.state.phase === 'ready' && /Alpha Hope Sermon/.test(textOf(dom.root)), 'sermon page');
+        return dom;
+      };
+      for (const actor of ['editor', 'admin', 'viewer']) {
+        const dom = await open(actor);
+        assert.equal(all(dom.root, e => e.getAttribute('data-action') === 'remove-tag').length, 0, `${actor}: no remove control`);
+        assert.equal(all(dom.root, e => e.getAttribute('data-action') === 'edit-scripture').length, 0, `${actor}: no Scripture editor`);
+        assert.match(textOf(dom.root), /grace/, `${actor} still sees the tags`);
+      }
+
+      const dom = await open('owner');
+      assert.deepEqual(all(dom.root, e => e.getAttribute('data-action') === 'remove-tag').map(e => e.getAttribute('aria-label')), ['Remove tag grace', 'Remove tag hope']);
+      one(dom.root, e => e.getAttribute('data-action') === 'remove-tag' && e.getAttribute('data-tag') === 'grace').dispatch('click');
+      await until(() => /Tag “grace” removed/.test(textOf(dom.toast)) && !/grace/.test(textOf(dom.root)), 'tag removed');
+      assert.deepEqual(JSON.parse(f.db.query('SELECT tags_json FROM sermons WHERE id = ?', [ids.sermon1])[0].tags_json), ['hope']);
+      assert.deepEqual(f.auditActions().slice(-1), ['sermon.update']);
+
+      one(dom.root, e => e.getAttribute('data-action') === 'edit-scripture').dispatch('click');
+      const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+      assert.equal(field(dialog, 'scripture_references').value, 'John 3:16');
+      field(dialog, 'scripture_references').value = 'Romans 8:1-4\nJohn 3:16';
+      submitForm(dialog);
+      await until(() => !dialog.open && /Romans 8:1-4/.test(textOf(dom.root)), 'Scripture saved');
+      assert.deepEqual(f.db.query('SELECT reference_text FROM sermon_scripture_refs WHERE sermon_id = ? ORDER BY position', [ids.sermon1]).map(r => r.reference_text), ['Romans 8:1-4', 'John 3:16']);
+      assert.deepEqual(JSON.parse(f.db.query('SELECT tags_json FROM sermons WHERE id = ?', [ids.sermon1])[0].tags_json), ['hope'], 'editing Scripture leaves the tags alone');
+    } finally {
+      f.db.close();
+      delete globalThis.document;
+    }
+  });
+}
+
+test('Docs & Privacy lists its sermons from the sermon-choices endpoint too', async () => {
+  const f = await fixture();
+  try {
+    const dom = await mountApp(f, 'editor', { hash: '#/library', today: '2026-12-08' });
+    const extra = 'c0000000-0000-4000-8000-0000000000c8';
+    f.db.execute('INSERT INTO sermons(id,workspace_id,title) VALUES (?,?,?)', [extra, ids.w1, 'Docs Only Newcomer']);
+    dom.go(hrefFor({ name: 'settings', section: 'docs' })); // the library list was loaded before the insert
+    assert.ok(!dom.app.state.items.some(s => s.id === extra));
+    const input = one(dom.root, e => e.getAttribute('data-sermon-picker') === 'choose');
+    await until(() => {
+      input.dispatch('focus');
+      return all(dom.root, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === extra).length === 1;
+    }, 'docs picker rows from sermon-choices');
+    assert.ok(f.requests.some(r => r.startsWith(`GET /api/workspaces/${ids.w1}/sermon-choices`)));
+  } finally {
+    f.db.close();
+    delete globalThis.document;
+  }
 });
