@@ -101,11 +101,12 @@ async function withFixture(run, flags = {}) {
     try { json = JSON.parse(new TextDecoder().decode(body)); } catch { /* binary */ }
     return { status: response.status, headers: response.headers, body, json };
   };
-  f.file = (actor, bytes, type, { event, label } = {}) => f.raw('POST', base(event) + (label ? '?label=' + encodeURIComponent(label) : ''), actor, bytes, { 'content-type': type });
+  f.file = (actor, bytes, type, { event, label, key } = {}) => f.raw('POST', base(event) + (label ? '?label=' + encodeURIComponent(label) : ''), actor, bytes,
+    { 'content-type': type, ...(key ? { 'idempotency-key': key } : {}) });
   f.pdf = (actor, text = 'Grace upon grace', opts) => f.file(actor, makePdf(text), 'application/pdf', opts);
   f.docx = (actor, bytes = makeDocx(), opts) => f.file(actor, bytes, DOCX_MIME, opts);
   f.text = (actor, text, opts) => f.file(actor, text, 'text/plain; charset=utf-8', opts);
-  f.link = (actor, body, event) => f.call('POST', base(event), actor, body);
+  f.link = (actor, body, event, key) => f.call('POST', base(event), actor, body, key ? { 'idempotency-key': key } : undefined);
   f.rows = () => f.db.query('SELECT * FROM preaching_notes ORDER BY created_at, rowid');
   f.audits = () => f.auditActions().filter(a => a.startsWith('note.'));
   const calls = [];
@@ -489,5 +490,116 @@ test('a storage error while cleaning up after a delete does not fail the delete'
     assert.equal(response.status, 200); assert.equal(response.json.files_removed, false);
     assert.equal(f.rows().length, 0);
     assert.equal(f.jobs.at(-1).action, 'deleted');
+  });
+});
+
+// ---- retry safety (Idempotency-Key) ---------------------------------------------------------------------------
+
+const KEY = 'pending-note-0001';
+const sends = {
+  pdf: (f, key, extra) => f.pdf('editor', 'same pdf', { key, ...extra }),
+  docx: (f, key, extra) => f.docx('editor', makeDocx(), { key, ...extra }),
+  text: (f, key, extra) => f.text('editor', 'same text', { key, ...extra }),
+  google_doc: (f, key) => f.link('editor', { kind: 'google_doc', google_document_id: DOC_ID }, undefined, key),
+  drive: (f, key) => f.link('editor', { kind: 'drive', google_document_id: FILE_ID }, undefined, key)
+};
+
+for (const [kind, send] of Object.entries(sends)) {
+  test('a retried ' + kind + ' note returns the original result and adds nothing', async () => {
+    await withFixture(async f => {
+      const first = await send(f, KEY);
+      assert.equal(first.status, 201);
+      assert.equal(first.headers.get('idempotent-replayed'), null);
+      const writes = { puts: f.bucket.puts.length, objects: f.bucket.objects.size, audits: f.auditActions().length, jobs: f.jobs.length };
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const again = await send(f, KEY);
+        assert.equal(again.status, 201);
+        assert.equal(again.headers.get('idempotent-replayed'), 'true');
+        assert.deepEqual(again.json, first.json, 'the original note, byte for byte');
+      }
+      assert.equal(f.rows().length, 1);
+      assert.deepEqual({ puts: f.bucket.puts.length, objects: f.bucket.objects.size, audits: f.auditActions().length, jobs: f.jobs.length }, writes, 'a replay writes, audits and enqueues nothing');
+      assert.ok(!JSON.stringify(first.json).includes(KEY), 'the key is not echoed in the note');
+    }, GOOGLE_ON);
+  });
+}
+
+test('a key reused for a different note is refused and adds nothing', async () => {
+  await withFixture(async f => {
+    assert.equal((await f.text('editor', 'first', { key: KEY, label: 'One' })).status, 201);
+    const writes = { puts: f.bucket.puts.length, audits: f.auditActions().length, jobs: f.jobs.length };
+    for (const other of [
+      f.text('editor', 'different text', { key: KEY, label: 'One' }), f.text('editor', 'first', { key: KEY, label: 'Two' }),
+      f.pdf('editor', 'a pdf', { key: KEY, label: 'One' }), f.link('editor', { kind: 'drive', google_document_id: FILE_ID, label: 'One' }, undefined, KEY)
+    ]) {
+      const response = await other;
+      assert.equal(response.status, 409); assert.equal(response.json.error, 'idempotency_key_reused');
+    }
+    assert.equal(f.rows().length, 1);
+    assert.deepEqual({ puts: f.bucket.puts.length, audits: f.auditActions().length, jobs: f.jobs.length }, writes);
+  }, GOOGLE_ON);
+});
+
+test('two requests with one key at the same moment add one note and both answer with it', async () => {
+  await withFixture(async f => {
+    for (const send of [sends.text, sends.pdf]) {
+      const key = 'race-' + send.name + '-key-1';
+      const [a, b] = await Promise.all([send(f, key), send(f, key)]);
+      assert.deepEqual([a.status, b.status], [201, 201]);
+      assert.equal(a.json.id, b.json.id);
+    }
+    assert.equal(f.rows().length, 2, 'one row per key');
+    assert.equal(f.auditActions().filter(a => a === 'note.create').length, 2);
+    const pdf = f.rows().find(r => r.kind === 'pdf');
+    assert.ok(f.bucket.objects.has(pdf.r2_object_key), 'the losing request does not remove the winner\'s file');
+    assert.equal((await f.raw('GET', f.base() + '/' + pdf.id + '/file', 'viewer')).status, 200);
+  });
+});
+
+test('keys are per preaching, per note and end with the note', async () => {
+  await withFixture(async f => {
+    const otherEvent = 'f0000000-0000-4000-8000-0000000000a9';
+    f.db.execute('INSERT INTO preaching_events(id,workspace_id,sermon_id,date_precision) VALUES (?,?,?,?)', [otherEvent, ids.w1, ids.sermon1, 'unknown']);
+    const a = await f.text('editor', 'same', { key: KEY });
+    const b = await f.text('editor', 'same', { key: KEY, event: otherEvent });
+    assert.notEqual(a.json.id, b.json.id, 'the same key on another preaching is another note');
+    const c = await f.text('editor', 'same', { key: 'pending-note-0002' });
+    assert.notEqual(a.json.id, c.json.id, 'a new key is a new note, even with identical content');
+    assert.equal((await f.call('DELETE', f.base() + '/' + a.json.id, 'editor')).status, 200);
+    const again = await f.text('editor', 'same', { key: KEY });
+    assert.equal(again.status, 201); assert.equal(again.headers.get('idempotent-replayed'), null);
+    assert.notEqual(again.json.id, a.json.id, 'after an explicit delete the key is free again');
+    assert.equal(f.rows().length, 3);
+  });
+});
+
+test('a retry still gets the original note when the preaching is full, a new note does not', async () => {
+  await withFixture(async f => {
+    for (let i = 0; i < MAX_NOTES_PER_EVENT - 1; i++) assert.equal((await f.text('editor', 'n' + i)).status, 201);
+    const last = await f.text('editor', 'last one', { key: KEY });
+    assert.equal(last.status, 201);
+    const again = await f.text('editor', 'last one', { key: KEY });
+    assert.equal(again.status, 201); assert.equal(again.json.id, last.json.id);
+    assert.equal((await f.text('editor', 'last one', { key: 'pending-note-0002' })).status, 409);
+    assert.equal(f.rows().length, MAX_NOTES_PER_EVENT);
+  });
+});
+
+test('a malformed Idempotency-Key is rejected before anything is stored', async () => {
+  await withFixture(async f => {
+    for (const key of ['short', 'has space in it', 'a'.repeat(129), 'semi;colon-key', 'ünïcode-key-0001']) {
+      const response = await f.raw('POST', f.base(), 'editor', 'x', { 'content-type': 'text/plain', 'idempotency-key': key });
+      assert.equal(response.status, 400, key);
+    }
+    NOTHING_STORED(f);
+  });
+});
+
+test('replays and conflicts follow the same authorization as a first write', async () => {
+  await withFixture(async f => {
+    assert.equal((await f.text('editor', 'mine', { key: KEY })).status, 201);
+    assert.equal((await f.text('viewer', 'mine', { key: KEY })).status, 403);
+    assert.equal((await f.text('outsider', 'mine', { key: KEY })).status, 404);
+    assert.equal((await f.text('editor', 'mine', { key: KEY, event: ids.event2 })).status, 404);
   });
 });

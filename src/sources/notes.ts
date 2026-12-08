@@ -8,7 +8,7 @@
  * feature is switched on; otherwise the request is refused with 409 before anything is stored.
  */
 import { reply, readBinding } from '../auth/security.ts';
-import { Conflict, Invalid, auditStatement, changes, line, notFound, optionalLine, readBody, type Ctx } from '../api/http.ts';
+import { Conflict, Invalid, auditStatement, changes, isUniqueViolation, line, notFound, optionalLine, readBody, type Ctx } from '../api/http.ts';
 import { googleDocumentId, sourceUrl } from '../api/sermons.ts';
 import { MAX_NOTE_CHARS } from '../search/index.ts';
 import { DOCX_MIME, MAX_DOCX_BYTES, extractDocxText, hasZipMagic } from './docx.ts';
@@ -56,6 +56,8 @@ const DEFAULT_LABEL: Record<NoteKind, string> = {
 };
 
 type NewNote = {
+  /** Content hash (files, text) that, with kind, label and link, identifies what a request meant to add. */
+  content?: string;
   kind: NoteKind; label: string; contentType: string | null; sizeBytes: number | null; chars: number | null;
   objectKey: string | null; documentId: string | null; url: string | null;
 };
@@ -97,12 +99,21 @@ async function storeFile(c: Ctx, key: string, bytes: Uint8Array, contentType: st
  *   text/plain                                  pasted text (optional ?label=)
  *   application/json                            {kind: 'google_doc' | 'drive', label?, url?, google_document_id?, source_url?}
  * Always appends one note. Nothing is stored when the request is refused.
+ *
+ * Retry safety: a client may send an `Idempotency-Key` header (8-128 of A-Z a-z 0-9 _ -), one fresh value per note it
+ * means to add, kept across retries of that note. If a note with that key already exists on this preaching, the request
+ * writes nothing (no file, row, audit entry or job) and answers 201 with the original note and `idempotent-replayed: true`.
+ * Reusing a key for a different note is refused with 409 `idempotency_key_reused`. A key lives as long as its note.
  */
 export async function createNote(c: Ctx): Promise<Response> {
   const eventId = await requireEvent(c);
   if (!eventId) return notFound();
   const type = mediaType(c.request);
+  const key = idempotencyKey(c.request);
   const id = crypto.randomUUID(), workspaceId = c.workspaceId;
+  // A retry of a note that was already stored needs no room: it adds nothing.
+  const prior = key ? await findByKey(c, eventId, key) : null;
+  const requireRoomUnlessReplay = () => (prior ? Promise.resolve() : requireRoom(c, eventId));
   const held: { text: string | null; file: Uint8Array | null } = { text: null, file: null };
   let note: NewNote;
 
@@ -130,7 +141,7 @@ export async function createNote(c: Ctx): Promise<Response> {
   } else if (type === 'application/pdf' || type === DOCX_MIME) {
     const kind: NoteKind = type === 'application/pdf' ? 'pdf' : 'docx';
     const label = optionalLine(c.url.searchParams.get('label'), 'label', 120) ?? DEFAULT_LABEL[kind];
-    await requireRoom(c, eventId);
+    await requireRoomUnlessReplay();
     const max = kind === 'pdf' ? MAX_PDF_BYTES : MAX_DOCX_BYTES;
     const bytes = await readCapped(c.request, max);
     if (!bytes) return reply(413, { error: 'too_large', max_bytes: max });
@@ -143,13 +154,12 @@ export async function createNote(c: Ctx): Promise<Response> {
       held.text = extracted.text;
       chars = extracted.text.length;
     }
-    const key = kind === 'pdf' ? pdfKey(workspaceId, await sha256Hex(bytes)) : docxKey(workspaceId, await sha256Hex(bytes));
-    await storeFile(c, key, bytes, type);
+    const hash = await sha256Hex(bytes);
     held.file = bytes;
-    note = { kind, label, contentType: type, sizeBytes: bytes.byteLength, chars, objectKey: key, documentId: null, url: null };
+    note = { kind, label, contentType: type, sizeBytes: bytes.byteLength, chars, objectKey: kind === 'pdf' ? pdfKey(workspaceId, hash) : docxKey(workspaceId, hash), documentId: null, url: null, content: hash };
   } else if (type === 'text/plain') {
     const label = optionalLine(c.url.searchParams.get('label'), 'label', 120) ?? DEFAULT_LABEL.text;
-    await requireRoom(c, eventId);
+    await requireRoomUnlessReplay();
     const bytes = await readCapped(c.request, MAX_TEXT_BYTES);
     if (!bytes) return reply(413, { error: 'too_large', max_chars: MAX_NOTE_CHARS });
     let raw: string;
@@ -158,10 +168,13 @@ export async function createNote(c: Ctx): Promise<Response> {
     if (!text) throw new Invalid('body', 'empty_text');
     if (text.length > MAX_NOTE_CHARS) return reply(413, { error: 'too_large', max_chars: MAX_NOTE_CHARS });
     held.text = text;
-    note = { kind: 'text', label, contentType: 'text/plain', sizeBytes: bytes.byteLength, chars: text.length, objectKey: null, documentId: null, url: null };
+    note = { kind: 'text', label, contentType: 'text/plain', sizeBytes: bytes.byteLength, chars: text.length, objectKey: null, documentId: null, url: null, content: await sha256Hex(new TextEncoder().encode(text)) };
   } else {
     return reply(415, { error: 'unsupported_media_type' });
   }
+
+  const fingerprint = key ? JSON.stringify([note.kind, note.label, note.content ?? note.documentId, note.url]) : null;
+  if (prior) return replay(prior, fingerprint);
 
   const textKey = noteTextKey(workspaceId, id);
   const undo = async () => {
@@ -169,21 +182,25 @@ export async function createNote(c: Ctx): Promise<Response> {
     await releaseObject(c, note.objectKey).catch(() => undefined);
   };
   try {
+    if (held.file) await storeFile(c, note.objectKey!, held.file, note.contentType!);
     if (held.text !== null) await c.env.PRIVATE_PDFS.put(textKey, held.text, { httpMetadata: { contentType: 'text/plain; charset=utf-8' } });
     // The room check is repeated inside the insert so concurrent requests cannot exceed the cap.
     const results = await c.env.DB.batch([
       c.env.DB.prepare(`INSERT INTO preaching_notes(id, workspace_id, event_id, kind, label, r2_object_key, content_type, size_bytes,
-          char_count, google_document_id, source_url, created_by_account_id)
-        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          char_count, google_document_id, source_url, created_by_account_id, idempotency_key, request_fingerprint)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         WHERE (SELECT COUNT(*) FROM preaching_notes WHERE workspace_id = ? AND event_id = ?) < ?`)
         .bind(id, workspaceId, eventId, note.kind, note.label, note.objectKey, note.contentType, note.sizeBytes, note.chars,
-          note.documentId, note.url, c.actorId, workspaceId, eventId, MAX_NOTES_PER_EVENT),
+          note.documentId, note.url, c.actorId, key, fingerprint, workspaceId, eventId, MAX_NOTES_PER_EVENT),
       auditStatement(c, 'note.create', 'preaching_note', id,
         { event_id: eventId, kind: note.kind, ...(note.sizeBytes !== null ? { bytes: note.sizeBytes } : {}), ...(note.chars !== null ? { characters: note.chars } : {}) }, true)
     ]);
     if (changes(results[0]) !== 1) throw new Conflict('too_many_notes');
   } catch (error) {
     await undo();
+    // Two requests with one key raced and the other's insert won: answer as a retry of it.
+    const winner = key && isUniqueViolation(error) ? await findByKey(c, eventId, key) : null;
+    if (winner) return replay(winner, fingerprint);
     throw error;
   }
   // A concurrent delete of an identical file may have removed the shared object between the store and the insert.
@@ -192,6 +209,31 @@ export async function createNote(c: Ctx): Promise<Response> {
   const row = await c.env.DB.prepare(`SELECT ${NOTE_COLUMNS} FROM preaching_notes n WHERE n.workspace_id = ? AND n.id = ?`)
     .bind(workspaceId, id).first<NoteRow>();
   return reply(201, noteDto(row!));
+}
+
+const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{8,128}$/;
+
+function idempotencyKey(request: Request): string | null {
+  const value = request.headers.get('idempotency-key');
+  if (value === null) return null;
+  if (!IDEMPOTENCY_KEY.test(value)) throw new Invalid('idempotency-key');
+  return value;
+}
+
+type PriorNote = NoteRow & { request_fingerprint: string | null };
+
+async function findByKey(c: Ctx, eventId: string, key: string): Promise<PriorNote | null> {
+  return c.env.DB.prepare(`SELECT ${NOTE_COLUMNS}, n.request_fingerprint FROM preaching_notes n
+    WHERE n.workspace_id = ? AND n.event_id = ? AND n.idempotency_key = ?`).bind(c.workspaceId, eventId, key).first<PriorNote>();
+}
+
+/** The original result for a retried request, or a conflict when the key was used for something else. */
+function replay(prior: PriorNote, fingerprint: string | null): Response {
+  if (prior.request_fingerprint !== fingerprint) throw new Conflict('idempotency_key_reused');
+  const { request_fingerprint: _omit, ...note } = prior;
+  const response = reply(201, noteDto(note));
+  response.headers.set('idempotent-replayed', 'true');
+  return response;
 }
 
 /** Refuse early, before a body is read, when the preaching already holds the most notes it may. */
