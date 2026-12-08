@@ -39,8 +39,9 @@ All routes live under `/api/workspaces/:workspaceId`. Ids are UUIDs.
 | GET | `/sermon-merges/:mergeId` | any member; the record of one merge |
 | POST | `/sermon-merges/:mergeId/unmerge` | Editor and above. Body `{"dry_run"?}`. Puts a merge back; see Merging sermons |
 | GET/POST/DELETE | `/sermons/:id/tags`, `/sermons/:id/tags/:tagId` | tags on a sermon; Editor and above to write. See [tags.md](tags.md) |
-| GET | `/sermons/:id/tag-suggestions` | up to 8 local suggestions, writes nothing. See [tags.md](tags.md) |
-| POST | `/sermons/:id/tag-suggestions/accept`, `/hide` | `{name}`; Editor and above. See [tags.md](tags.md) |
+| GET/POST | `/sermons/:id/tag-suggestions` | up to 8 local suggestions; GET writes nothing, POST stores them as `suggested` tag rows. See [tags.md](tags.md) |
+| POST | `/sermons/:id/tags/:tagId/accept`, `/hide` | accept or dismiss a suggestion by tag id; Editor and above. See [tags.md](tags.md) |
+| POST | `/sermons/:id/tag-suggestions/accept`, `/hide` | the same by `{name}`; Editor and above. See [tags.md](tags.md) |
 | GET | `/tags` | the workspace tag vocabulary with use counts |
 | GET | `/all-sermons` | one row per live sermon: scripture, times preached, locations, active tags, last preached. `sort`, `dir`, `archived=exclude\|include`, `tag` (name) and `tag_id`, all AND. At most 5000 rows. See [all-sermons.md](all-sermons.md) |
 | GET | `/all-sermons/timeline` | one entry per preaching with its re-preach number and group, plus `total_preachings` and `default_grouping` (under 40 year, 40 to 200 month, over 200 week). See [all-sermons.md](all-sermons.md) |

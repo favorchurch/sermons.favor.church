@@ -21,7 +21,8 @@ import { findInNotes, quickSearch, search } from '../search/api.ts';
 import { consentToIndex, downloadPdf, revokeIndexing, uploadPdf } from '../sources/api.ts';
 import { allSermonsTimeline, listAllSermons } from '../catalog/api.ts';
 import {
-  acceptSuggestion, addSermonTag, hideSuggestion, listSermonTags, listWorkspaceTags, removeSermonTag, suggestForSermon
+  acceptSuggestion, acceptTag, addSermonTag, hideSuggestion, hideTag, listSermonTags, listWorkspaceTags, refreshSuggestions,
+  removeSermonTag, suggestForSermon
 } from '../tags/api.ts';
 
 export type Handler = (c: Ctx) => Promise<Response>;
@@ -78,7 +79,10 @@ export const ROUTES: Route[] = [
   route('GET', '/sermons/:sermonId/tags', listSermonTags),
   route('POST', '/sermons/:sermonId/tags', addSermonTag),
   route('DELETE', '/sermons/:sermonId/tags/:tagId', removeSermonTag),
+  route('POST', '/sermons/:sermonId/tags/:tagId/accept', acceptTag),
+  route('POST', '/sermons/:sermonId/tags/:tagId/hide', hideTag),
   route('GET', '/sermons/:sermonId/tag-suggestions', suggestForSermon),
+  route('POST', '/sermons/:sermonId/tag-suggestions', refreshSuggestions),
   route('POST', '/sermons/:sermonId/tag-suggestions/accept', acceptSuggestion),
   route('POST', '/sermons/:sermonId/tag-suggestions/hide', hideSuggestion),
   route('GET', '/all-sermons', listAllSermons),

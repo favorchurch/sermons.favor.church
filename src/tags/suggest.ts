@@ -4,7 +4,7 @@
  * evidence and ranks above an equally scored new word. The same input always gives the same output.
  */
 import { BOOK_ALIASES, normalizeBook } from '../search/bible.ts';
-import { tagKeys } from './names.ts';
+import { tagKey } from './names.ts';
 import { STOP_WORDS } from './stopwords.ts';
 
 export const MAX_SUGGESTIONS = 8;
@@ -68,14 +68,14 @@ function phrases(text: string): Map<string, number> {
 const titleCase = (key: string) => key.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 
 /**
- * Up to 8 suggestions. `exclude` holds the folded keys (both foldings, see tagKeys) of every name the sermon already
- * has a tag row for in any state, so tags in use, hidden suggestions and removed tags are never offered.
+ * Up to 8 suggestions. `exclude` holds the keys (see tagKey) of every name the sermon already has a decided tag row
+ * for, so tags in use, hidden suggestions and removed tags are never offered.
  */
 export function suggestTags(input: SuggestInput, vocabulary: Vocabulary, exclude: ReadonlySet<string>): Suggestion[] {
   const known = new Map<string, { name: string; uses: number }>();
   for (const tag of vocabulary) {
-    const { key, ascii } = tagKeys(tag.name);
-    for (const k of [key, ascii]) if (!known.has(k)) known.set(k, tag);
+    const key = tagKey(tag.name);
+    if (!known.has(key)) known.set(key, tag);
   }
   const score = new Map<string, number>();
   const bump = (text: string, weight: number, cap = Infinity) => {
@@ -94,9 +94,9 @@ export function suggestTags(input: SuggestInput, vocabulary: Vocabulary, exclude
 
   const ranked = [...score].flatMap(([phrase, base]) => {
     const words = phrase.split(' ').length;
-    const { key, ascii } = tagKeys(phrase);
-    if (exclude.has(key) || exclude.has(ascii)) return [];
-    const tag = known.get(key) ?? known.get(ascii);
+    const key = tagKey(phrase);
+    if (exclude.has(key)) return [];
+    const tag = known.get(key);
     if (base < (tag ? 1 : words === 1 ? 2 : 3)) return [];
     const total = base + (tag ? 2 + Math.min(tag.uses, 20) / 10 : 0);
     return [{ phrase, words, total, base, name: tag ? tag.name : titleCase(phrase), existing: Boolean(tag), uses: tag?.uses ?? 0 }];
