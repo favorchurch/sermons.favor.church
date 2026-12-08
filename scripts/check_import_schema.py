@@ -25,5 +25,14 @@ for sql in [
     else:
         raise AssertionError('invalid import write succeeded')
 assert blocked == 3
+# Matching adds approval_kind: it only accepts the two ways a row can land.
+c.execute("INSERT INTO import_review_rows(id,workspace_id,batch_id,source_sheet,source_row,source_hash,original_values_json,parse_outcome,review_flags_json,approval_kind) VALUES('k1','w','b','All History',2,'h','[]','parsed','[]','attached')")
+try:
+    c.execute("INSERT INTO import_review_rows(id,workspace_id,batch_id,source_sheet,source_row,source_hash,original_values_json,parse_outcome,review_flags_json,approval_kind) VALUES('k2','w','b','All History',3,'h','[]','parsed','[]','merged')")
+except sqlite3.IntegrityError:
+    blocked += 1
+else:
+    raise AssertionError('unknown approval_kind accepted')
+assert blocked == 4
 assert not c.execute('PRAGMA foreign_key_check').fetchall()
 print('Import schema verified; invalid writes blocked:', blocked)

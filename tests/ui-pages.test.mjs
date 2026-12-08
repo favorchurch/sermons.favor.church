@@ -754,7 +754,7 @@ test('a hidden section is refused in the UI and never calls its API', async () =
     await settle();
     assert.ok(!viewer.calls.some(c => c.includes('/imports')));
     // The server still refuses even if someone calls it directly.
-    assert.equal((await f.call('GET', f.w(`/imports/${ids.sermon1}/summary`), 'admin')).status, 403);
+    assert.equal((await f.call('GET', f.w(`/imports/${ids.sermon1}/summary`), 'viewer')).status, 403);
     assert.equal((await f.call('GET', f.w('/members'), 'editor')).status, 403);
   });
 });

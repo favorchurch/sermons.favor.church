@@ -2,9 +2,14 @@
 import {
   SESSION_COOKIE, FLOW_COOKIE, randomToken, sha256, constantTimeEqual,
   getCookie, sessionCookie, clearSessionCookie, flowCookie, clearFlowCookie,
-  noStoreHeaders, reply, readBinding, publicOrigin, requiresSameOrigin, parseEmail,
-  readJson, can, canInvite, canManageMember, isRole, isUuid, type Role
+  noStoreHeaders, reply, readBinding, publicOrigin, requiresSameOrigin,
+  readJson, can, canManageMember, isRole, isUuid, type Role
 } from './security.ts';
+import { membership, type Membership } from './membership.ts';
+import {
+  inviteMember, listInvitations, resendInvitation, revokeInvitation, acceptInviteByCode,
+  handleInviteRoute, pendingInviteToken
+} from './invites.ts';
 import { handleLibraryRoute } from '../api/index.ts';
 import { FAVICON_PATH, isStaticPath, serveFavicon, serveStatic } from '../ui/assets.ts';
 import { parsePrefsPatch, readStoredPrefs, mergePrefs } from './prefs.ts';
@@ -12,7 +17,6 @@ import { googleAuthorizationUrl, pkceChallenge, exchangeCode, verifyGoogleIdToke
 
 const NOW = () => Math.floor(Date.now() / 1000);
 const SESSION_SECONDS = 7 * 24 * 60 * 60;
-const INVITE_SECONDS = 7 * 24 * 60 * 60;
 const LOGIN_SECONDS = 10 * 60;
 const LAYOUT_SECONDS = 31536000;
 
@@ -27,8 +31,6 @@ function layoutCookie(layout: LayoutPreference): string {
 }
 
 type Account = { id: string; email_normalized: string; display_name: string; layout_theme: LayoutPreference };
-type Membership = { role: Role };
-type InviteRow = { id: string; workspace_id: string; invited_role: Role };
 
 function redirect(location: string, setCookie?: string): Response {
   const headers = noStoreHeaders();
@@ -124,7 +126,8 @@ async function finishLogin(request: Request, env: Env): Promise<Response> {
     const rawSession = randomToken();
     await env.DB.prepare(`INSERT INTO auth_sessions(token_hash, account_id, expires_at)
       VALUES(?, ?, ?)`).bind(await sha256(rawSession), account.id, NOW() + SESSION_SECONDS).run();
-    const response = redirect('/', sessionCookie(rawSession, SESSION_SECONDS));
+    // An invitation link parked its token before sign-in: return to the accept page, which reads it from the cookie.
+    const response = redirect(pendingInviteToken(request) ? '/invite' : '/', sessionCookie(rawSession, SESSION_SECONDS));
     response.headers.append('set-cookie', clearFlowCookie());
     return response;
   } catch {
@@ -175,15 +178,6 @@ async function updateMe(request: Request, env: Env, actor: SessionAccount): Prom
   return reply(409, { error: 'prefs_conflict' });
 }
 
-async function membership(env: Env, workspaceId: string, actorId: string): Promise<Membership | null> {
-  if (!isUuid(workspaceId)) return null;
-  return env.DB.prepare(`SELECT wm.role FROM workspace_memberships wm
-    JOIN workspaces w ON w.id = wm.workspace_id
-    WHERE wm.workspace_id = ? AND wm.account_id = ? AND wm.accepted_at IS NOT NULL
-      AND wm.revoked_at IS NULL AND w.deleted_at IS NULL`)
-    .bind(workspaceId, actorId).first<Membership>();
-}
-
 async function listWorkspaces(env: Env, account: Account): Promise<Response> {
   const results = await env.DB.prepare(`SELECT w.id, w.name, wm.role FROM workspace_memberships wm
     JOIN workspaces w ON w.id = wm.workspace_id
@@ -210,70 +204,6 @@ async function createWorkspace(request: Request, env: Env, actor: Account): Prom
       .bind(crypto.randomUUID(), id, actor.id, id)
   ]);
   return reply(201, { id, name, role: 'owner' });
-}
-
-async function inviteMember(request: Request, env: Env, workspaceId: string, actor: Account, actorRole: Role, origin: string): Promise<Response> {
-  const body = await readJson(request);
-  const email = parseEmail(body?.email), role = body?.role;
-  if (!email || !canInvite(actorRole, role)) return reply(400, { error: 'invalid_invitation' });
-  const already = await env.DB.prepare(`SELECT 1 AS found FROM workspace_memberships wm
-    JOIN user_accounts u ON u.id = wm.account_id
-    WHERE wm.workspace_id = ? AND u.email_normalized = ? AND wm.revoked_at IS NULL LIMIT 1`)
-    .bind(workspaceId, email).first<{ found: number }>();
-  if (already) return reply(409, { error: 'member_exists' });
-  const rate = await env.DB.prepare(`SELECT COUNT(*) AS n FROM workspace_invitations
-    WHERE workspace_id = ? AND created_at > datetime('now','-1 day')`).bind(workspaceId).first<{ n: number }>();
-  if ((rate?.n || 0) >= 20) return reply(429, { error: 'invite_limit_reached' });
-  const inviteId = crypto.randomUUID(), rawToken = randomToken();
-  await env.DB.batch([
-    env.DB.prepare(`INSERT INTO workspace_invitations
-      (id, workspace_id, email_normalized, invited_role, token_hash, invited_by_account_id, expires_at)
-      VALUES(?, ?, ?, ?, ?, ?, ?)`)
-      .bind(inviteId, workspaceId, email, role, await sha256(rawToken), actor.id, NOW() + INVITE_SECONDS),
-    env.DB.prepare(`INSERT INTO audit_events(id, workspace_id, actor_account_id, action, target_type, target_id)
-      VALUES(?, ?, ?, 'invitation.create', 'invitation', ?)`)
-      .bind(crypto.randomUUID(), workspaceId, actor.id, inviteId)
-  ]);
-  // Email transport and web acceptance form are deliberately separate follow-ups.
-  // The secret is returned once to an authorized Owner/Admin; never logged.
-  return reply(201, { invitation_id: inviteId, role, email, token: rawToken, expires_in_seconds: INVITE_SECONDS, acceptance_endpoint: origin + '/api/invitations/accept' });
-}
-
-async function acceptInvite(request: Request, env: Env, account: Account): Promise<Response> {
-  const body = await readJson(request);
-  const raw = typeof body?.token === 'string' ? body.token : '';
-  if (!/^[A-Za-z0-9_-]{43}$/.test(raw)) return reply(400, { error: 'invalid_invitation' });
-  const tokenHash = await sha256(raw);
-  const invitation = await env.DB.prepare(`SELECT i.id, i.workspace_id, i.invited_role
-    FROM workspace_invitations i JOIN workspaces w ON w.id = i.workspace_id
-    WHERE i.token_hash = ? AND i.email_normalized = ? AND i.expires_at > ?
-      AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND w.deleted_at IS NULL`)
-    .bind(tokenHash, account.email_normalized, NOW()).first<InviteRow>();
-  if (!invitation) return reply(404, { error: 'invitation_not_available' });
-  const active = await membership(env, invitation.workspace_id, account.id);
-  if (active) return reply(409, { error: 'already_a_member' });
-  const attempt = crypto.randomUUID();
-  const result = await env.DB.batch([
-    env.DB.prepare(`UPDATE workspace_invitations SET accepted_at = CURRENT_TIMESTAMP,
-      accepted_by_account_id = ?, acceptance_attempt_id = ?
-      WHERE id = ? AND token_hash = ? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?`)
-      .bind(account.id, attempt, invitation.id, tokenHash, NOW()),
-    env.DB.prepare(`UPDATE workspace_memberships SET role = ?, accepted_at = CURRENT_TIMESTAMP,
-      revoked_at = NULL WHERE workspace_id = ? AND account_id = ? AND revoked_at IS NOT NULL
-      AND role <> 'owner' AND EXISTS(SELECT 1 FROM workspace_invitations
-        WHERE id = ? AND acceptance_attempt_id = ?)`)
-      .bind(invitation.invited_role, invitation.workspace_id, account.id, invitation.id, attempt),
-    env.DB.prepare(`INSERT OR IGNORE INTO workspace_memberships(workspace_id, account_id, role, accepted_at)
-      SELECT workspace_id, ?, invited_role, CURRENT_TIMESTAMP FROM workspace_invitations
-      WHERE id = ? AND acceptance_attempt_id = ?`)
-      .bind(account.id, invitation.id, attempt),
-    env.DB.prepare(`INSERT INTO audit_events(id, workspace_id, actor_account_id, action, target_type, target_id)
-      SELECT ?, workspace_id, ?, 'invitation.accept', 'invitation', id
-      FROM workspace_invitations WHERE id = ? AND acceptance_attempt_id = ?`)
-      .bind(crypto.randomUUID(), account.id, invitation.id, attempt)
-  ]);
-  if (result[0]?.meta?.changes !== 1) return reply(409, { error: 'invitation_already_used' });
-  return reply(200, { workspace_id: invitation.workspace_id, role: invitation.invited_role });
 }
 
 async function manageMember(request: Request, env: Env, workspaceId: string, memberId: string, actor: Account, actorRole: Role): Promise<Response> {
@@ -369,6 +299,8 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
       if (await session(request, env)) return await serveStatic(request, env);
       return pathname === '/' && request.method === 'GET' ? signInPage(getCookie(request, 'sb_layout') ?? undefined) : reply(404, { error: 'not_found' });
     }
+    const invitePath = /^\/invite(?:\/([^/]*))?$/.exec(pathname);
+    if (invitePath && (request.method === 'GET' || request.method === 'POST')) return await handleInviteRoute(request, env, origin, () => session(request, env), invitePath[1]);
     if (request.method === 'GET' && pathname === '/auth/google/start') return await startLogin(request, env);
     if (request.method === 'GET' && pathname === '/auth/google/callback') return await finishLogin(request, env);
     if (request.method === 'POST' && pathname === '/auth/logout') return await logout(request, env, origin);
@@ -391,7 +323,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
       if (request.method === 'GET') return await listWorkspaces(env, actor);
       if (request.method === 'POST') return await createWorkspace(request, env, actor);
     }
-    if (pathname === '/api/invitations/accept' && request.method === 'POST') return await acceptInvite(request, env, actor);
+    if (pathname === '/api/invitations/accept' && request.method === 'POST') return await acceptInviteByCode(request, env, actor);
     const match = /^\/api\/workspaces\/([^/]+)(\/.*)?$/.exec(pathname);
     if (!match) return reply(404, { error: 'not_found' });
     const workspaceId = match[1];
@@ -399,16 +331,20 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     if (!access) return reply(404, { error: 'not_found' });
     const library = await handleLibraryRoute(request, env, { workspaceId, actorId: actor.id, role: access.role }, match[2] ?? '');
     if (library) return library;
-    const rest = /^\/(invitations|members)(?:\/([^/]+))?$/.exec(match[2] ?? '');
-    if (rest?.[1] === 'invitations' && !rest[2] && request.method === 'POST') {
+    const rest = /^\/(invitations|members)(?:\/([^/]+)(?:\/(resend|revoke))?)?$/.exec(match[2] ?? '');
+    if (rest?.[1] === 'invitations') {
       if (!can(access.role, 'invite')) return reply(403, { error: 'forbidden' });
-      return await inviteMember(request, env, workspaceId, actor, access.role, origin);
+      if (!rest[2] && request.method === 'POST') return await inviteMember(request, env, workspaceId, actor, access.role, origin);
+      if (!rest[2] && request.method === 'GET') return await listInvitations(env, workspaceId, access.role);
+      if (rest[2] && rest[3] === 'resend' && request.method === 'POST') return await resendInvitation(env, workspaceId, rest[2], actor, access.role, origin);
+      if (rest[2] && rest[3] === 'revoke' && request.method === 'POST') return await revokeInvitation(env, workspaceId, rest[2], actor, access.role);
+      if (rest[2] && !rest[3] && request.method === 'DELETE') return await revokeInvitation(env, workspaceId, rest[2], actor, access.role);
     }
     if (rest?.[1] === 'members' && !rest[2] && request.method === 'GET') {
       if (!can(access.role, 'invite')) return reply(403, { error: 'forbidden' });
       return await listMembers(env, workspaceId);
     }
-    if (rest?.[1] === 'members' && rest[2] && request.method === 'PATCH') {
+    if (rest?.[1] === 'members' && rest[2] && !rest[3] && request.method === 'PATCH') {
       if (!can(access.role, 'invite')) return reply(403, { error: 'forbidden' });
       return await manageMember(request, env, workspaceId, rest[2], actor, access.role);
     }
