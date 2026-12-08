@@ -56,7 +56,7 @@ function parse(message) {
 const decodeSubject = value => value.startsWith('=?UTF-8?B?') ? Buffer.from(value.slice(10, -2), 'base64').toString('utf8') : value;
 const row = (f, sql, ...args) => f.db.connection.prepare(sql).get(...args);
 const count = (f, sql, ...args) => row(f, 'SELECT COUNT(*) AS n FROM (' + sql + ')', ...args).n;
-const deliveries = f => f.db.connection.prepare('SELECT kind,delivery FROM invitation_sends ORDER BY rowid').all();
+const deliveries = f => f.db.connection.prepare('SELECT kind,delivery FROM invitation_sends ORDER BY rowid').all().map(r => ({ ...r }));
 
 test('create emails the accept link through the INVITE_EMAIL binding and still returns the one-time token', async () => {
   const f = await fixture();

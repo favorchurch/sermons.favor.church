@@ -35,7 +35,7 @@ All mutations need `Origin` equal to `PUBLIC_ORIGIN`. Workspace routes are under
 
 ## Email
 
-Delivery uses the Cloudflare `send_email` binding `INVITE_EMAIL` (declared at the top level and in both environments of `wrangler.jsonc`). Code is in `src/auth/invite-email.ts`.
+Delivery uses the Cloudflare `send_email` binding `INVITE_EMAIL` (declared at the top level and in both environments of `wrangler.jsonc`, which must stay free of comments because tests parse it as plain JSON). Code is in `src/auth/invite-email.ts`.
 
 | `INVITE_EMAIL_MODE` | Behavior |
 | --- | --- |
