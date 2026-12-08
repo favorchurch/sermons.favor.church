@@ -103,7 +103,7 @@ test('a row carries title, scripture, times preached, every location, active tag
   assert.deepEqual(res.json.sermons[0], {
     id: S(1), sermon_id: S(1), title: 'Grace Abounds', series_name: null, scripture_references: ['Romans 5:20', 'John 1:16'],
     times_preached: 5, last_preached_on: '2025-06-08', last_date_precision: 'exact',
-    last_preached: { event_id: E(103), preached_on: '2025-06-08', date_precision: 'exact', place_id: P(2), place_name: 'annex' },
+    last_preached: { event_id: E(103), date: '2025-06-08', precision: 'exact', place_id: P(2), place_name: 'annex' },
     locations: [{ place_id: P(2), name: 'annex' }, { place_id: P(1), name: 'Zion Hall' }],
     tags: [{ id: T(2), name: 'Hope', status: 'manual' }, { id: T(5), name: 'Accepted', status: 'accepted' }],
     archived: false, archived_at: null, created_at: '2026-01-01 00:00:00'
@@ -293,6 +293,19 @@ test('tag=<name> folds the name the way tags are stored (NFKC, case)', () => wit
   assert.deepEqual(await run('\u2460st John'), ['B']); // circled digit one
 }));
 
+test('the list reports total_sermons: every sermon matching the filters, even past the cap or the page', () => withFixture(async f => {
+  tag(f, 1, 'Grace');
+  sermon(f, 1, 'A'); tagOn(f, 1, 1);
+  sermon(f, 2, 'B'); tagOn(f, 2, 1);
+  sermon(f, 3, 'C'); sermon(f, 4, 'Archived', { archived: '2026-02-02 00:00:00' }); sermon(f, 5, 'Gone', { deleted: '2026-02-02 00:00:00' });
+  const total = async q => (await get(f, LIST + q)).json.total_sermons;
+  assert.equal(await total(''), 4); // the fixture's own sermon, A, B, C
+  assert.equal(await total('?archived=include'), 5);
+  assert.equal(await total('?tag=grace'), 2);
+  assert.equal(await total('?tag_id=' + T(1) + '&tag=nothing'), 0);
+  assert.equal((await get(f, LIST + '?tag=grace')).json.sermons.length, 2);
+}));
+
 test('timeline entries carry preaching_number, repreach and the sermon\'s active tags', () => withFixture(async f => {
   f.db.execute('DELETE FROM preaching_events WHERE id = ?', [ids.event1]);
   sermon(f, 1, 'Grace'); preach(f, 1, '2024-01-07', { id: E(1) }); preach(f, 1, '2025-01-05', { id: E(2) });
@@ -427,7 +440,7 @@ test('the number of statements per request does not grow with the number of serm
   }
   const large = await run();
   assert.equal(large, small);
-  assert.ok(large <= 4, 'statements: ' + large);
+  assert.ok(large <= 5, 'statements: ' + large);
   assert.equal((await get(f, LIST)).json.sermons.length, 61);
 }));
 
@@ -437,6 +450,7 @@ test(`a list holds at most ${RESULT_CAP} rows and says so when it was cut`, () =
   const full = (await get(f, LIST)).json; // 5000 bulk + the fixture's own = 5001
   assert.equal(full.sermons.length, RESULT_CAP);
   assert.equal(full.truncated, true);
+  assert.equal(full.total_sermons, RESULT_CAP + 1);
   assert.equal(full.limit, RESULT_CAP);
   f.db.execute("DELETE FROM sermons WHERE id = 'bulk-1'");
   const exact = (await get(f, LIST)).json;

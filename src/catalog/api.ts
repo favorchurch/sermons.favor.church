@@ -105,8 +105,9 @@ export async function listAllSermons(c: Ctx): Promise<Response> {
   const sort = oneOf(c, 'sort', SORTS, 'last_preached');
   const dir = oneOf(c, 'dir', DIRS, sort === 'title' || sort === 'scripture' ? 'asc' : 'desc');
   const { where, args } = filters(c, true);
-  const [total, rows] = await Promise.all([
+  const [total, sermonCount, rows] = await Promise.all([
     totalPreachings(c),
+    c.env.DB.prepare(`SELECT COUNT(*) AS n FROM sermons s WHERE ${where}`).bind(...args).first<{ n: number }>(),
     c.env.DB.prepare(`WITH ranked AS (
         SELECT e.sermon_id, e.id AS event_id, e.place_id, e.preached_on, e.date_precision,
           ROW_NUMBER() OVER (PARTITION BY e.sermon_id ORDER BY e.preached_on IS NULL, e.preached_on DESC, e.created_at DESC, e.id DESC) AS rn,
@@ -138,7 +139,7 @@ export async function listAllSermons(c: Ctx): Promise<Response> {
     times_preached: r.times_preached,
     last_preached_on: r.last_preached_on, last_date_precision: r.last_date_precision,
     last_preached: r.last_preached_on === null ? null : {
-      event_id: r.last_event_id, preached_on: r.last_preached_on, date_precision: r.last_date_precision,
+      event_id: r.last_event_id, date: r.last_preached_on, precision: r.last_date_precision,
       place_id: r.last_place_id, place_name: r.last_place_name
     },
     locations: JSON.parse(r.locations_json) as { place_id: string; name: string }[],
@@ -146,7 +147,7 @@ export async function listAllSermons(c: Ctx): Promise<Response> {
     archived: r.archived_at !== null, archived_at: r.archived_at, created_at: r.created_at
   }));
   return reply(200, {
-    sermons, sort, dir, total_preachings: total, default_grouping: defaultGrouping(total),
+    sermons, sort, dir, total_sermons: sermonCount?.n ?? 0, total_preachings: total, default_grouping: defaultGrouping(total),
     limit: RESULT_CAP, truncated: found.length > RESULT_CAP
   });
 }

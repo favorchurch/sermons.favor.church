@@ -46,20 +46,21 @@ Title sorts ignore case. `scripture` sorts by the first scripture reference as t
     "scripture_references": ["Romans 5:20"],
     "times_preached": 5,
     "last_preached_on": "2025-06-08", "last_date_precision": "exact",
-    "last_preached": { "event_id": "…", "preached_on": "2025-06-08", "date_precision": "exact", "place_id": "…", "place_name": "Zion Hall" },
+    "last_preached": { "event_id": "…", "date": "2025-06-08", "precision": "exact", "place_id": "…", "place_name": "Zion Hall" },
     "locations": [{ "place_id": "…", "name": "Zion Hall" }],
     "tags": [{ "id": "…", "name": "Hope", "status": "manual" }],
     "archived": false, "archived_at": null, "created_at": "2026-01-01 00:00:00"
   }],
   "sort": "last_preached", "dir": "desc",
-  "total_preachings": 120, "default_grouping": "month",
+  "total_sermons": 87, "total_preachings": 120, "default_grouping": "month",
   "limit": 5000, "truncated": false
 }
 ```
 
+- `total_sermons` is the number of sermons that match the request's `archived` and tag filters, counted past the cap, so it equals `sermons.length` unless `truncated`. (`total_preachings` is the workspace total and ignores the tag filter.)
 - `times_preached` counts every preaching of the sermon, dated or not. It is 0 for a sermon with none.
 - `sermon_id` repeats `id`.
-- `last_preached` is the latest dated preaching as an object (its event, date, precision and place; `place_id` and `place_name` are `null` when it had no location), or `null` when no preaching is dated. `last_preached_on` and `last_date_precision` repeat its date and precision. A year-only or month-only date is stored as the first day of the period, as everywhere else.
+- `last_preached` is the latest dated preaching as an object (`event_id`, `date`, `precision`, `place_id`, `place_name`; `place_id` and `place_name` are `null` when it had no location), or `null` when no preaching is dated. `last_preached_on` and `last_date_precision` repeat its date and precision. A year-only or month-only date is stored as the first day of the period, as everywhere else.
 - `locations` lists each place the sermon was preached at once, by name (ignoring case). Preachings with no location add nothing.
 - `tags` are in the sermon's own order.
 
