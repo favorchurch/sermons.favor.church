@@ -7,7 +7,8 @@
 //   #/sermons/<uuid>[?loc=<uuid|none>&tab=notes&q=grace&from=search&sq=...&scope=...&archived=1]
 //   #/search?q=grace&scope=everything|bible|notes[&archived=1]
 //   #/settings/workspace | people | import[?batch=<uuid>] | docs[?sermon=<uuid>] | layout
-// Legacy addresses (#/library/calendar..., #/library/rows, #/library/table, #/settings/places)
+// Legacy addresses (#/library/calendar..., #/library/rows, #/library/table, #/settings/places,
+// #/library/places/<uuid> from the Worker's /locations/<id> redirect)
 // resolve to a current view instead of a dead end.
 import { foldText } from './text.js';
 
@@ -120,6 +121,9 @@ export function parseRoute(hash) {
     if (parts.length === 2 && VIEWS.includes(parts[1])) return withFilters({ name: 'library', view: parts[1] });
     // Legacy calendar links (#/library/calendar...) land cleanly on the Library directory.
     if (parts.length === 2 && parts[1] === 'calendar') return { name: 'library', view: 'covers', legacy: 'calendar' };
+    // The Worker sends old /locations/<id> paths to #/library/places/<id>; until place tools live in the
+    // Library, that address opens the location's preaching history.
+    if (parts.length === 3 && parts[1] === 'places' && isUuid(parts[2])) return { name: 'location', id: parts[2].toLowerCase(), legacy: 'library-places' };
     return { name: 'missing' };
   }
   return { name: 'missing' };
