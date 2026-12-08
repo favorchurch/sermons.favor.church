@@ -1,5 +1,7 @@
-/** Permanent (308) redirects from legacy /locations paths to the hash-routed app shell. */
+/** Permanent (308) redirects from legacy /locations paths into the hash-routed Library. */
 import { isUuid, noStoreHeaders } from '../auth/security.ts';
+
+const LIBRARY = '/#/library';
 
 function permanentRedirect(location: string): Response {
   const headers = noStoreHeaders();
@@ -9,7 +11,7 @@ function permanentRedirect(location: string): Response {
 }
 
 /**
- * Redirects GET/HEAD /locations and /locations/* to /#/locations... with 308.
+ * Redirects GET/HEAD /locations and /locations/* with 308: a place id to /#/library/places/<id>, anything else to /#/library.
  * Merged place ids resolve to their target only when signed in as an active member of that workspace,
  * so signed-out callers never learn whether an id was merged or what it merged into.
  */
@@ -23,11 +25,9 @@ export async function legacyLocationsRedirect(
   if (pathname !== '/locations' && !pathname.startsWith('/locations/')) return null;
 
   const parts = pathname.split('/').filter(Boolean);
-  if (parts.length !== 2) return permanentRedirect('/#/locations');
-
-  const tail = parts[1];
-  if (tail === 'none') return permanentRedirect('/#/locations/none');
-  if (!isUuid(tail)) return permanentRedirect('/#/locations');
+  const tail = parts.length === 2 ? parts[1] : '';
+  // /locations, /locations/none and any non-UUID tail go to the Library.
+  if (!isUuid(tail)) return permanentRedirect(LIBRARY);
 
   let targetId = tail.toLowerCase();
   const actorId = await getActorId();
@@ -41,5 +41,5 @@ export async function legacyLocationsRedirect(
       LIMIT 1`).bind(targetId, actorId).first<{ target_place_id: string }>();
     if (merged) targetId = merged.target_place_id.toLowerCase();
   }
-  return permanentRedirect(`/#/locations/${targetId}`);
+  return permanentRedirect(`/#/library/places/${targetId}`);
 }
