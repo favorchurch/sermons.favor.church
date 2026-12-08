@@ -17,6 +17,7 @@ import { createPlace, getPlace, listPlaces, mergePlace, previewPlaceMerge, updat
 import { deleteThumbnail, getThumbnail, uploadThumbnail } from './place-thumbnails.ts';
 import { upload, summary, rows, attest, ignore, approve, rollback } from '../import/routes.ts';
 import { findInNotes, quickSearch, search } from '../search/api.ts';
+import { createNote, deleteNote, downloadNote, listNotes } from '../sources/notes.ts';
 import { consentToIndex, downloadPdf, revokeIndexing, uploadPdf } from '../sources/api.ts';
 
 export type Handler = (c: Ctx) => Promise<Response>;
@@ -67,5 +68,9 @@ export const ROUTES: Route[] = [
   route('GET', '/sermons/:sermonId/versions/:versionId/pdf', downloadPdf),
   route('POST', '/sermons/:sermonId/versions/:versionId/consent', consentToIndex),
   route('POST', '/sermons/:sermonId/versions/:versionId/revoke', revokeIndexing),
+  route('GET', '/events/:eventId/notes', listNotes),
+  route('POST', '/events/:eventId/notes', createNote),
+  route('DELETE', '/events/:eventId/notes/:noteId', deleteNote),
+  route('GET', '/events/:eventId/notes/:noteId/file', downloadNote),
   // --- append new routes above this line ---
 ];

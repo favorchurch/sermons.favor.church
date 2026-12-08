@@ -5,6 +5,8 @@
   "compatibility_date": "2026-11-12",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
+  // Optional vars, unset in every environment: GOOGLE_DOCS_NOTES and GOOGLE_DRIVE_NOTES = "true" allow Google Docs
+  // links and Drive files as preaching notes (see docs/specs/sermon-bank-pilot.md section 11). They are not secrets.
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
   "observability": {
     "enabled": true,

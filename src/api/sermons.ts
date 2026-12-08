@@ -5,6 +5,7 @@ import {
   optionalLine, readBody, type Ctx
 } from './http.ts';
 import { eventsForSermon } from './events.ts';
+import { notesForSermon } from '../sources/note-rows.ts';
 
 type SermonRow = {
   id: string; title: string; series_name: string | null; description?: string | null;
@@ -92,7 +93,10 @@ export async function getSermon(c: Ctx): Promise<Response> {
     WHERE v.workspace_id = ? AND v.sermon_id = ? ORDER BY v.created_at, v.id LIMIT 200`)
     .bind(c.workspaceId, row.id).all<VersionRow>();
   const events = await eventsForSermon(c, row.id);
-  return reply(200, { ...sermonDto(row), versions: versions.results || [], preaching_events: events, locations: locationGroups(events), merged_sermons: merged.results || [] });
+  return reply(200, {
+    ...sermonDto(row), versions: versions.results || [], preaching_events: events, locations: locationGroups(events),
+    notes: await notesForSermon(c, row.id), merged_sermons: merged.results || []
+  });
 }
 
 function refStatements(c: Ctx, sermonId: string, refs: string[]): D1PreparedStatement[] {
@@ -172,7 +176,7 @@ const VERSION_COLUMNS = `v.id, v.sermon_id, v.label, v.source_type, v.source_url
   v.indexing_state, v.created_at, v.updated_at`;
 const GOOGLE_DOCUMENT_ID = /^[A-Za-z0-9_-]{10,128}$/;
 
-function sourceUrl(value: unknown): string | null {
+export function sourceUrl(value: unknown): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value !== 'string' || value.length > 2048) throw new Invalid('source_url');
   let url: URL;
@@ -181,7 +185,7 @@ function sourceUrl(value: unknown): string | null {
   return url.href;
 }
 
-function googleDocumentId(value: unknown): string | null {
+export function googleDocumentId(value: unknown): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value !== 'string' || !GOOGLE_DOCUMENT_ID.test(value)) throw new Invalid('google_document_id');
   return value;
