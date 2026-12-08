@@ -159,8 +159,13 @@ export function docsSection(ctx) {
     places: state.places || [],
     initialSermon: chosen,
     includeArchived: true,
-    onSelect: sermon => ctx.setHash(hrefFor({ name: 'settings', section: 'docs', sermon: sermon ? sermon.id : null })),
-    onClear: () => ctx.setHash(hrefFor({ name: 'settings', section: 'docs', sermon: null }))
+    onSelect: sermon => {
+      picker.control.blur?.();
+      ctx.setHash(hrefFor({ name: 'settings', section: 'docs', sermon: sermon ? sermon.id : null }));
+    },
+    onClear: () => {
+      ctx.setHash(hrefFor({ name: 'settings', section: 'docs', sermon: null }));
+    }
   });
   if (!chosen) return sectionBox('docs-title', 'Docs & Privacy', lead, picker.wrapper, h('p', { class: 'muted' }, 'Choose a sermon to see its versions.'));
   const { node } = panel({

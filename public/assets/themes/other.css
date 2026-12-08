@@ -458,10 +458,8 @@ html[data-layout="a"] .combo-wrap,
 html[data-layout="c"] .combo-wrap { position: relative; }
 html[data-layout="a"] .combo-control,
 html[data-layout="c"] .combo-control { position: relative; display: flex; align-items: center; }
-html[data-layout="a"] .combo-control .combo-input,
-html[data-layout="c"] .combo-control .combo-input { padding-right: 44px; }
-html[data-layout="a"] .dialog .combo-control .combo-input,
-html[data-layout="c"] .dialog .combo-control .combo-input { padding-right: 44px; }
+html[data-layout="a"] :is(.search-page, .settings, .dialog, .state-form) .field .combo-control input.combo-input,
+html[data-layout="c"] :is(.search-page, .settings, .dialog, .state-form) .field .combo-control input.combo-input { padding-right: 44px; }
 html[data-layout="a"] .combo-clear,
 html[data-layout="c"] .combo-clear {
   position: absolute;
@@ -542,10 +540,16 @@ html[data-layout="a"] .notes-paste-panel,
 html[data-layout="c"] .notes-paste-panel { border-color: var(--theme-line); border-radius: 6px; background: var(--theme-paper); }
 html[data-layout="a"] .notes-pending-item,
 html[data-layout="c"] .notes-pending-item { border-color: var(--theme-line); border-radius: 6px; background: var(--theme-paper); padding: 6px 10px; }
+html[data-layout="a"] .notes-pending-item[data-note-status="failed"],
+html[data-layout="c"] .notes-pending-item[data-note-status="failed"] { border-color: var(--o-bad-edge); background: var(--o-bad-bg); }
 html[data-layout="a"] .notes-pending-title,
 html[data-layout="c"] .notes-pending-title { font-size: 14px; font-weight: 600; color: var(--theme-text); }
 html[data-layout="a"] .notes-pending-meta,
 html[data-layout="c"] .notes-pending-meta { font-size: 13px; color: var(--theme-muted); }
+html[data-layout="a"] .notes-item-error,
+html[data-layout="c"] .notes-item-error { font-size: 13px; font-weight: 600; }
+html[data-layout="a"] .dialog .notes-retry-btn,
+html[data-layout="c"] .dialog .notes-retry-btn,
 html[data-layout="a"] .dialog .notes-remove-btn,
 html[data-layout="c"] .dialog .notes-remove-btn { min-height: 44px; min-width: 44px; padding: 0 12px; font-size: 13px; }
 html[data-layout="a"] .more-details,

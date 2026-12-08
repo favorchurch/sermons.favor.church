@@ -352,6 +352,33 @@ test('Add preaching: layout order, auto-link + Different sermon, More details co
     assert.equal(all(dlg, e => (e.tag === 'button' || e.getAttribute('role') === 'button') && /Replace/i.test(textOf(e))).length, 0, 'no Replace action');
     all(dlg, e => e.getAttribute('data-action') === 'remove-note')[1].dispatch('click');
     assert.equal(all(dlg, e => e.hasClass('notes-pending-item')).length, 5, 'remove-before-save works');
+    // Re-picking the same removed file works because the file input was reset.
+    const removedDocx = { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', size: 2400, name: 'draft.docx' };
+    docxIn.files = [removedDocx];
+    docxIn.dispatch('change');
+    assert.equal(all(dlg, e => e.hasClass('notes-pending-item')).length, 6, 're-picking removed .docx file works');
+    all(dlg, e => e.getAttribute('data-action') === 'remove-note')[5].dispatch('click');
+    assert.equal(all(dlg, e => e.hasClass('notes-pending-item')).length, 5);
+
+    // Negative note input paths: empty paste, invalid GDoc URL, invalid .docx
+    const notesArea = one(dlg, e => e.hasAttribute('data-notes-area'));
+    const notesErr = one(notesArea, e => e.hasClass('field-error'));
+    one(dlg, e => e.getAttribute('data-action') === 'toggle-paste-note').dispatch('click');
+    one(dlg, e => e.getAttribute('name') === 'pasted_notes_draft').value = '   ';
+    one(dlg, e => e.getAttribute('data-action') === 'commit-paste-note').dispatch('click');
+    assert.match(textOf(notesErr), /Paste some note text/);
+    one(dlg, e => e.getAttribute('aria-label') === 'Close pasted notes editor').dispatch('click');
+
+    gUrl.value = 'https://example.com/not-a-doc';
+    one(dlg, e => e.getAttribute('data-action') === 'add-gdoc-note').dispatch('click');
+    assert.equal(gUrl.getAttribute('aria-invalid'), 'true');
+    assert.match(textOf(notesErr), /docs\.google\.com/);
+
+    docxIn.files = [{ type: 'application/pdf', size: 100, name: 'bad.pdf' }];
+    docxIn.dispatch('change');
+    assert.match(textOf(notesErr), /\.docx/);
+    assert.equal(all(dlg, e => e.hasClass('notes-pending-item')).length, 5, 'invalid entries are not queued');
+
     one(dlg, e => e.tag === 'form').dispatch('submit');
     await until(() => !dlg.open && /preview-only right now/.test(textOf(domOn.toast)), 'form saved with PDF, 2 Google Docs, Drive, and preview notes notice');
     await until(() => domOn.app.state.phase === 'ready' && /All Notes Preaching/.test(textOf(domOn.root)), 'detail settled after save');
@@ -359,6 +386,9 @@ test('Add preaching: layout order, auto-link + Different sermon, More details co
     assert.ok(createdSermon, 'new sermon created');
     const createdVersions = f.db.query('SELECT label, source_type, google_document_id FROM sermon_versions WHERE sermon_id = ? ORDER BY created_at, id', [createdSermon.id]);
     assert.equal(createdVersions.length, 4, 'PDF + 2 Google Docs + Drive saved with unique labels without 409');
+    assert.deepEqual(createdVersions.map(v => v.source_type).sort(), ['google_doc', 'google_doc', 'google_doc', 'pdf']);
+    assert.deepEqual(createdVersions.map(v => v.google_document_id).filter(Boolean).sort(), ['1AbCdEfGhIjKlMnOpQr', '1AbCdEfGhIjKlMnOpQr2', '1AbCdEfGhIjKlMnOpQr3']);
+    assert.equal(createdVersions.find(v => v.source_type === 'pdf')?.label, 'handout');
     assert.match(textOf(domOn.toast), /preview-only right now/);
   } finally {
     f.db.close();
@@ -425,14 +455,27 @@ test('Edge regressions: titlePicker clear syncs banner, locationPicker blur reve
     const noneOpt = one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-value') === '');
     assert.equal(noneOpt.getAttribute('aria-selected'), 'true', 'No location carries aria-selected=true');
 
-    // Typing partial unmatched location then blurring reverts display text to match selected value
-    locInput.value = 'River';
+    // Typing partial unmatched location then blurring reverts display text AND hidden place_id to the previously selected real place
+    locInput.dispatch('focus');
+    one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-value') === ids.place1).dispatch('click');
+    assert.equal(hiddenPlace.value, ids.place1);
+    locInput.value = 'UnmatchedXYZ';
     locInput.dispatch('input');
     locInput.dispatch('blur');
-    assert.equal(locInput.value, 'No location', 'blur restores display text for selected place');
+    assert.equal(hiddenPlace.value, ids.place1, 'blur restores real selected place_id');
+    assert.equal(locInput.value, 'Harbor Chapel', 'blur restores display text for real selected place');
 
-    // Picking an option in title mode then clicking clear (x) hides "Adding to:" banner
+    // Picking an option in title mode then clicking clear (x) hides "Adding to:" banner;
+    // typing after ArrowDown resets activeIndex so Enter does not hijack a new title
     const titleInput = one(dialog, e => e.getAttribute('name') === 'title');
+    titleInput.value = 'Alpha';
+    titleInput.dispatch('input');
+    titleInput.dispatch('keydown', { key: 'ArrowDown' });
+    titleInput.value = 'Alpha New';
+    titleInput.dispatch('input');
+    titleInput.dispatch('keydown', { key: 'Enter' });
+    assert.equal(titleInput.value, 'Alpha New', 'typing after ArrowDown resets activeIndex in title mode');
+
     titleInput.value = 'Alpha';
     titleInput.dispatch('input');
     one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).dispatch('click');
@@ -442,7 +485,7 @@ test('Edge regressions: titlePicker clear syncs banner, locationPicker blur reve
     one(titleField, e => e.hasClass('combo-clear')).dispatch('click');
     assert.equal(banner.hasAttribute('hidden'), true, 'clearing title picker via x clears linkedSermon');
 
-    // Invalid PDF file input blocks submit; dropping a valid PDF recovers cleanly and invalid non-PDF drop does not wedge Submit
+    // Invalid PDF file input blocks submit; dropping non-PDF shows drop error, valid PDF clears it and adds to queue
     const submit = one(dialog, e => e.getAttribute('data-action') === 'submit');
     const pdfIn = one(dialog, e => e.getAttribute('name') === 'pdf');
     pdfIn.files = [{ type: 'text/plain', size: 20, name: 'bad.txt' }];
@@ -453,18 +496,36 @@ test('Edge regressions: titlePicker clear syncs banner, locationPicker blur reve
     dz.dispatch('drop', {
       dataTransfer: { files: [{ type: 'text/plain', size: 10, name: 'note.txt' }] }
     });
+    const notesAlert = one(dialog, e => e.hasAttribute('data-notes-area') && all(e, x => x.hasClass('field-error')).length > 0);
+    const errEl = one(notesAlert, e => e.hasClass('field-error'));
+    assert.match(textOf(errEl), /Drop a PDF or \.docx file/);
+
     dz.dispatch('drop', {
       dataTransfer: { files: [{ type: 'application/pdf', size: 120, name: 'recovered.pdf' }] }
     });
     assert.equal(submit.hasAttribute('disabled'), false, 'dropping valid PDF clears stale invalid file error and unlocks Submit');
+    assert.equal(errEl.hasAttribute('hidden'), true, 'dropping valid PDF clears error alert');
+    assert.ok(all(dialog, e => e.hasClass('notes-pending-item')).some(item => /recovered\.pdf/.test(textOf(item))), 'dropped PDF is added to pending notes');
 
-    // Pressing Shift+Tab on collapsed More details summary focuses date control instead of letting Dialog Tab trap jump to Save
+    // Pressing Shift+Tab on More details summary respects exact date, New location, and Month/Unknown precision
     const summary = one(dialog, e => e.tag === 'summary');
     const dateInput = one(dialog, e => e.getAttribute('name') === 'preached_on');
     let stopped = false;
     summary.dispatch('keydown', { key: 'Tab', shiftKey: true, stopPropagation() { stopped = true; } });
     assert.equal(stopped, true, 'Shift+Tab on summary stops propagation');
-    assert.equal(dom.document.activeElement, dateInput, 'Shift+Tab focuses the visible date field');
+    assert.equal(dom.document.activeElement, dateInput, 'Shift+Tab focuses visible exact date field');
+
+    const precisionSel = one(dialog, e => e.getAttribute('name') === 'date_precision');
+    precisionSel.value = 'month';
+    precisionSel.dispatch('change');
+    summary.dispatch('keydown', { key: 'Tab', shiftKey: true, stopPropagation() {} });
+    assert.equal(dom.document.activeElement, locInput, 'Shift+Tab in month mode focuses location picker instead of trapping forward into More details');
+
+    locInput.dispatch('focus');
+    one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-value') === '__new__').dispatch('click');
+    const newLocInput = one(dialog, e => e.getAttribute('name') === 'display_name');
+    summary.dispatch('keydown', { key: 'Tab', shiftKey: true, stopPropagation() {} });
+    assert.equal(dom.document.activeElement, newLocInput, 'Shift+Tab focuses New location name when open');
   } finally {
     f.db.close();
     delete globalThis.document;
@@ -474,9 +535,105 @@ test('Edge regressions: titlePicker clear syncs banner, locationPicker blur reve
 test('CSS specificity and responsive rules for Add preaching dialogs', () => {
   const appCss = readFileSync(join(root, 'public/assets/app.css'), 'utf8');
   const otherCss = readFileSync(join(root, 'public/assets/themes/other.css'), 'utf8');
+  const layoutCss = readFileSync(join(root, 'public/assets/themes/layout.css'), 'utf8');
   assert.match(appCss, /\.notes-gdoc-input\s*\{[^}]*flex:\s*1 1 0%/, 'Google Docs input uses flex-basis 0% so column layout never stretches height');
   assert.match(appCss, /\.dialog \.notes-actions\s*\{\s*display:\s*grid;\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/, 'mobile dialog notes buttons stay 2-column');
   assert.match(appCss, /\.dialog \.add-context-row\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/, 'mobile dialog context row stacks cleanly');
   assert.match(otherCss, /html\[data-layout="a"\] \.dialog \.notes-btn,\s*html\[data-layout="c"\] \.dialog \.notes-btn\b/, 'other.css scopes .notes-btn inside .dialog to beat generic button padding');
-  assert.match(otherCss, /html\[data-layout="a"\] \.dialog \.combo-control \.combo-input,\s*html\[data-layout="c"\] \.dialog \.combo-control \.combo-input\b/, 'other.css keeps combo right clear-button room inside .dialog');
+  assert.match(otherCss, /html\[data-layout="a"\] :is\(\.search-page, \.settings, \.dialog, \.state-form\) \.field \.combo-control input\.combo-input,\s*html\[data-layout="c"\] :is\(\.search-page, \.settings, \.dialog, \.state-form\) \.field \.combo-control input\.combo-input\s*\{\s*padding-right:\s*44px;\s*\}/, 'other.css combo-input padding-right beats .field input padding rule specificity');
+  assert.match(appCss, /main:has\(\.latest-float\)\s*\{[^}]*padding-right:\s*336px/, 'desktop Original layout reserves room on the right for Recent sermons float');
+  assert.match(layoutCss, /html\[data-layout="a"\] main:has\(\.latest-float\),\s*html\[data-layout="c"\] main:has\(\.latest-float\)\s*\{\s*padding-right:\s*336px/, 'desktop layouts A and C reserve room on the right for Recent sermons float');
+  assert.match(appCss, /\.latest-float\[data-open=true\] \.lf-bar\s*\{\s*display:\s*none;\s*\}/, 'mobile sheet hides duplicate collapsed bar while open');
+});
+
+test('Add preaching: failed note upload stays open with Retry, keeps aria-busy during link, and handles newly added notes cleanly', async () => {
+  const f = await fixture();
+  try {
+    let uploadShouldFail = true;
+    let releasePatch;
+    let holdPatch = false;
+    const real = realApi(f, 'editor');
+    const failingApi = {
+      ...real,
+      postBinary: async (path, body, contentType) => {
+        if (uploadShouldFail) throw new Error('network');
+        return real.postBinary(path, body, contentType);
+      },
+      patch: async (path, body) => {
+        if (holdPatch && /\/events\//.test(path)) await new Promise(r => { releasePatch = r; });
+        return real.patch(path, body);
+      }
+    };
+    f.env.PRIVATE_PDFS = {
+      data: new Map(),
+      async head(k) { return this.data.has(k) ? { key: k } : null; },
+      async put(k, v) { this.data.set(k, v); },
+      async get(k) { return this.data.get(k) || null; },
+      async delete(k) { this.data.delete(k); }
+    };
+
+    const document = new FakeDocument();
+    document.documentElement = new FakeElement(document, 'html');
+    globalThis.document = document;
+    const dom = { document, root: document.make('main'), header: document.make('header'), announcer: document.make('div'), toast: document.make('div') };
+    document.body.append(dom.header, dom.root);
+    let current = '#/library';
+    const app = createApp({
+      api: failingApi,
+      root: dom.root,
+      headerRoot: dom.header,
+      announcer: dom.announcer,
+      toastRoot: dom.toast,
+      getHash: () => current,
+      setHash: next => { current = next; app.render(); },
+      replaceHash: next => { current = next; },
+      today: () => '2026-12-08',
+      navigate() {},
+      features: { googleDocs: true, googleDrive: false }
+    });
+    await app.start();
+    await app.idle();
+
+    one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+    one(dialog, e => e.getAttribute('name') === 'title').value = 'Retry Proof Sermon';
+    const pdfIn = one(dialog, e => e.getAttribute('name') === 'pdf');
+    pdfIn.files = [new File(['%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n'], 'retry-notes.pdf', { type: 'application/pdf' })];
+    pdfIn.dispatch('change');
+    one(dialog, e => e.tag === 'form').dispatch('submit');
+
+    await until(() => all(dialog, e => e.getAttribute('data-note-status') === 'failed').length === 1, 'failed note rendered');
+    assert.equal(dialog.open, true, 'dialog remains open on upload failure');
+    const createdSermonsAfterFail = f.db.query("SELECT id FROM sermons WHERE title = 'Retry Proof Sermon'");
+    assert.equal(createdSermonsAfterFail.length, 1);
+    const versionsAfterFail = f.db.query('SELECT id FROM sermon_versions WHERE sermon_id = ?', [createdSermonsAfterFail[0].id]);
+    assert.equal(versionsAfterFail.length, 1, 'PDF version created once before PDF bytes failed');
+
+    // Add a second pending note AFTER failure; retrying the failed PDF must keep aria-busy while linkFirstVersion runs,
+    // and must NOT close the dialog and drop Note B.
+    const gUrl = one(dialog, e => e.getAttribute('name') === 'google_doc_url');
+    gUrl.value = 'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQr8/edit';
+    one(dialog, e => e.getAttribute('data-action') === 'add-gdoc-note').dispatch('click');
+    uploadShouldFail = false;
+    holdPatch = true;
+    const formEl = one(dialog, e => e.tag === 'form');
+    const submitBtn = one(dialog, e => e.getAttribute('data-action') === 'submit');
+    one(dialog, e => e.getAttribute('data-action') === 'retry-note').dispatch('click');
+    await until(() => typeof releasePatch === 'function', 'linkFirstVersion in flight');
+    assert.equal(formEl.getAttribute('aria-busy'), 'true', 'form stays aria-busy while linkFirstVersion runs');
+    assert.equal(submitBtn.hasAttribute('disabled'), true, 'submit stays disabled while linkFirstVersion runs');
+    releasePatch();
+    await until(() => formEl.getAttribute('aria-busy') !== 'true' && all(dialog, e => e.getAttribute('data-note-status') === 'uploaded').length === 1, 'retry finished');
+    assert.equal(dialog.open, true, 'dialog stays open because newly added Note B is still pending');
+    assert.equal(submitBtn.textContent, 'Upload notes');
+
+    // Submit uploads remaining Note B without duplicating earlier PDF or event, then closes.
+    formEl.dispatch('submit');
+    await until(() => !dialog.open && /Preaching saved\./.test(textOf(dom.toast)), 'final submit uploads remaining note and closes');
+    assert.equal(f.db.query('SELECT id FROM preaching_events WHERE sermon_id = ?', [createdSermonsAfterFail[0].id]).length, 1);
+    assert.equal(f.db.query('SELECT id FROM sermon_versions WHERE sermon_id = ?', [createdSermonsAfterFail[0].id]).length, 2, 'PDF + Note B saved without duplicates');
+  } finally {
+    f.db.close();
+    delete globalThis.document;
+  }
 });

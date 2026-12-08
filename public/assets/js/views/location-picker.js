@@ -19,6 +19,7 @@ export function createLocationPicker({
   onChange
 }) {
   let knownPlaces = [...places];
+  let lastPlaceId = initialPlaceId || '';
 
   const resolveText = placeId => {
     if (!placeId) return 'No location';
@@ -82,6 +83,7 @@ export function createLocationPicker({
           h('span', { class: 'sermon-opt-title' }, item.label)),
         item.sub ? h('div', { class: 'sermon-opt-meta' }, item.sub) : null)),
     onSelect: item => {
+      lastPlaceId = item.value || '';
       onChange?.(item.value, item.place || null);
     },
     onInput: (_value, info) => {
@@ -89,10 +91,18 @@ export function createLocationPicker({
     },
     onBlur: () => {
       const val = combo.getValue();
-      const resolved = resolveText(val);
-      if (combo.control.value !== resolved) combo.setText(resolved);
+      const typed = combo.control.value.trim();
+      const targetId = val || (!typed || foldText(typed) === 'no location' ? '' : lastPlaceId);
+      const resolved = resolveText(targetId);
+      if (val !== targetId) {
+        combo.setValue(targetId, resolved);
+        onChange?.(targetId, knownPlaces.find(p => p.id === targetId) || null);
+      } else if (combo.control.value !== resolved) {
+        combo.setText(resolved);
+      }
     },
     onClear: () => {
+      lastPlaceId = '';
       combo.setValue('', 'No location');
       onChange?.('', null);
     }
@@ -103,6 +113,7 @@ export function createLocationPicker({
     getValue: () => combo.getValue(),
     setPlace(placeId) {
       const val = placeId || '';
+      lastPlaceId = val;
       combo.setValue(val, resolveText(val));
       onChange?.(val, knownPlaces.find(p => p.id === val) || null);
     },
@@ -112,7 +123,9 @@ export function createLocationPicker({
       if (cur && cur !== NEW_LOCATION_VALUE) {
         const exists = knownPlaces.some(p => p.id === cur);
         if (exists) combo.setText(resolveText(cur));
-        else combo.setValue('', 'No location');
+        else { lastPlaceId = ''; combo.setValue('', 'No location'); }
+      } else if (lastPlaceId && lastPlaceId !== NEW_LOCATION_VALUE && !knownPlaces.some(p => p.id === lastPlaceId)) {
+        lastPlaceId = '';
       }
     },
     getPlaces: () => knownPlaces

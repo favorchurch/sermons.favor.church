@@ -1467,8 +1467,12 @@ test('docs: sermon picker, empty library and deep links', async () => {
     const pickerInput = one(dom.root, e => e.getAttribute('id') === 'docs-sermon');
     assert.equal(pickerInput.getAttribute('role'), 'combobox');
     pickerInput.dispatch('focus');
+    assert.equal(pickerInput.getAttribute('aria-expanded'), 'true', 'picker opens on focus');
     one(dom.root, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).dispatch('click');
     assert.equal(dom.hash(), docsHash);
+    const rerenderedPicker = one(dom.root, e => e.getAttribute('id') === 'docs-sermon');
+    assert.notEqual(dom.document.activeElement, rerenderedPicker, 'selecting a sermon does not leave focus on combobox where openOnFocus reopens the listbox');
+    assert.equal(rerenderedPicker.getAttribute('aria-expanded'), 'false', 'listbox stays closed after selection');
     await until(() => all(dom.root, e => e.hasClass('version-card')).length === 2, 'versions');
     // The sermon page links here for editors, not for viewers.
     dom.go(`#/sermons/${ids.sermon1}`);

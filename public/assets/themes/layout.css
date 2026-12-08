@@ -685,8 +685,29 @@ html[data-layout="a"] .theme-layout-settings .form-error, html[data-layout="c"] 
   html[data-layout="c"] .workspace-bar:has(.workspace-crumb-nav) .workspace-bar-switcher {
     display: none;
   }
+  html[data-layout="a"] .workspace-bar-left, html[data-layout="c"] .workspace-bar-left {
+    width: 100%;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
   html[data-layout="a"] .workspace-crumb-nav, html[data-layout="c"] .workspace-crumb-nav {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    white-space: nowrap;
     gap: 4px;
+  }
+  html[data-layout="a"] .workspace-crumb-nav > *, html[data-layout="c"] .workspace-crumb-nav > * {
+    flex: none;
+  }
+  html[data-layout="a"] .workspace-crumb-nav .crumb-current, html[data-layout="c"] .workspace-crumb-nav .crumb-current {
+    overflow-wrap: normal;
+  }
+  html[data-layout="a"] .workspace-bar .workspace-role, html[data-layout="c"] .workspace-bar .workspace-role {
+    flex: none;
   }
   html[data-layout="a"] .workspace-crumb-nav .crumb-link, html[data-layout="c"] .workspace-crumb-nav .crumb-link,
   html[data-layout="a"] .workspace-bar-id .crumb-link, html[data-layout="c"] .workspace-bar-id .crumb-link {
@@ -708,5 +729,13 @@ html[data-layout="a"] .theme-layout-settings .form-error, html[data-layout="c"] 
     gap: 6px;
     padding: 8px 10px;
     min-height: 0;
+  }
+}
+
+/* Desktop Library reserves space on the right for the Recent sermons float (DESIGN.md rule 33). */
+@media (min-width: 761px) {
+  html[data-layout="a"] main:has(.latest-float),
+  html[data-layout="c"] main:has(.latest-float) {
+    padding-right: 336px;
   }
 }

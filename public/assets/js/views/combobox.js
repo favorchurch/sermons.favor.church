@@ -209,6 +209,7 @@ export function createCombobox({
   input.addEventListener('input', () => {
     const prevValue = selectedValue;
     selectedValue = '';
+    activeIndex = autoActivateFirst ? 0 : -1;
     if (hiddenValue) hiddenValue.value = '';
     syncClear();
     onInput?.(input.value, { previousValue: prevValue });
