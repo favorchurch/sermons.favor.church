@@ -280,10 +280,11 @@ const foldTerms = (text: string): string[] => foldLoose(text).split(/\s+/).filte
  * Sermons whose own metadata matches, for the fast first stage of search. Text matching is the
  * library filter's: every whitespace-separated term must appear (case and diacritics folded) in the
  * title, series, Scripture references or tags. A reference query also includes sermons whose passage
- * overlaps it (matched_on 'passage'). Never reads note text.
+ * overlaps it (matched_on 'passage'). Never reads note text. `options.passages` is an unlimited
+ * `searchPassages` result the caller already holds, which saves running it twice.
  */
 export async function searchSermonMetadata(
-  db: D1Database, workspaceId: string, text: string, query: SearchQuery, options: { includeArchived?: boolean; limit: number }
+  db: D1Database, workspaceId: string, text: string, query: SearchQuery, options: { includeArchived?: boolean; limit: number; passages?: PassageHit[] }
 ): Promise<QuickHit[]> {
   const terms = foldTerms(text);
   const [rows, passages] = await Promise.all([
@@ -294,7 +295,7 @@ export async function searchSermonMetadata(
       ORDER BY s.created_at DESC, s.id DESC`)
       .bind(workspaceId).all<{ id: string; title: string; series_name: string | null; tags_json: string; archived_at: string | null; refs_json: string }>(),
     query.kind === 'reference'
-      ? searchPassages(db, workspaceId, query.reference, { includeArchived: options.includeArchived, limit: Infinity })
+      ? options.passages ?? searchPassages(db, workspaceId, query.reference, { includeArchived: options.includeArchived, limit: Infinity })
       : Promise.resolve([])
   ]);
   const overlapping = new Map(passages.map(hit => [hit.sermon_id, hit.passage]));
