@@ -26,7 +26,7 @@ const {
   validatePdfFile
 } = await import(J('add-preaching-model.js'));
 
-const { rankSermons, sermonRowMeta } = await import(J('sermon-picker-model.js'));
+const { buildTitleGroups, rankSermons, sermonRowMeta } = await import(J('sermon-picker-model.js'));
 const { ApiError, createApi } = await import(J('api.js'));
 const { createApp } = await import(J('app.js'));
 const { hrefFor, sermonHref } = await import(J('router.js'));
@@ -184,6 +184,19 @@ test('sermonRowMeta gives same-titled sermons different details even with identi
   assert.equal(sermonRowMeta(groups['missing created date and identical metadata'][0], places, groups['missing created date and identical metadata']).distinguisher, 'No Scripture · Ref\u00a0333333');
   const solo = twin({ id: 'solo' });
   assert.equal(sermonRowMeta(solo, places, [solo]).distinguisher, '', 'a unique title shows no distinguisher');
+});
+
+test('sermonRowMeta extends the reference until same-titled sermons with a shared ID tail differ', () => {
+  const twin = id => ({ id, title: 'Grace', created_at: '2026-01-04T10:00:00Z', scripture_references: ['Eph 2:8'], preachCount: 1, last: { date: '2026-05-03', precision: 'exact', place_id: 'p1' } });
+  const places = [{ id: 'p1', display_name: 'Riverbend Chapel' }];
+  const group = [twin('aaaa0000-1111-4222-8333-111111abc123'), twin('bbbb0000-1111-4222-8333-222222abc123'), twin('cccc0000-1111-4222-8333-333333def456')];
+  const details = group.map(s => sermonRowMeta(s, places, group).distinguisher);
+  assert.equal(new Set(details).size, group.length, details.join(' // '));
+  assert.equal(details[0], 'Eph 2:8 · Added Jan 4, 2026 · Ref\u00a01abc123', 'the shared tail is extended by one character');
+  assert.equal(details[1], 'Eph 2:8 · Added Jan 4, 2026 · Ref\u00a02abc123');
+  assert.equal(details[2], 'Eph 2:8 · Added Jan 4, 2026 · Ref\u00a03def456', 'every row in the group uses the same reference length');
+  const groups = buildTitleGroups(group);
+  assert.deepEqual(group.map(s => sermonRowMeta(s, places, groups).distinguisher), details, 'the precomputed groups give the same details');
 });
 
 test('rankSermons orders closest match then most recent, and sermonRowMeta distinguishes same-titled sermons', () => {

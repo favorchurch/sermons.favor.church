@@ -106,7 +106,9 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
       'easy-add-upload-failed',
       'merge-picker-open',
       'easy-add-integrations-enabled',
-      'move-picker-open',
+      'easy-add-gdoc-added',
+      'easy-add-drive-picked',
+      'docs-picker-open',
       'recent-panel-open',
       'sermon-detail-breadcrumb',
       'sermon-owner-tags',
@@ -128,15 +130,18 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
     const severalNotesStub = await (await fetch(`${base}/__preview/proto-easy-add-several-notes.js`)).text();
     assert.doesNotMatch(severalNotesStub, /__SB_FEATURES__/, 'easy-add-several-notes keeps Google integrations off so disabled reasons show');
     assert.match(await (await fetch(`${base}/__preview/proto-merge-picker-open.js`)).text(), /merge-sermon/);
-    // move-picker-open opens the chooser that moves a sermon's preachings into another sermon (Merge into… on the sermon page), not Docs & Privacy.
-    const moveStub = await (await fetch(`${base}/__preview/proto-move-picker-open.js`)).text();
-    assert.match(moveStub, /#\/sermons\/b1000000-0000-4000-8000-000000000001/);
-    assert.match(moveStub, /data-action="merge-sermon"/);
-    assert.match(moveStub, /dialog\[data-dialog="merge-sermon"\]\[open\] \[data-sermon-picker="choose"\]/);
-    assert.doesNotMatch(moveStub, /settings\/docs|docs-sermon/, 'the move chooser is not the Docs & Privacy picker');
+    assert.match(await (await fetch(`${base}/__preview/proto-docs-picker-open.js`)).text(), /#\/settings\/docs[\s\S]*#docs-sermon\[data-sermon-picker="choose"\][\s\S]*'Grace'/);
     // Integrations are on only in easy-add-integrations-enabled, with a picker adapter so the Drive control is enabled.
     const integrationsStub = await (await fetch(`${base}/__preview/proto-easy-add-integrations-enabled.js`)).text();
     assert.match(integrationsStub, /__SB_FEATURES__ = \{ googleDocs: true, googleDrive: true, pickDriveFile:/);
+    // The Docs link and Drive pick states switch integrations on too; Drive's stub resolves to a fixed file and nothing reaches Google.
+    const gdocStub = await (await fetch(`${base}/__preview/proto-easy-add-gdoc-added.js`)).text();
+    assert.match(gdocStub, /__SB_FEATURES__ = \{ googleDocs: true, googleDrive: true, pickDriveFile:/);
+    assert.match(gdocStub, /input\[name="google_doc_url"\][\s\S]*docs\.google\.com\/document\/d\/[\s\S]*add-gdoc-note/);
+    const driveStub = await (await fetch(`${base}/__preview/proto-easy-add-drive-picked.js`)).text();
+    assert.match(driveStub, /pickDriveFile: async \(\) => \(\{ label: 'Sunday outline \(Drive\)', documentId: '[^']+'/);
+    assert.match(driveStub, /data-action="pick-drive-note"[\s\S]*\.click\(\)/);
+    assert.doesNotMatch(driveStub, /accounts\.google\.com|apis\.google\.com|gapi/, 'the Drive stub does not touch Google');
     for (const other of ['easy-add-empty', 'easy-add-upload-failed', 'easy-add-more-details']) {
       assert.doesNotMatch(await (await fetch(`${base}/__preview/proto-${other}.js`)).text(), /__SB_FEATURES__/, `${other} keeps Google integrations off`);
     }
@@ -191,7 +196,7 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
     }
 
     // Execute every interactive protoStub against a mock DOM/window harness to verify selectors and callbacks run cleanly.
-    for (const proto of ['easy-add-empty', 'easy-add-auto-linked', 'easy-add-several-notes', 'easy-add-more-details', 'easy-add-picker-open', 'easy-add-upload-failed', 'easy-add-integrations-enabled', 'merge-picker-open', 'move-picker-open', 'recent-panel-open', 'sermon-owner-scripture-edit']) {
+    for (const proto of ['easy-add-empty', 'easy-add-auto-linked', 'easy-add-several-notes', 'easy-add-more-details', 'easy-add-picker-open', 'easy-add-upload-failed', 'easy-add-integrations-enabled', 'easy-add-gdoc-added', 'easy-add-drive-picked', 'merge-picker-open', 'docs-picker-open', 'recent-panel-open', 'sermon-owner-scripture-edit']) {
       const code = await (await fetch(`${base}/__preview/proto-${proto}.js`)).text();
       const events = [];
       const makeEl = (sel, attrs = {}) => ({
@@ -213,6 +218,8 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
         '[data-action="merge-sermon"]': makeEl('merge'),
         '[data-action="edit-scripture"]': makeEl('edit-scripture'),
         '[data-action="pick-drive-note"]': makeEl('drive'),
+        'input[name="google_doc_url"]': makeEl('gdoc-input'),
+        '[data-action="add-gdoc-note"]': makeEl('gdoc-add'),
         '[data-latest-float]': makeEl('float', { 'data-min': 'true', 'data-open': 'false' }),
         '.lf-restore': makeEl('restore'),
         '.lf-bar': makeEl('bar'),
@@ -243,7 +250,15 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
       });
       for (let i = 0; i < timers.length && i < 10; i++) timers[i]();
       assert.ok(events.length > 0, `${proto} stub exercised DOM actions (${events.join(', ')})`);
-      if (proto === 'move-picker-open') assert.deepEqual(events.filter(e => /^(merge|merge-picker):/.test(e)), ['merge:click', 'merge-picker:focus', 'merge-picker:input'], 'move-picker-open opens Merge into… and types in its chooser');
+      if (proto === 'docs-picker-open') assert.deepEqual(events.filter(e => /^docs-picker:/.test(e)), ['docs-picker:focus', 'docs-picker:input'], 'docs-picker-open types in the Docs & Privacy sermon chooser');
+      if (proto === 'easy-add-gdoc-added') {
+        assert.ok(events.includes('gdoc-input:input') && events.includes('gdoc-add:click'), 'a Docs link is typed and added');
+        assert.ok(!events.includes('drive:click'), 'the Drive picker is not used');
+      }
+      if (proto === 'easy-add-drive-picked') {
+        assert.ok(events.includes('drive:click'), 'the Drive picker is opened');
+        assert.ok(!events.includes('gdoc-add:click'), 'no Docs link is added');
+      }
       if (proto === 'sermon-owner-scripture-edit') assert.ok(events.includes('edit-scripture:click'), 'the owner Scripture editor is opened');
       if (proto === 'easy-add-integrations-enabled') assert.ok(events.includes('add:click'), 'Add preaching is opened');
     }

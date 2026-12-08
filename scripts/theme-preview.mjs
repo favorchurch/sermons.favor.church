@@ -65,7 +65,9 @@ export const PROTOTYPE_STATES = [
   'easy-add-upload-failed',
   'merge-picker-open',
   'easy-add-integrations-enabled',
-  'move-picker-open',
+  'easy-add-gdoc-added',
+  'easy-add-drive-picked',
+  'docs-picker-open',
   'recent-panel-open',
   'sermon-detail-breadcrumb',
   'sermon-owner-tags',
@@ -188,25 +190,18 @@ const timer = setInterval(() => {
 setTimeout(() => clearInterval(timer), 30000);
 `;
   }
-  if (state === 'move-picker-open') {
-    // The chooser that moves a sermon's preachings, versions and notes into another sermon: Merge into… on the sermon page.
-    // The source is Grace Enough for Today, so the results include its same-title twin, told apart by their detail lines.
-    return `if (!location.hash.startsWith('#/sermons/b1000000-0000-4000-8000-000000000001')) location.hash = '#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001';
+  if (state === 'docs-picker-open') {
+    return `if (!location.hash.startsWith('#/settings/docs')) location.hash = '#/settings/docs';
 let done = false;
 const timer = setInterval(() => {
   if (done) return;
-  const mergeBtn = document.querySelector('[data-action="merge-sermon"]');
-  if (!mergeBtn) return;
+  const input = document.querySelector('#docs-sermon[data-sermon-picker="choose"]');
+  if (!input) return;
   done = true;
   clearInterval(timer);
-  mergeBtn.click();
-  setTimeout(() => {
-    const input = document.querySelector('dialog[data-dialog="merge-sermon"][open] [data-sermon-picker="choose"]');
-    if (!input) return;
-    input.focus();
-    input.value = 'Grace';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  }, 40);
+  input.focus();
+  input.value = 'Grace';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
 }, 40);
 setTimeout(() => clearInterval(timer), 30000);
 `;
@@ -227,10 +222,15 @@ window.fetch = (input, init) => {
 };
 `
     : '';
-  const integrations = state === 'easy-add-integrations-enabled'
-    ? `window.__SB_FEATURES__ = { googleDocs: true, googleDrive: true, pickDriveFile: async () => null };\n`
-    : '';
-  return `${failFirstUpload}${integrations}const PDF = ${JSON.stringify(PREVIEW_PDF.toString('latin1'))};
+  // Google integrations are off everywhere but these states. Preview has no Google OAuth, so the Drive picker is a stub:
+  // it resolves to a fixed file (or to nothing, leaving the picker unused), and no request leaves the page.
+  const integrations = {
+    'easy-add-integrations-enabled': 'async () => null',
+    'easy-add-gdoc-added': 'async () => null',
+    'easy-add-drive-picked': `async () => ({ label: 'Sunday outline (Drive)', documentId: '1PreviewDriveFileId0000000000', url: 'https://docs.google.com/document/d/1PreviewDriveFileId0000000000/edit' })`
+  }[state];
+  const integrationsStub = integrations ? `window.__SB_FEATURES__ = { googleDocs: true, googleDrive: true, pickDriveFile: ${integrations} };\n` : '';
+  return `${failFirstUpload}${integrationsStub}const PDF = ${JSON.stringify(PREVIEW_PDF.toString('latin1'))};
 const state = ${JSON.stringify(state)};
 let done = false;
 const timer = setInterval(() => {
@@ -270,6 +270,25 @@ const timer = setInterval(() => {
       if (occasion) occasion.value = 'Sunday morning gathering';
     } else if (state === 'easy-add-integrations-enabled') {
       setTimeout(() => dialog.querySelector('[data-action="pick-drive-note"]')?.scrollIntoView({ block: 'center' }), 40);
+    } else if (state === 'easy-add-gdoc-added') {
+      if (title) {
+        title.value = 'Hope in Every Season';
+        title.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      const gdoc = dialog.querySelector('input[name="google_doc_url"]');
+      if (gdoc) {
+        gdoc.value = 'https://docs.google.com/document/d/1PreviewGoogleDocId000000000/edit';
+        gdoc.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      dialog.querySelector('[data-action="add-gdoc-note"]')?.click();
+      setTimeout(() => dialog.querySelector('[data-notes-list]')?.scrollIntoView({ block: 'nearest' }), 40);
+    } else if (state === 'easy-add-drive-picked') {
+      if (title) {
+        title.value = 'Hope in Every Season';
+        title.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      dialog.querySelector('[data-action="pick-drive-note"]')?.click();
+      setTimeout(() => dialog.querySelector('[data-notes-list]')?.scrollIntoView({ block: 'nearest' }), 80);
     } else if (state === 'easy-add-several-notes') {
       if (title) {
         title.value = 'Hope in Every Season';
