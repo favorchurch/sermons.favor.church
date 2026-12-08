@@ -35,11 +35,24 @@ const activeDto = (rows: SermonTagRow[]) => rows.filter(r => isActive(r.status))
 const rowFor = (rows: SermonTagRow[], ref: TagRef): SermonTagRow | undefined =>
   rows.find(r => (ref.by === 'id' ? r.id === ref.id : tagKey(r.name) === tagKey(ref.name)));
 
-/** GET /sermons/:sermonId/tags: the active tags (manual and accepted) and the stored suggestions. */
+/**
+ * GET /sermons/:sermonId/tags: the active tags (manual and accepted), the tags hidden for this sermon, and the
+ * suggestions for the sermon's text as it is now. Suggestions are computed on every read, so they are never stale
+ * after a title, series, description or note change, and the read writes nothing. `id` is the workspace tag a
+ * suggestion already has (an existing tag or a stored suggestion), null for a new word; accept and hide take it, or
+ * the name through /tag-suggestions/accept and /hide.
+ */
 export async function listSermonTags(c: Ctx): Promise<Response> {
-  if (!(await liveSermon(c))) return notFound();
+  const sermon = await liveSermon(c);
+  if (!sermon) return notFound();
   const rows = await sermonRows(c);
-  return reply(200, { tags: activeDto(rows), suggested: rows.filter(r => r.status === 'suggested').map(({ id, name }) => ({ id, name })), limit: MAX_TAGS });
+  const { suggestions, vocab } = await computeSuggestions(c, sermon, rows);
+  return reply(200, {
+    tags: activeDto(rows),
+    suggested: withIds(suggestions, [...rows, ...vocab]).map(({ tag_id, ...s }) => ({ id: tag_id, ...s })),
+    hidden: rows.filter(r => r.status === 'hidden').map(({ id, name }) => ({ id, name })),
+    limit: MAX_TAGS
+  });
 }
 
 /** GET /tags: the workspace vocabulary, most used first. Names no live sermon uses are not listed. */
@@ -56,7 +69,7 @@ async function vocabulary(c: Ctx, limit: number) {
   return rows.results || [];
 }
 
-/** The suggestions for the sermon, with the id of the workspace tag each one already has (null for a new word). */
+/** The suggestions for the sermon, and the workspace vocabulary they were ranked against. */
 async function computeSuggestions(c: Ctx, sermon: { id: string; title: string; series_name: string | null; description: string | null }, rows: SermonTagRow[]) {
   const [notes, vocab] = await Promise.all([
     c.env.DB.prepare(`SELECT substr(body, 1, ${TEXT_LIMITS.notes}) AS body FROM note_texts WHERE workspace_id = ? AND sermon_id = ?
@@ -65,9 +78,10 @@ async function computeSuggestions(c: Ctx, sermon: { id: string; title: string; s
   ]);
   // Stored suggestions are not decisions: only active, hidden and removed names are left out.
   const exclude = new Set(rows.filter(r => r.status !== 'suggested').map(r => tagKey(r.name)));
-  return suggestTags(
+  const suggestions = suggestTags(
     { title: sermon.title, series: sermon.series_name, description: sermon.description, notes: (notes.results || []).map(n => n.body) },
     vocab, exclude);
+  return { suggestions, vocab };
 }
 
 function withIds(suggestions: Suggestion[], known: { id: string; name: string }[]) {
@@ -80,9 +94,8 @@ export async function suggestForSermon(c: Ctx): Promise<Response> {
   const sermon = await liveSermon(c);
   if (!sermon) return notFound();
   const rows = await sermonRows(c);
-  const suggestions = await computeSuggestions(c, sermon, rows);
-  const known = [...rows, ...(await vocabulary(c, 2000))];
-  return reply(200, { suggestions: withIds(suggestions, known) });
+  const { suggestions, vocab } = await computeSuggestions(c, sermon, rows);
+  return reply(200, { suggestions: withIds(suggestions, [...rows, ...vocab]) });
 }
 
 /**
@@ -92,7 +105,7 @@ export async function suggestForSermon(c: Ctx): Promise<Response> {
 export async function refreshSuggestions(c: Ctx): Promise<Response> {
   const sermon = await liveSermon(c);
   if (!sermon) return notFound();
-  const suggestions = await computeSuggestions(c, sermon, await sermonRows(c));
+  const { suggestions } = await computeSuggestions(c, sermon, await sermonRows(c));
   await c.env.DB.batch(storeSuggestionStatements(c, sermon.id, suggestions.map(s => s.name)));
   const after = await sermonRows(c);
   return reply(200, { suggestions: withIds(suggestions, after.filter(r => r.status === 'suggested')) });

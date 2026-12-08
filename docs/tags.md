@@ -4,12 +4,12 @@ A tag is a short label on a sermon. Migration 0016 adds a workspace vocabulary (
 
 ## Model
 
-- `tags`: one row per name in a workspace, unique on `name_key`. A name is NFKC-normalized (so `①` and `1`, or fullwidth and ASCII letters, are one name) with runs of whitespace collapsed, and its key is that name with each character lowercased. The first spelling stored wins. The same rule is applied by the API (`src/tags/names.ts`) and by the migration backfill, which has no Unicode support of its own and folds through a per-character table generated from JavaScript's NFKC and `toLowerCase` (a test checks the two agree).
+- `tags`: one row per name in a workspace, unique on `name_key`. A name is NFKC-normalized (so `①` and `1`, or fullwidth and ASCII letters, are one name) with runs of whitespace collapsed, and its key is that name with each character lowercased. The first spelling stored wins. The same rule is applied by the API (`src/tags/names.ts`) and by the migration backfill. SQLite has no Unicode normalization, so the backfill runs the NFKC algorithm over the whole name (decompose, put combining marks in canonical order, compose, compose Hangul jamo) from tables generated with JavaScript's NFKD, NFC and `toLowerCase`. Tests check the tables and run the whole backfill against `tagName` and `tagKey`.
 - `sermon_tags.status`: `manual` (typed by a person), `accepted` (a suggestion that was accepted), `suggested` (a stored suggestion nobody has decided on), `hidden` (a suggestion dismissed for this sermon) or `removed` (taken off). Only `manual` and `accepted` are active: they count toward the limit and appear in `tags_json`, in `position` order.
 - `hidden` and `removed` rows are kept so a name is never suggested again for that sermon. Adding the name by hand makes it active again.
 - A name is 1 to 40 characters (after NFKC) with no control characters (tabs and newlines included). Runs of whitespace collapse. A sermon has at most 20 active tags. Over the limit is `400 {"error":"tag_limit","field":"tags"}`, an invalid name is `400 {"error":"invalid_request","field":"name"}`.
 - Adding or accepting a name that exists in the workspace reuses its row. A new row is created only for a new `name_key`. Hiding a new word also creates the row, but a tag no live sermon uses is not listed by `GET /tags` and does not influence suggestions.
-- Backfill: every entry of an existing `tags_json` became a `manual` tag (entries kept in order, at most 20 and 40 characters each, NFKC, case and whitespace duplicates collapsed, non-text and blank entries skipped), and `tags_json` was rebuilt from the result. The fold is per character, so a name whose NFKC form needs characters to combine across a boundary is the one case where a migrated key can differ from a new one.
+- Backfill: every entry of an existing `tags_json` became a `manual` tag (entries kept in order, at most 20 and 40 characters each, NFKC, case and whitespace duplicates collapsed, non-text and blank entries skipped), and `tags_json` was rebuilt from the result. Migrated names and keys equal what `tagName` and `tagKey` give for the same text, including names whose marks reorder or combine across characters. The one difference is that a name longer than 40 characters is cut to 40 instead of refused.
 
 ## Routes
 
@@ -17,7 +17,7 @@ Paths are relative to `/api/workspaces/:workspaceId`. Reads: any member. Writes:
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/sermons/:id/tags` | `{tags:[{id,name,status}], suggested:[{id,name}], limit:20}`: the active tags, and the stored suggestions |
+| GET | `/sermons/:id/tags` | `{tags:[{id,name,status}], suggested:[{id,name,existing,uses}], hidden:[{id,name}], limit:20}`: the active tags, the suggestions for the sermon's text as it is now, and the tags hidden for this sermon. Suggestions are computed on every read, so a title, series, description or note change shows at once, and the read writes nothing. `id` is the workspace tag a suggestion already has (an existing tag or a stored suggestion), `null` for a new word |
 | POST | `/sermons/:id/tags` | `{name}`: add by hand. `201` when it became active, `200` when it already was. Returns `{created, tag, tags}` |
 | DELETE | `/sermons/:id/tags/:tagId` | take an active tag off (`404` if it is not active on this sermon). Returns `{removed, tags}` |
 | GET | `/sermons/:id/tag-suggestions` | `{suggestions:[{name, existing, uses, tag_id}]}`, at most 8. `tag_id` is the workspace tag the phrase already has (an existing tag or a stored suggestion), else `null`. Writes nothing |
