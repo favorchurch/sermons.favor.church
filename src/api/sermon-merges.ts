@@ -8,6 +8,7 @@
 import { isUuid, reply } from '../auth/security.ts';
 import { Conflict, Invalid, auditStatement, changes, notFound, readBody, type Ctx } from './http.ts';
 import { loadSermonDto } from './sermons.ts';
+import { mergeTagStatements, unmergeTagStatements } from '../tags/store.ts';
 
 const MAX_LABEL = 120;
 const MAX_PLACE_IN_LABEL = 60;
@@ -201,7 +202,9 @@ export async function mergeSermon(c: Ctx): Promise<Response> {
       db.prepare(`UPDATE sermon_scripture_refs SET sermon_id = ?, position = ?
         WHERE workspace_id = ? AND sermon_id = ? AND position = ? AND ${merged}`)
         .bind(targetId, r.to_position, ws, sourceId, r.from_position, ...guard)),
-    passageUpdate(c, plan.moved_refs.length, targetId, mergeId, false)
+    passageUpdate(c, plan.moved_refs.length, targetId, mergeId, false),
+    // Active tags are copied (not moved) so the source keeps its own; see docs/tags.md.
+    ...mergeTagStatements(c, sourceId, targetId, mergeId)
   ]);
   if (changes(results[1]) !== 1) throw new Conflict('sermon_changed');
   return reply(200, { merged: true, merge_id: mergeId, ...dto, target: await loadSermonDto(c, targetId) });
@@ -329,7 +332,8 @@ export async function unmergeSermon(c: Ctx): Promise<Response> {
       db.prepare(`UPDATE sermon_scripture_refs SET sermon_id = ?, position = ?
         WHERE workspace_id = ? AND sermon_id = ? AND position = ? AND reference_text = ? AND ${undone}`)
         .bind(sourceId, r.from_position, ws, targetId, r.to_position, r.text, ...guard)),
-    passageUpdate(c, plan.references.length, targetId, merge.id, true)
+    passageUpdate(c, plan.references.length, targetId, merge.id, true),
+    ...unmergeTagStatements(c, sourceId, targetId, merge.id)
   ]);
   if (changes(results[1]) !== 1) throw new Conflict('already_unmerged');
   return reply(200, { unmerged: true, ...dto, source: await loadSermonDto(c, sourceId), target: await loadSermonDto(c, targetId) });
