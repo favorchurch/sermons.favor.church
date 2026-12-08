@@ -334,12 +334,13 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     if (!access) return reply(404, { error: 'not_found' });
     const library = await handleLibraryRoute(request, env, { workspaceId, actorId: actor.id, role: access.role }, match[2] ?? '');
     if (library) return library;
-    const rest = /^\/(invitations|members)(?:\/([^/]+)(?:\/(resend))?)?$/.exec(match[2] ?? '');
+    const rest = /^\/(invitations|members)(?:\/([^/]+)(?:\/(resend|revoke))?)?$/.exec(match[2] ?? '');
     if (rest?.[1] === 'invitations') {
       if (!can(access.role, 'invite')) return reply(403, { error: 'forbidden' });
       if (!rest[2] && request.method === 'POST') return await inviteMember(request, env, workspaceId, actor, access.role, origin);
       if (!rest[2] && request.method === 'GET') return await listInvitations(env, workspaceId, access.role);
       if (rest[2] && rest[3] === 'resend' && request.method === 'POST') return await resendInvitation(env, workspaceId, rest[2], actor, access.role, origin);
+      if (rest[2] && rest[3] === 'revoke' && request.method === 'POST') return await revokeInvitation(env, workspaceId, rest[2], actor, access.role);
       if (rest[2] && !rest[3] && request.method === 'DELETE') return await revokeInvitation(env, workspaceId, rest[2], actor, access.role);
     }
     if (rest?.[1] === 'members' && !rest[2] && request.method === 'GET') {
