@@ -103,17 +103,28 @@ export function sermonRowMeta(sermon, places = [], allSermons = []) {
   } else {
     lastPreached = 'Not preached yet';
   }
-  const distinguisher = sameTitle
-    ? (sermon.scripture_references?.join('; ') || sermon.series_name || 'No Scripture')
-    : '';
   return {
     title: sermon.title || '',
     lastPreached,
     countText,
     sameTitle,
-    distinguisher,
+    distinguisher: sameTitle ? sameTitleDetail(sermon) : '',
     archived: Boolean(sermon.archived_at)
   };
+}
+
+/**
+ * Detail line for a sermon whose title is shared: Scripture (or series), when it was added, and a short reference.
+ * The reference comes from the sermon ID, so two rows never read the same even when their Scripture, series, dates
+ * and preachings match or are all missing.
+ */
+function sameTitleDetail(sermon) {
+  const parts = [sermon.scripture_references?.join('; ') || sermon.series_name || 'No Scripture'];
+  const added = String(sermon.created_at || '').slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(added)) parts.push(`Added ${formatWhenShort(added, 'exact')}`);
+  const ref = String(sermon.id ?? '').replace(/[^0-9a-z]/gi, '').slice(-6);
+  if (ref) parts.push(`Ref ${ref}`);
+  return parts.join(' · ');
 }
 
 function matchRank(sermon, query, rawTokens, tokens) {
