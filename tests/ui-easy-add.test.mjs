@@ -1,6 +1,7 @@
 // Unit and integration tests for easy Add preaching, shared sermon picker, and single-row breadcrumbs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { handleRequest } from '../src/auth/app.ts';
 import { SESSION_COOKIE } from '../src/auth/security.ts';
@@ -456,8 +457,26 @@ test('Edge regressions: titlePicker clear syncs banner, locationPicker blur reve
       dataTransfer: { files: [{ type: 'application/pdf', size: 120, name: 'recovered.pdf' }] }
     });
     assert.equal(submit.hasAttribute('disabled'), false, 'dropping valid PDF clears stale invalid file error and unlocks Submit');
+
+    // Pressing Shift+Tab on collapsed More details summary focuses date control instead of letting Dialog Tab trap jump to Save
+    const summary = one(dialog, e => e.tag === 'summary');
+    const dateInput = one(dialog, e => e.getAttribute('name') === 'preached_on');
+    let stopped = false;
+    summary.dispatch('keydown', { key: 'Tab', shiftKey: true, stopPropagation() { stopped = true; } });
+    assert.equal(stopped, true, 'Shift+Tab on summary stops propagation');
+    assert.equal(dom.document.activeElement, dateInput, 'Shift+Tab focuses the visible date field');
   } finally {
     f.db.close();
     delete globalThis.document;
   }
+});
+
+test('CSS specificity and responsive rules for Add preaching dialogs', () => {
+  const appCss = readFileSync(join(root, 'public/assets/app.css'), 'utf8');
+  const otherCss = readFileSync(join(root, 'public/assets/themes/other.css'), 'utf8');
+  assert.match(appCss, /\.notes-gdoc-input\s*\{[^}]*flex:\s*1 1 0%/, 'Google Docs input uses flex-basis 0% so column layout never stretches height');
+  assert.match(appCss, /\.dialog \.notes-actions\s*\{\s*display:\s*grid;\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/, 'mobile dialog notes buttons stay 2-column');
+  assert.match(appCss, /\.dialog \.add-context-row\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/, 'mobile dialog context row stacks cleanly');
+  assert.match(otherCss, /html\[data-layout="a"\] \.dialog \.notes-btn,\s*html\[data-layout="c"\] \.dialog \.notes-btn\b/, 'other.css scopes .notes-btn inside .dialog to beat generic button padding');
+  assert.match(otherCss, /html\[data-layout="a"\] \.dialog \.combo-control \.combo-input,\s*html\[data-layout="c"\] \.dialog \.combo-control \.combo-input\b/, 'other.css keeps combo right clear-button room inside .dialog');
 });
