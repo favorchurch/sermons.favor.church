@@ -556,7 +556,7 @@ async function qaLogout() {
 
 // ---------- library, search, import, PDF and app-shell routes ----------
 // [method, workspace-relative template, body, flag]. :s sermon, :v version, :vp PDF version, :e event, :p/:p2 places,
-// :b/:r import batch and row (exist nowhere), :m a member. Flags: ownerOnly, adminOnly, noFile (a member sees 404 because
+// :b/:r import batch and row (exist nowhere), :m a member. Flags: ownerOnly, importer (Owner, Admin and Editor; a Viewer is refused), adminOnly, noFile (a member sees 404 because
 // the QA PDF version or place thumbnail holds no file, or the sermon merge record does not exist, so no 200 control exists for that GET), raw and rawImage (a raw PDF or
 // PNG body instead of JSON).
 const ROUTES = [
@@ -564,7 +564,7 @@ const ROUTES = [
   ['GET', '/events?year=2026'], ['GET', '/events/:e'], ['GET', '/places'], ['GET', '/places/:p'], ['GET', '/places/:p/thumbnail', null, 'noFile'], ['GET', '/events?place_id=none'],
   ['GET', '/places/:p/merge-preview?target=:p2'], ['GET', '/sermon-merges/:mg', null, 'noFile'],
   ['GET', '/search?q=grace'], ['GET', '/search/quick?q=grace'], ['GET', '/sermons/:s/find-in-notes?q=grace'], ['GET', '/sermons/:s/versions/:vp/pdf', null, 'noFile'],
-  ['GET', '/imports/:b/summary', null, 'ownerOnly'], ['GET', '/imports/:b/rows', null, 'ownerOnly'], ['GET', '/members', null, 'adminOnly'],
+  ['GET', '/imports/:b/summary', null, 'importer'], ['GET', '/imports/:b/rows', null, 'importer'], ['GET', '/members', null, 'adminOnly'],
   ['POST', '/sermons', { title: 'QA rejected write' }], ['PATCH', '/sermons/:s', { title: 'QA rejected rename' }],
   ['POST', '/sermons/:s/archive', {}], ['POST', '/sermons/:s/restore', {}],
   ['POST', '/sermons/:s/versions', { label: 'QA rejected version', source_type: 'google_doc', google_document_id: 'qa-doc-rejected-0123456789' }],
@@ -574,8 +574,8 @@ const ROUTES = [
   ['POST', '/places/:p/thumbnail', 'PNG', 'rawImage'], ['DELETE', '/places/:p/thumbnail'],
   ['POST', '/places/:p/merge', { target_place_id: '::p2' }],
   ['POST', '/sermons/:s/merge', { target_sermon_id: '::s2', dry_run: true }], ['POST', '/sermon-merges/:mg/unmerge', {}],
-  ['POST', '/imports', { csv: 'Title,Date\nQA,2026-01-01' }, 'ownerOnly'], ['POST', '/imports/:b/attest', { row_ids: ['::r'] }, 'ownerOnly'],
-  ['POST', '/imports/:b/rows/:r/ignore', {}, 'ownerOnly'], ['POST', '/imports/:b/rows/:r/approve', {}, 'ownerOnly'], ['POST', '/imports/:b/rows/:r/rollback', {}, 'ownerOnly'],
+  ['POST', '/imports', { csv: 'Title,Date\nQA,2026-01-01' }, 'importer'], ['POST', '/imports/:b/attest', { row_ids: ['::r'] }, 'importer'],
+  ['POST', '/imports/:b/rows/:r/ignore', {}, 'importer'], ['POST', '/imports/:b/rows/:r/approve', {}, 'importer'], ['POST', '/imports/:b/rows/:r/rollback', {}, 'importer'],
   ['POST', '/sermons/:s/versions/:vp/pdf', '%PDF-1.4', 'raw'], ['POST', '/sermons/:s/versions/:vp/consent', {}, 'ownerOnly'], ['POST', '/sermons/:s/versions/:vp/revoke', {}, 'ownerOnly'],
   ['POST', '/invitations', { email: 'qa-sweep@sermon-qa.test', role: 'viewer' }, 'adminOnly'], ['PATCH', '/members/:m', { role: 'editor' }, 'adminOnly']
 ].map(([method, template, body, flag]) => ({ method, template, body, flag, write: method !== 'GET' }));
@@ -665,10 +665,10 @@ async function qaNewRoutesAccess() {
 
   // Viewer: reads work (the control that proves a 404 elsewhere is isolation, not a missing route), every mutation is 403.
   const viewer = await sweep(ROUTES, 'viewer');
-  const viewerWant = r => r.flag === 'ownerOnly' || r.flag === 'adminOnly' || r.write ? 403 : r.flag === 'noFile' ? 404 : 200;
+  const viewerWant = r => r.flag === 'ownerOnly' || r.flag === 'importer' || r.flag === 'adminOnly' || r.write ? 403 : r.flag === 'noFile' ? 404 : 200;
   const viewerBad = wrong(viewer, viewerWant);
   const writes = ROUTES.filter(r => r.write).length;
-  check('NEW-4', `Viewer: reads return 200, all ${writes} mutations return 403 before the body is read (owner-only and admin-only reads are 403)`, viewerBad.length === 0, viewerBad.slice(0, 3).join('; '));
+  check('NEW-4', `Viewer: reads return 200, all ${writes} mutations return 403 before the body is read (owner-only, import and admin-only reads are 403)`, viewerBad.length === 0, viewerBad.slice(0, 3).join('; '));
 
   // Owner-only routes refuse Editor and Admin too.
   const ownerOnly = ROUTES.filter(r => r.flag === 'ownerOnly');
@@ -676,9 +676,12 @@ async function qaNewRoutesAccess() {
   const membersEditor = await callRoute(ROUTES.find(r => r.template === '/members'), 'editor'), membersAdmin = await callRoute(ROUTES.find(r => r.template === '/members'), 'admin');
   // Control: the Owner is not refused on the same routes (the ids exist nowhere or the state does not fit, so 400/404/409).
   const owner = await sweep(ownerOnly, 'owner');
+  // Import routes are open to Owner, Admin and Editor: all three reach the handler (400/404/409), never a role 403.
+  const importers = ROUTES.filter(r => r.flag === 'importer');
+  const importerBad = ['owner', 'admin', 'editor'].flatMap(async who => wrong(await sweep(importers, who), () => [400, 404, 409]).map(x => who + ' ' + x));
   const roleBad = wrong(editor, () => 403).map(x => 'editor ' + x).concat(wrong(admin, () => 403).map(x => 'admin ' + x))
-    .concat(wrong(owner, () => [400, 404, 409]).map(x => 'owner ' + x));
-  check('NEW-5', `Import review, consent and revoke are Owner-only: Editor and Admin get 403 on all ${ownerOnly.length} while the Owner is let through to the handler; the member list is Owner/Admin only`,
+    .concat(wrong(owner, () => [400, 404, 409]).map(x => 'owner ' + x)).concat((await Promise.all(importerBad)).flat());
+  check('NEW-5', `Consent and revoke are Owner-only: Editor and Admin get 403 on all ${ownerOnly.length} while the Owner is let through to the handler; the ${importers.length} import routes reach the handler for Owner, Admin and Editor (Viewer is refused in NEW-4); the member list is Owner/Admin only`,
     roleBad.length === 0 && membersEditor.status === 403 && membersAdmin.status === 200 && Array.isArray(membersAdmin.data?.members), roleBad.slice(0, 3).join('; ') || `members ${membersEditor.status}/${membersAdmin.status}`);
 
   // Another workspace's member: 404 on every route, with nothing of this workspace in the response.

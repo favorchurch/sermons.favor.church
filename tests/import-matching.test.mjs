@@ -208,6 +208,21 @@ test('rows exposes no source cells beyond what it returned before matching', asy
   } finally { f.db.close(); }
 });
 
+test('a place spelled with extra spaces or another case matches and approves instead of sticking', async () => {
+  const f = await fixture();
+  try {
+    f.db.execute('INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES(?,?,?)', [ids.w1, ids.place1, 'The Harbor']);
+    const { path, rows } = await stage(f, sheet('5/4/2025,Alpha Hope Sermon,c,t,n,HARBOR   Chapel', '5/11/2025,Alpha Hope Sermon,c,t,n,the  harbor'));
+    assert.deepEqual(rows.map(r => r.match), ['matched', 'matched']);
+    await attest(f, path, rows.map(r => r.id));
+    const places = count(f, 'places'), events = count(f, 'preaching_events');
+    for (const r of rows) assert.equal((await act(f, path, r.id, 'approve')).status, 200);
+    assert.equal(count(f, 'places'), places);
+    assert.equal(count(f, 'preaching_events'), events + 2);
+    assert.deepEqual(f.db.query('SELECT place_id FROM preaching_events WHERE source_import_row_id IS NOT NULL').map(e => e.place_id), [ids.place1, ids.place1]);
+  } finally { f.db.close(); }
+});
+
 test('the template downloads as CSV and a filled-in copy imports through the legacy path', async () => {
   const f = await fixture();
   try {

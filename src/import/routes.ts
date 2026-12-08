@@ -16,7 +16,8 @@ type MatchInput = { proposed_title: string | null; proposed_place: string | null
  * that already exist: the place by display name or alias, the sermon by having a preaching at that place. A title
  * alone never matches. With several candidates the oldest sermon wins so the answer is stable.
  */
-async function findMatches(c: Ctx, items: MatchInput[]): Promise<(string | null)[]> {
+type Match = { sermonId: string; placeId: string };
+async function findMatches(c: Ctx, items: MatchInput[]): Promise<(Match | null)[]> {
   const wanted = items.filter(i => i.parse_outcome === 'parsed' && i.proposed_title && i.proposed_place);
   if (!wanted.length) return items.map(() => null);
   const w = c.workspaceId;
@@ -36,14 +37,15 @@ async function findMatches(c: Ctx, items: MatchInput[]): Promise<(string | null)
   }
   return items.map(i => {
     if (i.parse_outcome !== 'parsed' || !i.proposed_title || !i.proposed_place) return null;
-    const place = placeByName.get(placeKey(i.proposed_place));
-    return place ? index.get(JSON.stringify([place, titleKey(i.proposed_title)])) ?? null : null;
+    const placeId = placeByName.get(placeKey(i.proposed_place));
+    const sermonId = placeId ? index.get(JSON.stringify([placeId, titleKey(i.proposed_title)])) : undefined;
+    return placeId && sermonId ? { sermonId, placeId } : null;
   });
 }
 const placeKey = (name: string) => name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
 
 /** Approved rows report how they landed; every other row is matched against the library as it stands now. */
-function matchStatus(r: MatchInput & { status: string; approval_kind: string | null }, matched: string | null): MatchStatus {
+function matchStatus(r: MatchInput & { status: string; approval_kind: string | null }, matched: Match | null): MatchStatus {
   if (r.parse_outcome !== 'parsed' || !r.proposed_title) return 'error';
   if (r.status === 'approved') return r.approval_kind === 'attached' ? 'matched' : 'new';
   return matched ? 'matched' : 'new';
@@ -129,7 +131,7 @@ export async function rows(c: Ctx): Promise<Response> {
   const matches = await findMatches(c, result.results);
   return reply(200,{rows: result.results.map((r, i) => {
     const match = matchStatus(r, matches[i]);
-    const matchedSermon = r.status === 'approved' ? (match === 'matched' ? r.sermon_id : null) : matches[i];
+    const matchedSermon = r.status === 'approved' ? r.sermon_id : matches[i]?.sermonId;
     return {...r, flags: JSON.parse(r.review_flags_json), review_flags_json: undefined, approval_kind: undefined, sermon_id: undefined, match, matched_sermon_id: match === 'matched' ? matchedSermon : null};
   })});
 }
@@ -176,8 +178,8 @@ export async function approve(c: Ctx): Promise<Response> {
   if (r.status !== 'attested' || r.parse_outcome !== 'parsed' || !r.proposed_title) throw new Conflict('invalid_row_state');
   const sermon = crypto.randomUUID(), event = crypto.randomUUID(), place = crypto.randomUUID();
   const w = c.workspaceId;
-  const [matchedSermon] = await findMatches(c, [r]);
-  if (matchedSermon) return approveMatched(c, r, matchedSermon, event);
+  const [matched] = await findMatches(c, [r]);
+  if (matched) return approveMatched(c, r, matched, event);
   const stmts = [c.env.DB.prepare("UPDATE import_review_rows SET status='approved',approval_kind='created',sermon_id=?,event_id=? WHERE workspace_id=? AND id=? AND status='attested'").bind(sermon,event,w,r.id)];
   const claimed = "EXISTS (SELECT 1 FROM import_review_rows WHERE workspace_id=? AND id=? AND status='approved' AND sermon_id=?)";
   if (r.proposed_place) stmts.push(c.env.DB.prepare(`INSERT INTO places(id,workspace_id,display_name,source_import_row_id) SELECT ?,?,?,? WHERE ${claimed} AND NOT EXISTS (SELECT 1 FROM places WHERE workspace_id=? AND display_name=? COLLATE NOCASE) AND NOT EXISTS (SELECT 1 FROM place_aliases WHERE workspace_id=? AND alias=? COLLATE NOCASE)`).bind(place,w,r.proposed_place,r.id,w,r.id,sermon,w,r.proposed_place,w,r.proposed_place));
@@ -191,11 +193,10 @@ export async function approve(c: Ctx): Promise<Response> {
 }
 
 /** The sermon and place already exist: the row only adds one preaching to that sermon. Nothing else is created. */
-async function approveMatched(c: Ctx, r: Row, sermonId: string, event: string): Promise<Response> {
+async function approveMatched(c: Ctx, r: Row, { sermonId, placeId }: Match, event: string): Promise<Response> {
   const w = c.workspaceId;
-  const placeOf = "COALESCE((SELECT id FROM places WHERE workspace_id=? AND display_name=? COLLATE NOCASE),(SELECT place_id FROM place_aliases WHERE workspace_id=? AND alias=? COLLATE NOCASE))";
   const result = await c.env.DB.batch([
-    c.env.DB.prepare(`UPDATE import_review_rows SET status='approved',approval_kind='attached',sermon_id=?,event_id=?,place_id=${placeOf} WHERE workspace_id=? AND id=? AND status='attested' AND EXISTS (SELECT 1 FROM sermons WHERE workspace_id=? AND id=? AND deleted_at IS NULL) AND ${placeOf} IS NOT NULL`).bind(sermonId,event,w,r.proposed_place,w,r.proposed_place,w,r.id,w,sermonId,w,r.proposed_place,w,r.proposed_place),
+    c.env.DB.prepare("UPDATE import_review_rows SET status='approved',approval_kind='attached',sermon_id=?,event_id=?,place_id=? WHERE workspace_id=? AND id=? AND status='attested' AND EXISTS (SELECT 1 FROM sermons WHERE workspace_id=? AND id=? AND deleted_at IS NULL) AND EXISTS (SELECT 1 FROM places WHERE workspace_id=? AND id=?)").bind(sermonId,event,placeId,w,r.id,w,sermonId,w,placeId),
     c.env.DB.prepare(`INSERT INTO preaching_events(id,workspace_id,sermon_id,place_id,preached_on,raw_date,date_precision,source_import_row_id) SELECT ?,?,?,place_id,?,json_extract(original_values_json,'$[0]'),?,id FROM import_review_rows WHERE workspace_id=? AND id=? AND status='approved' AND event_id=?`).bind(event,w,sermonId,r.proposed_date,r.proposed_date ? (r.proposed_date.endsWith('-01') ? 'needs_review' : 'exact') : 'unknown',w,r.id,event),
     auditStatement(c,'import.approve','import_row',r.id,{matched_sermon_id:sermonId},true)
   ]);
