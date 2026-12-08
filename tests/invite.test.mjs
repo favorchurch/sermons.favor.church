@@ -483,6 +483,28 @@ test('GET /invite shows a signed-in invitee the workspace and role, and nobody e
   } finally { f.db.close(); }
 });
 
+test('the wrong-account page escapes a crafted invited address', async () => {
+  const f = await fixture();
+  try {
+    const crafted = 'a@e.com><svg/onload=alert(1)>';
+    const res = await f.call('POST', inv(), ids.owner, { email: crafted, role: 'viewer' });
+    // Whether the address is accepted or refused, nothing unescaped may reach a page.
+    let token = res.status === 201 ? (await res.json()).token : null;
+    if (!token) {
+      token = randomToken();
+      f.db.execute('INSERT INTO workspace_invitations(id,workspace_id,email_normalized,invited_role,token_hash,invited_by_account_id,expires_at) VALUES (?,?,?,?,?,?,?)',
+        [crypto.randomUUID(), ids.w1, crafted, 'viewer', await sha256(token), ids.owner, now() + 3600]);
+    }
+    for (const page of [await f.accept(ids.viewer, token), await handleRequest(new Request(origin + '/invite', { headers: { cookie: SESSION_COOKIE + '=' + f.tokens[ids.viewer] + '; __Host-sb_invite=' + token } }), f.env)]) {
+      const text = await page.text();
+      assert.equal(page.status, 403);
+      assert.ok(text.includes('not the Google account you are signed in with'));
+      assert.ok(!text.includes('<svg') && !text.includes('onload=alert(1)>'), text);
+      assert.ok(text.includes('&#60;svg'), 'the markup is shown as text');
+    }
+  } finally { f.db.close(); }
+});
+
 test('POST /invite/accept refuses cross-origin and origin-less posts without changing anything', async () => {
   const f = await fixture();
   try {
