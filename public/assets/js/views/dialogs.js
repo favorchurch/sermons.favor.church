@@ -653,7 +653,7 @@ export function addPreachingDialog({
 
   const notesWrapper = h('div', { class: 'field notes-area', 'data-notes-area': '' },
     h('span', { class: 'field-label' }, 'Notes (optional)'),
-    h('p', { class: 'hint' }, 'Attaches as new versions. Saved notes are never replaced.'),
+    h('p', { class: 'hint' }, 'Notes attach to this preaching. Saved notes are never replaced.'),
     savedNotesHint,
     dropzone,
     pastePanel,

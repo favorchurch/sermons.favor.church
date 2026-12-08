@@ -389,6 +389,18 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .crumb-link { display: inline-flex; align-items: center; gap: 4px; font-weight: 650; text-decoration: none; color: var(--accent-strong); padding: 4px 2px; }
 .crumb-link:hover { text-decoration: underline; }
 .crumb-sep { color: var(--muted); display: inline-flex; align-items: center; }
+/* Phone breadcrumb: the workspace and location names shrink with an ellipsis so the page label ("Sermon details") always fits on the one row. */
+@media (max-width: 720px) {
+  html[data-layout] .workspace-bar .workspace-crumb-nav > .crumb-link {
+    display: block;
+    flex: 0 1 auto;
+    min-width: 3.5em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 44px;
+  }
+}
 .history-groups { display: grid; gap: 16px; }
 .history-group { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 8px; }
 .history-group:first-child { border-top: 0; padding-top: 0; }

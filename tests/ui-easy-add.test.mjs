@@ -405,6 +405,12 @@ test('Add preaching: layout order, auto-link + Different sermon, More details co
     assert.deepEqual(saved.map(n => n.label).slice(0, 2), ['handout.pdf', 'Pasted notes']);
     assert.equal(saved[4].google_document_id, '1AbCdEfGhIjKlMnOpQr');
     assert.equal(f.db.query('SELECT COUNT(*) AS n FROM sermon_versions WHERE sermon_id = ?', [createdSermon.id])[0].n, 0, 'notes are not versions any more');
+    // The sermon page lists the saved notes, so "saved with 5 notes" is not contradicted by an empty page.
+    const savedNotes = one(domOn.root, e => e.hasAttribute('data-saved-notes'));
+    assert.match(textOf(savedNotes), /Notes\s*\(5\)/);
+    assert.equal(all(savedNotes, e => e.hasAttribute('data-note-id')).length, 5);
+    assert.match(textOf(savedNotes), /handout\.pdf/);
+    assert.match(textOf(savedNotes), /Google Doc/);
   } finally {
     f.db.close();
     delete globalThis.document;
@@ -549,6 +555,7 @@ test('CSS specificity and responsive rules for Add preaching dialogs', () => {
   assert.match(appCss, /\.notes-gdoc-input\s*\{[^}]*flex:\s*1 1 0%/, 'Google Docs input uses flex-basis 0% so column layout never stretches height');
   assert.match(appCss, /\.dialog \.notes-actions\s*\{\s*display:\s*grid;\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/, 'mobile dialog notes buttons stay 2-column');
   assert.match(appCss, /\.dialog \.add-context-row\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/, 'mobile dialog context row stacks cleanly');
+  assert.match(appCss, /@media \(max-width: 720px\)\s*\{\s*html\[data-layout\] \.workspace-bar \.workspace-crumb-nav > \.crumb-link\s*\{[^}]*flex:\s*0 1 auto;[^}]*text-overflow:\s*ellipsis/, 'phone breadcrumb shrinks the workspace and location names so the page label stays on the row');
   assert.match(otherCss, /html\[data-layout="a"\] \.dialog \.notes-btn,\s*html\[data-layout="c"\] \.dialog \.notes-btn\b/, 'other.css scopes .notes-btn inside .dialog to beat generic button padding');
   assert.match(otherCss, /html\[data-layout="a"\] :is\(\.search-page, \.settings, \.dialog, \.state-form\) \.field \.combo-control input\.combo-input,\s*html\[data-layout="c"\] :is\(\.search-page, \.settings, \.dialog, \.state-form\) \.field \.combo-control input\.combo-input\s*\{\s*padding-right:\s*44px;\s*\}/, 'other.css combo-input padding-right beats .field input padding rule specificity');
   assert.match(appCss, /main:has\(\.latest-float\)\s*\{[^}]*padding-right:\s*336px/, 'desktop Original layout reserves room on the right for Recent sermons float');
@@ -644,6 +651,9 @@ test('Add preaching: a note that fails keeps the preaching, names the note, and 
     const submit = one(dialog, e => e.getAttribute('data-action') === 'submit');
     await until(() => /Retry failed notes/.test(textOf(submit)), 'retry offered');
     assert.equal(dialog.open, true, 'the dialog stays open so the failure can be seen');
+    assert.doesNotMatch(textOf(dom.toast), /saved with/i, 'no success toast while a note is still failing');
+    assert.match(textOf(dialog), /Notes attach to this preaching/);
+    assert.doesNotMatch(textOf(dialog), /new versions/, 'notes are not described as versions');
     const errorBox = one(dialog, e => e.hasClass('form-error'));
     assert.match(textOf(errorBox), /Preaching saved\. 1 note could not be uploaded: Google Doc \(Google Docs and Drive notes are not set up/);
     const failedItem = one(dialog, e => e.hasClass('notes-pending-item'));

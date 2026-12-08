@@ -26,6 +26,27 @@ function versionCard(version) {
     link ? h('a', { href: link, target: '_blank', rel: 'noopener noreferrer' }, 'Open original ', h('span', { class: 'sr-only' }, '(opens in a new tab)'), '↗') : null);
 }
 
+const NOTE_KIND_LABELS = { pdf: 'PDF', docx: 'Word (.docx)', text: 'Pasted text', google_doc: 'Google Doc', drive: 'Google Drive' };
+
+/** The notes saved on this sermon's preachings, so a note that was just added shows up here and not only as a toast. */
+function notesSection(sermon, { themed }) {
+  const notes = sermon.notes || [];
+  if (!notes.length) return null;
+  const events = new Map((sermon.preaching_events || []).map(event => [event.id, event]));
+  const heading = themed
+    ? h('h2', { class: 'section-heading', id: 'saved-notes-title' }, 'Notes ', h('span', { class: 'count' }, `(${notes.length})`))
+    : h('h2', { id: 'saved-notes-title' }, 'Notes ', h('span', { class: 'count' }, `(${notes.length})`));
+  return h('section', { class: themed ? 'detail-section' : null, 'aria-labelledby': 'saved-notes-title', 'data-saved-notes': '' },
+    heading,
+    h('ul', { class: 'versions' }, ...notes.map(note => {
+      const event = events.get(note.event_id);
+      const meta = [NOTE_KIND_LABELS[note.kind] || 'Note', event && formatWhen(event.preached_on, event.date_precision)].filter(Boolean).join(' · ');
+      return h('li', { class: 'version-card', 'data-note-id': note.id },
+        h('div', { class: 'version-head' }, h('strong', null, note.label)),
+        h('p', { class: 'muted' }, meta));
+    })));
+}
+
 function themedVersionRow(version) {
   const status = indexingStatus(version.indexing_state);
   const link = versionLink(version);
@@ -201,6 +222,7 @@ function themedSermonPage(ctx, { editor, history }) {
           h('h2', { class: 'section-heading', id: 'about-title' }, 'About this sermon'),
           sermon.description ? h('p', { class: 'body-copy description' }, sermon.description) : h('p', { class: 'muted' }, 'No description yet.'))),
       h('aside', { class: 'detail-aside' },
+        notesSection(sermon, { themed: true }),
         h('section', { class: 'detail-section', 'aria-labelledby': 'versions-title' },
           h('h2', { class: 'section-heading', id: 'versions-title' }, 'Versions ', h('span', { class: 'count' }, `(${versions.length})`)),
           versions.length
@@ -254,6 +276,7 @@ export function sermonPage(ctx) {
           h('h2', { id: 'about-title' }, 'About this sermon'),
           sermon.description ? h('p', { class: 'description' }, sermon.description) : h('p', { class: 'muted' }, 'No description yet.'))),
       h('aside', { class: 'detail-side' },
+        notesSection(sermon, { themed: false }),
         h('section', { 'aria-labelledby': 'versions-title' },
           h('h2', { id: 'versions-title' }, 'Versions'),
           (sermon.versions || []).length
