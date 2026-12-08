@@ -184,21 +184,32 @@ test('competing state transitions cannot partially attest or falsely report igno
   } finally { f.db.close(); }
 });
 
-test('rows without a date or place can be attested and approved without creating a place', async () => {
+test('an undated row with a place can be approved and stays undated; a row without a place is an error that cannot be approved', async () => {
   const f = await fixture();
   try {
-    const input = 'Date Preached,Sermon Title,Category,Tags,Stories Shared,Location\n,Undated Placeless,c,t,n,\n';
+    const input = 'Date Preached,Sermon Title,Category,Tags,Stories Shared,Location\n,Undated Sermon,c,t,n,Harbor Chapel\n5/4/2025,Placeless Sermon,c,t,n,\n';
     const up = await f.call('POST',f.w('/imports'),'owner',{csv:input});
     assert.equal(up.status,201,up.text);
-    const list = await f.call('GET',f.w(`/imports/${up.json.id}/rows`),'owner');
-    const row = list.json.rows[0];
-    assert.ok(row.flags.includes('undated'));
-    const placesBefore = f.db.query('SELECT id FROM places').length;
     const path = `/imports/${up.json.id}`;
-    assert.equal((await attest(f,path,[row.id])).status,200);
-    assert.equal((await action(f,path,row.id,'approve')).json.created,true);
-    const event = f.db.query('SELECT place_id,preached_on,date_precision FROM preaching_events WHERE source_import_row_id=?',[row.id])[0];
-    assert.deepEqual({...event},{place_id:null,preached_on:null,date_precision:'unknown'});
-    assert.equal(f.db.query('SELECT id FROM places').length,placesBefore);
+    const [undated, placeless] = (await f.call('GET',f.w(path + '/rows'),'owner')).json.rows;
+    assert.ok(undated.flags.includes('undated'));
+    assert.deepEqual([placeless.parse_outcome, placeless.match, placeless.match_reason, placeless.matched_place_id], ['invalid', 'error', 'missing_place', null]);
+    const s = (await f.call('GET',f.w(path + '/summary'),'owner')).json;
+    assert.deepEqual([s.parsed, s.invalid, s.error], [1, 1, 1]);
+    const sermons = f.db.query('SELECT id FROM sermons').length, events = f.db.query('SELECT id FROM preaching_events').length;
+    assert.equal((await attest(f,path,[undated.id])).status,200);
+    assert.equal((await action(f,path,undated.id,'approve')).json.created,true);
+    const event = f.db.query('SELECT place_id,preached_on,date_precision FROM preaching_events WHERE source_import_row_id=?',[undated.id])[0];
+    assert.deepEqual({...event},{place_id:ids.place1,preached_on:null,date_precision:'unknown'});
+
+    // The placeless row is refused even when attested, and even if a row staged earlier is stored as parsed.
+    assert.equal((await attest(f,path,[placeless.id])).status,200);
+    f.db.execute("UPDATE import_review_rows SET parse_outcome='parsed' WHERE id=?",[placeless.id]);
+    assert.equal((await f.call('GET',f.w(path + '/rows'),'owner')).json.rows[1].match,'error');
+    assert.equal((await action(f,path,placeless.id,'approve')).status,409);
+    assert.equal(f.db.query('SELECT id FROM sermons').length,sermons + 1);
+    assert.equal(f.db.query('SELECT id FROM preaching_events').length,events + 1);
+    assert.equal(f.db.query('SELECT id FROM preaching_events WHERE place_id IS NULL').length,0);
+    assert.equal(f.db.query('SELECT status FROM import_review_rows WHERE id=?',[placeless.id])[0].status,'attested');
   } finally { f.db.close(); }
 });

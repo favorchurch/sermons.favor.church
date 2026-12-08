@@ -96,7 +96,8 @@ test('a title alone never matches, and deleted or other-workspace sermons are no
       '3/9/2025,Beta Secret Sermon,c,t,n,Beta Chapel',
       '3/9/2025,Unplaced,c,t,n,Harbor Chapel',
       '3/9/2025,Alpha Hope Sermon,c,t,n,'));
-    assert.deepEqual(rows.map(r => r.match), ['new', 'new', 'new', 'new']);
+    // The last row has no place, so it is an error rather than a new sermon.
+    assert.deepEqual(rows.map(r => r.match), ['new', 'new', 'new', 'error']);
   } finally { f.db.close(); }
 });
 

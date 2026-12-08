@@ -57,14 +57,14 @@ const placeKey = (name: string) => name.normalize('NFKC').trim().toLowerCase().r
 type Classified = { match: MatchStatus; reason: string; sermonId: string | null; placeId: string | null };
 /** Approved rows report how they landed; every other row is matched against the library as it stands now. */
 function classify(r: MatchInput & { status: string; approval_kind: string | null; sermon_id: string | null; place_id: string | null }, found: Resolution): Classified {
-  if (r.parse_outcome !== 'parsed' || !r.proposed_title) return { match: 'error', reason: 'missing_title', sermonId: null, placeId: null };
+  if (r.parse_outcome !== 'parsed' || !r.proposed_title || !r.proposed_place) return { match: 'error', reason: !r.proposed_title ? 'missing_title' : 'missing_place', sermonId: null, placeId: null };
   if (r.status === 'approved') {
     if (r.approval_kind === 'attached') return { match: 'matched', reason: 'title_and_place', sermonId: r.sermon_id, placeId: r.place_id };
     if (r.approval_kind === 'duplicate') return { match: 'duplicate', reason: 'title_place_date', sermonId: r.sermon_id, placeId: r.place_id };
     return { match: 'new', reason: 'created_by_import', sermonId: null, placeId: r.place_id };
   }
   if (found.sermonId) return { match: found.duplicate ? 'duplicate' : 'matched', reason: found.duplicate ? 'title_place_date' : 'title_and_place', sermonId: found.sermonId, placeId: found.placeId };
-  return { match: 'new', reason: !r.proposed_place ? 'no_place' : found.placeId ? 'no_sermon_at_place' : 'unknown_place', sermonId: null, placeId: found.placeId };
+  return { match: 'new', reason: found.placeId ? 'no_sermon_at_place' : 'unknown_place', sermonId: null, placeId: found.placeId };
 }
 
 export async function template(c: Ctx): Promise<Response> {
@@ -117,7 +117,7 @@ export async function upload(c: Ctx): Promise<Response> {
       if (signatures.has(signature) || duplicate) flags.push('suspected_duplicate_event');
       signatures.add(signature);
     }
-    statements.push(c.env.DB.prepare(`INSERT INTO import_review_rows(id,workspace_id,batch_id,source_sheet,source_row,source_hash,original_values_json,proposed_title,proposed_date,proposed_place,parse_outcome,review_flags_json,proposed_details_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),c.workspaceId,id,item.source_tab,item.source_row,item.id,JSON.stringify(item.raw),item.proposed_title,item.proposed_date,item.proposed_place,item.proposed_title ? 'parsed' : 'invalid',JSON.stringify(flags),item.details ? JSON.stringify(item.details) : null));
+    statements.push(c.env.DB.prepare(`INSERT INTO import_review_rows(id,workspace_id,batch_id,source_sheet,source_row,source_hash,original_values_json,proposed_title,proposed_date,proposed_place,parse_outcome,review_flags_json,proposed_details_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),c.workspaceId,id,item.source_tab,item.source_row,item.id,JSON.stringify(item.raw),item.proposed_title,item.proposed_date,item.proposed_place,item.proposed_title && item.proposed_place ? 'parsed' : 'invalid',JSON.stringify(flags),item.details ? JSON.stringify(item.details) : null));
   }
   statements.push(auditStatement(c,'import.upload','import_batch',id,{rows: parsed.rows.length}));
   try { await c.env.DB.batch(statements); } catch (error) {
@@ -202,7 +202,8 @@ export async function approve(c: Ctx): Promise<Response> {
   const denied = importer(c); if (denied) return denied;
   const r = await row(c); if (!r) return notFound();
   if (r.status === 'approved') return reply(200,{approved:true,created:false});
-  if (r.status !== 'attested' || r.parse_outcome !== 'parsed' || !r.proposed_title) throw new Conflict('invalid_row_state');
+  // A row without a title or a place is an error row: it can never be approved, whatever its stored outcome.
+  if (r.status !== 'attested' || r.parse_outcome !== 'parsed' || !r.proposed_title || !r.proposed_place) throw new Conflict('invalid_row_state');
   const sermon = crypto.randomUUID(), event = crypto.randomUUID(), place = crypto.randomUUID();
   const w = c.workspaceId;
   const [found] = await findMatches(c, [r]);
@@ -211,7 +212,7 @@ export async function approve(c: Ctx): Promise<Response> {
   const refs = details.scripture ?? [];
   const stmts = [c.env.DB.prepare("UPDATE import_review_rows SET status='approved',approval_kind='created',sermon_id=?,event_id=? WHERE workspace_id=? AND id=? AND status='attested'").bind(sermon,event,w,r.id)];
   const claimed = "EXISTS (SELECT 1 FROM import_review_rows WHERE workspace_id=? AND id=? AND status='approved' AND sermon_id=?)";
-  if (r.proposed_place) stmts.push(c.env.DB.prepare(`INSERT INTO places(id,workspace_id,display_name,city,country,source_import_row_id) SELECT ?,?,?,?,?,? WHERE ${claimed} AND NOT EXISTS (SELECT 1 FROM places WHERE workspace_id=? AND display_name=? COLLATE NOCASE) AND NOT EXISTS (SELECT 1 FROM place_aliases WHERE workspace_id=? AND alias=? COLLATE NOCASE)`).bind(place,w,r.proposed_place,details.city ?? null,details.country ?? null,r.id,w,r.id,sermon,w,r.proposed_place,w,r.proposed_place));
+  stmts.push(c.env.DB.prepare(`INSERT INTO places(id,workspace_id,display_name,city,country,source_import_row_id) SELECT ?,?,?,?,?,? WHERE ${claimed} AND NOT EXISTS (SELECT 1 FROM places WHERE workspace_id=? AND display_name=? COLLATE NOCASE) AND NOT EXISTS (SELECT 1 FROM place_aliases WHERE workspace_id=? AND alias=? COLLATE NOCASE)`).bind(place,w,r.proposed_place,details.city ?? null,details.country ?? null,r.id,w,r.id,sermon,w,r.proposed_place,w,r.proposed_place));
   stmts.push(c.env.DB.prepare(`INSERT INTO sermons(id,workspace_id,title,scripture_passage,series_name,source_import_row_id) SELECT ?,?,?,?,?,? WHERE ${claimed}`).bind(sermon,w,r.proposed_title,refs.join('; ') || null,details.series ?? null,r.id,w,r.id,sermon));
   refs.forEach((text, position) => stmts.push(c.env.DB.prepare(`INSERT INTO sermon_scripture_refs(workspace_id,sermon_id,position,reference_text) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM sermons WHERE workspace_id=? AND id=? AND source_import_row_id=?)`).bind(w,sermon,position,text,w,sermon,r.id)));
   if (details.link) stmts.push(c.env.DB.prepare(`INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,source_url) SELECT ?,?,?,?,'external',? WHERE EXISTS (SELECT 1 FROM sermons WHERE workspace_id=? AND id=? AND source_import_row_id=?)`).bind(crypto.randomUUID(),w,sermon,IMPORTED_LINK_LABEL,details.link,w,sermon,r.id));
