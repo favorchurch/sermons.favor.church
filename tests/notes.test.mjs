@@ -392,9 +392,9 @@ test('pasted text is validated and normalised', async () => {
     assert.equal((await f.text('editor', '   \n ')).status, 400);
     assert.equal((await f.file('editor', new Uint8Array([0xff, 0xfe]), 'text/plain')).status, 400, 'not UTF-8');
     assert.equal((await f.text('editor', 'x'.repeat(400_001))).status, 413);
-    assert.equal((await f.text('editor', 'ok', { label: ' \n ' })).json.label, 'Pasted notes', 'a blank label falls back to the default');
     assert.equal((await f.text('editor', 'ok', { label: 'y'.repeat(121) })).status, 400);
-    NOTHING_STORED({ ...f, rows: () => f.rows().slice(1), bucket: { objects: { size: f.bucket.objects.size - 1 } }, audits: () => f.audits().slice(1), jobs: [] });
+    NOTHING_STORED(f);
+    assert.equal((await f.text('editor', 'ok', { label: ' \n ' })).json.label, 'Pasted notes', 'a blank label falls back to the default');
     const stored = [...f.bucket.objects.entries()].find(([key]) => key.includes('/note-text/'));
     assert.equal(new TextDecoder().decode(stored[1]), 'ok');
     assert.ok(f.rows().every(r => r.r2_object_key === null));
@@ -456,11 +456,38 @@ test('copied preaching PDFs download like their version and stop at revoke', asy
   });
 });
 
-test('notes follow their preaching through a sermon merge and disappear with it', async () => {
+test('notes belong to their preaching: a sermon merge keeps them, deleting the preaching deletes them', async () => {
   await withFixture(async f => {
+    const second = 'c0000000-0000-4000-8000-0000000000a2';
+    f.db.execute('INSERT INTO sermons(id,workspace_id,title) VALUES (?,?,?)', [second, ids.w1, 'Duplicate']);
     const made = await f.text('editor', 'travels');
+    const merged = await f.call('POST', f.w('/sermons/' + ids.sermon1 + '/merge'), 'editor', { target_sermon_id: second });
+    assert.equal(merged.status, 200);
+    const detail = await f.call('GET', f.w('/sermons/' + second), 'viewer');
+    assert.deepEqual(detail.json.notes.map(n => n.id), [made.json.id], 'the surviving sermon lists the moved preaching\'s note');
+    assert.equal((await f.call('GET', f.base(), 'viewer')).json.notes.length, 1);
     f.db.execute('DELETE FROM preaching_events WHERE id=?', [ids.event1]);
     assert.equal(f.rows().length, 0, 'deleting the preaching deletes its notes');
-    assert.equal(made.status, 201);
+  });
+});
+
+test('notes list oldest first even when created in the same second', async () => {
+  await withFixture(async f => {
+    for (const id of ['f0000000', 'e0000000', 'd0000000']) {
+      f.db.execute("INSERT INTO preaching_notes(id,workspace_id,event_id,kind,label,created_at) VALUES (?,?,?,'text',?,'2026-01-01 00:00:00')", [id + '-0000-4000-8000-000000000000', ids.w1, ids.event1, id]);
+    }
+    assert.deepEqual((await f.call('GET', f.base(), 'viewer')).json.notes.map(n => n.label), ['f0000000', 'e0000000', 'd0000000']);
+    assert.deepEqual((await f.call('GET', f.w('/sermons/' + ids.sermon1), 'viewer')).json.notes.map(n => n.label), ['f0000000', 'e0000000', 'd0000000']);
+  });
+});
+
+test('a storage error while cleaning up after a delete does not fail the delete', async () => {
+  await withFixture(async f => {
+    const made = await f.text('editor', 'x');
+    f.bucket.delete = async () => { throw new Error('r2 down'); };
+    const response = await f.call('DELETE', f.base() + '/' + made.json.id, 'editor');
+    assert.equal(response.status, 200); assert.equal(response.json.files_removed, false);
+    assert.equal(f.rows().length, 0);
+    assert.equal(f.jobs.at(-1).action, 'deleted');
   });
 });

@@ -224,10 +224,10 @@ export async function deleteNote(c: Ctx): Promise<Response> {
     auditStatement(c, 'note.delete', 'preaching_note', note.id, { event_id: note.event_id, kind: note.kind }, true)
   ]);
   if (changes(results[0]) !== 1) return notFound();
-  await c.env.PRIVATE_PDFS.delete(noteTextKey(c.workspaceId, note.id));
-  await releaseObject(c, note.r2_object_key);
+  // The row is gone, so a storage error must not turn this into a failure the caller would retry into a 404.
+  const filesRemoved = await c.env.PRIVATE_PDFS.delete(noteTextKey(c.workspaceId, note.id)).then(() => releaseObject(c, note.r2_object_key)).then(() => true, () => false);
   await enqueueNoteJob(c.env, { action: 'deleted', workspaceId: c.workspaceId, eventId: note.event_id, noteId: note.id, kind: note.kind });
-  return reply(200, { deleted: true, id: note.id });
+  return reply(200, { deleted: true, id: note.id, files_removed: filesRemoved });
 }
 
 /** GET /events/:eventId/notes/:noteId/file  (any member). Streams a stored file or pasted text as an attachment. */

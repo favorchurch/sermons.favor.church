@@ -15,6 +15,6 @@ export async function enqueueNoteJob(env: Env, job: NoteJob): Promise<void> {
   try {
     await noteJobs.enqueue(env, job);
   } catch {
-    // Deliberately silent: no payload or error text is logged. A later sweep picks up unprocessed notes.
+    // Deliberately silent: no payload or error text is logged.
   }
 }
