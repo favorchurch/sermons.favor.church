@@ -131,6 +131,9 @@ export function inspectHistory(csvText, options = {}) {
     const flags = ['ownership_unverified', ...date.flags];
     if (!title) flags.push('missing_title');
     if (!venue) flags.push('missing_place');
+    // A blank date stays eligible as undated; a date that is there but unreadable is an error row.
+    const badDate = dateCell.trim() !== '' && !date.date;
+    if (badDate) flags.push('invalid_date');
     let details = null;
     if (template) {
       details = templateDetails(Object.fromEntries(TEMPLATE_HEADERS.map((name, c) => [name, values[c]])), flags);
@@ -139,12 +142,16 @@ export function inspectHistory(csvText, options = {}) {
       if (!values[2].trim()) flags.push('missing_category');
       if (!values[3].trim()) flags.push('missing_tags');
     }
-    for (const flag of flags) flagCounts[flag] = (flagCounts[flag] || 0) + 1;
     if (title) titleKeys.add(titleKey(title));
     if (venue) placeNames.add(venue);
-    const signature = [date.date || dateCell, titleKey(title), venue.toLowerCase()].join('|');
-    if (keySet.has(signature)) duplicateCandidates++;
+    const signature = [date.date || dateCell.trim(), titleKey(title), venue.toLowerCase()].join('|');
+    if (keySet.has(signature)) {
+      duplicateCandidates++;
+      // Only the first of identical rows can be approved; a later copy would add a second sermon and preaching.
+      if (title && venue && !badDate) flags.push('duplicate_in_file');
+    }
     keySet.add(signature);
+    for (const flag of flags) flagCounts[flag] = (flagCounts[flag] || 0) + 1;
     const sourceRow = i + 1;
     rows.push({
       id: sha256([fingerprint, tab, sourceRow, JSON.stringify(values)].join(':')),

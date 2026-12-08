@@ -239,7 +239,9 @@ test('a row matching a saved preaching on sermon, place and date is a duplicate:
       '4/13/2025,Brand New Title,c,t,n,Harbor Chapel',
       '4/20/2025,Brand New Title,c,t,n,Harbor Chapel',
       '4/20/2025,Brand New Title,c,t,n,Harbor Chapel'));
-    assert.deepEqual(rows.map(r => r.match), ['duplicate', 'matched', 'new', 'new', 'new']);
+    // The last row repeats the 4/20 row above it in the same file: an error, not a second new preaching.
+    assert.deepEqual(rows.map(r => r.match), ['duplicate', 'matched', 'new', 'new', 'error']);
+    assert.equal(rows[4].match_reason, 'duplicate_in_file');
     assert.equal(rows[0].matched_sermon_id, ids.sermon1);
     assert.equal((await attest(f, path, rows.map(r => r.id))).status, 200);
     const events = count(f, 'preaching_events'), sermons = count(f, 'sermons');
@@ -248,19 +250,20 @@ test('a row matching a saved preaching on sermon, place and date is a duplicate:
     assert.equal(dup.status, 200, dup.text);
     assert.deepEqual([dup.json.duplicate, dup.json.created, dup.json.sermon_id], [true, false, ids.sermon1]);
     assert.equal(count(f, 'preaching_events'), events, 'the duplicate adds no preaching');
-    for (const r of rows.slice(1)) assert.equal((await act(f, path, r.id, 'approve')).status, 200);
-    // One for the matched row; the new sermon gets its two dates (the repeated 4/20 row is a duplicate of the first 4/20).
+    for (const r of rows.slice(1, 4)) assert.equal((await act(f, path, r.id, 'approve')).status, 200);
+    assert.equal((await act(f, path, rows[4].id, 'approve')).status, 409, 'the in-file repeat cannot be approved');
+    // One for the matched row; the new sermon gets its two dates.
     assert.equal(f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE sermon_id=?', [ids.sermon1])[0].n, before + 1);
     assert.equal(count(f, 'sermons'), sermons + 1);
     assert.equal(f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE sermon_id=?', [sermonOf(f, 'Brand New Title').id])[0].n, 2);
     assert.equal(count(f, 'preaching_events'), events + 3);
 
     const after = (await f.call('GET', f.w(path + '/rows'), 'owner')).json.rows;
-    assert.deepEqual(after.map(r => r.match), ['duplicate', 'matched', 'new', 'matched', 'duplicate']);
-    assert.deepEqual(after.map(r => r.status), Array(5).fill('approved'));
+    assert.deepEqual(after.map(r => r.match), ['duplicate', 'matched', 'new', 'matched', 'error']);
+    assert.deepEqual(after.map(r => r.status), [...Array(4).fill('approved'), 'attested']);
     const s = await summary(f, path);
     assert.equal(s.new + s.matched + s.duplicate + s.error, s.total);
-    assert.equal(s.duplicate, 2);
+    assert.deepEqual([s.duplicate, s.error], [1, 1]);
 
     assert.deepEqual((await act(f, path, rows[0].id, 'approve')).json, { approved: true, created: false }, 're-approve adds nothing');
     assert.equal(count(f, 'preaching_events'), events + 3);
@@ -268,6 +271,63 @@ test('a row matching a saved preaching on sermon, place and date is a duplicate:
     assert.deepEqual((await act(f, path, rows[0].id, 'rollback')).json, { rolled_back: true, conflict: false });
     assert.equal(f.db.query('SELECT id FROM preaching_events WHERE id=?', [ids.event1]).length, 1);
     assert.equal(count(f, 'preaching_events'), events + 3);
+  } finally { f.db.close(); }
+});
+
+test('a repeated row in the same file is an error duplicate_in_file and is refused, including under concurrent approval', async () => {
+  const f = await fixture();
+  try {
+    const { path, rows } = await stage(f, sheet(
+      '4/13/2025,Fresh Title,c,t,n,Fresh Hall',
+      '4/13/2025,fresh  title,c,t,n,fresh hall',
+      '4/20/2025,Fresh Title,c,t,n,Fresh Hall'));
+    assert.deepEqual(rows.map(r => [r.parse_outcome, r.match, r.match_reason]), [['parsed', 'new', 'unknown_place'], ['invalid', 'error', 'duplicate_in_file'], ['parsed', 'new', 'unknown_place']]);
+    assert.ok(rows[1].flags.includes('duplicate_in_file'));
+    const s = await summary(f, path);
+    assert.deepEqual([s.parsed, s.invalid, s.error, s.new], [2, 1, 1, 2]);
+    assert.equal((await attest(f, path, rows.map(r => r.id))).status, 200);
+    const sermons = count(f, 'sermons'), events = count(f, 'preaching_events');
+    // Both copies approved at once: the original lands and the repeat is refused.
+    const both = await Promise.all([act(f, path, rows[0].id, 'approve'), act(f, path, rows[1].id, 'approve')]);
+    assert.deepEqual(both.map(r => r.status), [200, 409]);
+    // Even a copy stored as parsed (staged before this rule) is refused from its flag.
+    f.db.execute("UPDATE import_review_rows SET parse_outcome='parsed' WHERE id=?", [rows[1].id]);
+    assert.equal((await act(f, path, rows[1].id, 'approve')).status, 409);
+    assert.equal(count(f, 'sermons'), sermons + 1);
+    assert.equal(count(f, 'preaching_events'), events + 1);
+  } finally { f.db.close(); }
+});
+
+test('a blank date stays undated and approvable, a nonempty unreadable date is an error that cannot be approved', async () => {
+  const f = await fixture();
+  try {
+    for (const [csv, bad] of [
+      [TEMPLATE_HEAD.replace(',city,country,scripture,series,link', '') + 'Blank Date,,Harbor Chapel\nImpossible Date,2025-02-31,Harbor Chapel\nWords Date,next sunday,Harbor Chapel\n', ['2025-02-31', 'next sunday']],
+      [sheet(',Blank Legacy,c,t,n,Harbor Chapel', '2/31/2025,Impossible Legacy,c,t,n,Harbor Chapel'), ['2/31/2025']]]) {
+      const { path, rows } = await stage(f, csv);
+      assert.deepEqual([rows[0].parse_outcome, rows[0].match, rows[0].proposed_date], ['parsed', 'new', null]);
+      assert.ok(rows[0].flags.includes('undated'));
+      const errors = rows.slice(1);
+      assert.equal(errors.length, bad.length, bad.join());
+      for (const r of errors) {
+        assert.deepEqual([r.parse_outcome, r.match, r.match_reason], ['invalid', 'error', 'invalid_date']);
+        assert.ok(r.flags.includes('invalid_date'));
+      }
+      const s = await summary(f, path);
+      assert.deepEqual([s.parsed, s.invalid, s.error], [1, errors.length, errors.length]);
+      assert.equal((await attest(f, path, rows.map(r => r.id))).status, 200);
+      const sermons = count(f, 'sermons'), events = count(f, 'preaching_events');
+      assert.equal((await act(f, path, rows[0].id, 'approve')).status, 200);
+      for (const r of errors) {
+        assert.equal((await act(f, path, r.id, 'approve')).status, 409);
+        // Refused from the flag too when an older staging stored it as parsed.
+        f.db.execute("UPDATE import_review_rows SET parse_outcome='parsed' WHERE id=?", [r.id]);
+        assert.equal((await act(f, path, r.id, 'approve')).status, 409);
+      }
+      assert.equal(count(f, 'sermons'), sermons + 1);
+      assert.equal(count(f, 'preaching_events'), events + 1);
+      assert.equal(f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE preached_on IS NULL AND source_import_row_id=?', [rows[0].id])[0].n, 1);
+    }
   } finally { f.db.close(); }
 });
 

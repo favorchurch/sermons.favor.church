@@ -13,7 +13,10 @@ export const TEMPLATE_CSV = TEMPLATE_HEADERS.join(',') + '\r\n';
 export const TEMPLATE_FILENAME = 'sermon-bank-template.csv';
 export type MatchStatus = 'new' | 'matched' | 'duplicate' | 'error';
 
-type MatchInput = { proposed_title: string | null; proposed_date: string | null; proposed_place: string | null; parse_outcome: string };
+type MatchInput = { proposed_title: string | null; proposed_date: string | null; proposed_place: string | null; parse_outcome: string; review_flags_json?: string };
+/** Flags that make a row an error: it is staged as invalid and can never be approved. */
+const REJECTING_FLAGS = ['invalid_date', 'duplicate_in_file'];
+const errorReason = (r: MatchInput) => !r.proposed_title ? 'missing_title' : !r.proposed_place ? 'missing_place' : REJECTING_FLAGS.find(f => r.review_flags_json?.includes(JSON.stringify(f))) ?? 'invalid_row';
 /**
  * Resolve rows against the library. A row matches when its title (titleKey) and its place both match records that
  * already exist: the place by display name or alias, the sermon by having a preaching at that place. A title alone never
@@ -57,7 +60,7 @@ const placeKey = (name: string) => name.normalize('NFKC').trim().toLowerCase().r
 type Classified = { match: MatchStatus; reason: string; sermonId: string | null; placeId: string | null };
 /** Approved rows report how they landed; every other row is matched against the library as it stands now. */
 function classify(r: MatchInput & { status: string; approval_kind: string | null; sermon_id: string | null; place_id: string | null }, found: Resolution): Classified {
-  if (r.parse_outcome !== 'parsed' || !r.proposed_title || !r.proposed_place) return { match: 'error', reason: !r.proposed_title ? 'missing_title' : 'missing_place', sermonId: null, placeId: null };
+  if (r.parse_outcome !== 'parsed' || !r.proposed_title || !r.proposed_place) return { match: 'error', reason: errorReason(r), sermonId: null, placeId: null };
   if (r.status === 'approved') {
     if (r.approval_kind === 'attached') return { match: 'matched', reason: 'title_and_place', sermonId: r.sermon_id, placeId: r.place_id };
     if (r.approval_kind === 'duplicate') return { match: 'duplicate', reason: 'title_place_date', sermonId: r.sermon_id, placeId: r.place_id };
@@ -111,13 +114,14 @@ export async function upload(c: Ctx): Promise<Response> {
       }
     }
     const signature = JSON.stringify([titleKey(item.proposed_title), item.proposed_date, placeKey]);
+    if (item.proposed_title && item.proposed_date && place && signatures.has(signature) && !flags.includes('duplicate_in_file')) flags.push('duplicate_in_file');
     if (item.proposed_title && item.proposed_date && place) {
       const candidates = await c.env.DB.prepare(`SELECT s.title FROM preaching_events e JOIN sermons s ON s.workspace_id=e.workspace_id AND s.id=e.sermon_id JOIN places p ON p.workspace_id=e.workspace_id AND p.id=e.place_id WHERE e.workspace_id=? AND e.preached_on=? AND (p.display_name=? COLLATE NOCASE OR EXISTS (SELECT 1 FROM place_aliases a WHERE a.workspace_id=p.workspace_id AND a.place_id=p.id AND a.alias=? COLLATE NOCASE))`).bind(c.workspaceId,item.proposed_date,place,place).all<{title:string}>();
       const duplicate = candidates.results.some(e => titleKey(e.title) === titleKey(item.proposed_title));
       if (signatures.has(signature) || duplicate) flags.push('suspected_duplicate_event');
       signatures.add(signature);
     }
-    statements.push(c.env.DB.prepare(`INSERT INTO import_review_rows(id,workspace_id,batch_id,source_sheet,source_row,source_hash,original_values_json,proposed_title,proposed_date,proposed_place,parse_outcome,review_flags_json,proposed_details_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),c.workspaceId,id,item.source_tab,item.source_row,item.id,JSON.stringify(item.raw),item.proposed_title,item.proposed_date,item.proposed_place,item.proposed_title && item.proposed_place ? 'parsed' : 'invalid',JSON.stringify(flags),item.details ? JSON.stringify(item.details) : null));
+    statements.push(c.env.DB.prepare(`INSERT INTO import_review_rows(id,workspace_id,batch_id,source_sheet,source_row,source_hash,original_values_json,proposed_title,proposed_date,proposed_place,parse_outcome,review_flags_json,proposed_details_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),c.workspaceId,id,item.source_tab,item.source_row,item.id,JSON.stringify(item.raw),item.proposed_title,item.proposed_date,item.proposed_place,item.proposed_title && item.proposed_place && !flags.some(f => REJECTING_FLAGS.includes(f)) ? 'parsed' : 'invalid',JSON.stringify(flags),item.details ? JSON.stringify(item.details) : null));
   }
   statements.push(auditStatement(c,'import.upload','import_batch',id,{rows: parsed.rows.length}));
   try { await c.env.DB.batch(statements); } catch (error) {
@@ -133,7 +137,7 @@ export async function summary(c: Ctx): Promise<Response> {
   if (!await batch(c)) return notFound();
   const counts = await c.env.DB.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(parse_outcome='parsed'),0) AS parsed, COALESCE(SUM(parse_outcome='invalid'),0) AS invalid, COALESCE(SUM(json_array_length(review_flags_json)>0),0) AS flagged, COALESCE(SUM(attested_at IS NOT NULL),0) AS attested, COALESCE(SUM(status='approved'),0) AS approved FROM import_review_rows WHERE workspace_id=? AND batch_id=?`).bind(c.workspaceId,c.params.batchId).first();
   const base = counts ?? { total: 0, parsed: 0, invalid: 0, flagged: 0, attested: 0, approved: 0 };
-  const list = await c.env.DB.prepare('SELECT proposed_title,proposed_date,proposed_place,parse_outcome,status,approval_kind,sermon_id,place_id FROM import_review_rows WHERE workspace_id=? AND batch_id=?').bind(c.workspaceId,c.params.batchId).all<Row>();
+  const list = await c.env.DB.prepare('SELECT proposed_title,proposed_date,proposed_place,parse_outcome,review_flags_json,status,approval_kind,sermon_id,place_id FROM import_review_rows WHERE workspace_id=? AND batch_id=?').bind(c.workspaceId,c.params.batchId).all<Row>();
   const matches = await findMatches(c, list.results);
   const tally = { new: 0, matched: 0, duplicate: 0, error: 0 };
   list.results.forEach((r, i) => { tally[classify(r, matches[i]).match]++; });
@@ -203,7 +207,7 @@ export async function approve(c: Ctx): Promise<Response> {
   const r = await row(c); if (!r) return notFound();
   if (r.status === 'approved') return reply(200,{approved:true,created:false});
   // A row without a title or a place is an error row: it can never be approved, whatever its stored outcome.
-  if (r.status !== 'attested' || r.parse_outcome !== 'parsed' || !r.proposed_title || !r.proposed_place) throw new Conflict('invalid_row_state');
+  if (r.status !== 'attested' || r.parse_outcome !== 'parsed' || !r.proposed_title || !r.proposed_place || REJECTING_FLAGS.some(f => r.review_flags_json.includes(JSON.stringify(f)))) throw new Conflict('invalid_row_state');
   const sermon = crypto.randomUUID(), event = crypto.randomUUID(), place = crypto.randomUUID();
   const w = c.workspaceId;
   const [found] = await findMatches(c, [r]);
