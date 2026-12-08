@@ -206,13 +206,6 @@ async function createUniqueVersion(client, sermonId, baseLabel, fields) {
   throw new ApiError(409, 'label_in_use');
 }
 
-/** Create a fresh PDF version (never replacing existing ones) and upload the file. */
-async function attachPdfAsNewVersion(client, sermonId, file, dateStr) {
-  const version = await createUniqueVersion(client, sermonId, pdfLabelFromFile(file, dateStr), { source_type: 'pdf' });
-  await client.uploadPdf(sermonId, version.id, file);
-  return version;
-}
-
 function readStoredPlaceId() {
   try { return globalThis.localStorage?.getItem?.('sb_last_place') || null; } catch { return null; }
 }
@@ -256,6 +249,11 @@ export function addPreachingDialog({
   const prelinkedSermon = defaultSermonId ? (sermons.find(s => s.id === defaultSermonId) || null) : null;
   let linkedSermon = prelinkedSermon;
   let createdSermonId = null;
+  let loggedEvent = null;
+  let savedPlaceId = null;
+  let savedPreachedOn = null;
+  let versionLinkFailed = null;
+  const prototypeNotesSkipped = [];
   const dismissedIds = new Set();
 
   // 1. Title + shared sermon picker + "Adding to: <sermon>" auto-link banner
@@ -386,6 +384,7 @@ export function addPreachingDialog({
           pasteDraft.value = '';
           setPasteOpen(false);
           renderPendingNotes();
+          syncAfterNoteChange();
           pasteToggleBtn?.focus?.();
         }
       }, 'Add pasted notes'),
@@ -422,6 +421,7 @@ export function addPreachingDialog({
     });
     gdocInput.value = '';
     renderPendingNotes();
+    syncAfterNoteChange();
   };
 
   gdocInput = h('input', {
@@ -484,6 +484,7 @@ export function addPreachingDialog({
           url: parsed.url || picked.url || null
         });
         renderPendingNotes();
+        syncAfterNoteChange();
       } catch (error) {
         setNotesError(error?.message || 'Could not pick from Google Drive.');
       } finally {
@@ -515,6 +516,111 @@ export function addPreachingDialog({
     setHidden(notesError, !message);
   };
 
+  const uploadNoteEntry = async (entry, sermonId, preachedOn) => {
+    if (entry.status === 'uploaded' && entry.uploadedVersion) return entry.uploadedVersion;
+    if (entry.kind === 'pdf' && entry.file) {
+      const version = entry.createdVersion
+        || await createUniqueVersion(client, sermonId, pdfLabelFromFile(entry.file, preachedOn), { source_type: 'pdf' });
+      entry.createdVersion = version;
+      await client.uploadPdf(sermonId, version.id, entry.file);
+      entry.uploadedVersion = version;
+      entry.status = 'uploaded';
+      entry.error = '';
+      return version;
+    }
+    if ((entry.kind === 'google_doc' || entry.kind === 'drive') && entry.documentId && client?.createVersion) {
+      const version = await createUniqueVersion(client, sermonId, entry.label || 'Google Doc', {
+        source_type: 'google_doc',
+        google_document_id: entry.documentId
+      });
+      entry.uploadedVersion = version;
+      entry.status = 'uploaded';
+      entry.error = '';
+      return version;
+    }
+    if (entry.kind === 'docx' || entry.kind === 'text') {
+      if (!prototypeNotesSkipped.includes(entry.kind)) prototypeNotesSkipped.push(entry.kind);
+      entry.status = 'uploaded';
+      entry.error = '';
+    }
+    return null;
+  };
+
+  const linkFirstVersion = async version => {
+    if (!loggedEvent?.id || loggedEvent.version_id || !version?.id || !client.updateEvent) return;
+    try {
+      await client.updateEvent(loggedEvent.id, { version_id: version.id });
+      loggedEvent = { ...loggedEvent, version_id: version.id };
+      versionLinkFailed = null;
+    } catch (error) {
+      versionLinkFailed = { message: describeError(error), sourceType: version.source_type };
+    }
+  };
+
+  const buildSavedResult = sermonId => {
+    const pdfLinkFailed = versionLinkFailed?.sourceType === 'pdf' ? versionLinkFailed.message : null;
+    return {
+      sermonId,
+      placeId: savedPlaceId || NO_LOCATION_ID,
+      event: loggedEvent,
+      pdfFailed: null,
+      pdfLinkFailed,
+      noteFailed: null,
+      versionLinkFailed: pdfLinkFailed ? null : (versionLinkFailed?.message || null),
+      prototypeNotesSkipped: [...prototypeNotesSkipped]
+    };
+  };
+
+  const syncAfterNoteChange = () => {
+    if (!loggedEvent) return;
+    const failedCount = pendingNotes.filter(e => e.status === 'failed').length;
+    if (failedCount > 0) {
+      submit.textContent = 'Retry upload';
+      formError.textContent = `Preaching saved, but ${failedCount === 1 ? 'a note' : `${failedCount} notes`} could not be uploaded. Retry below or close to finish.`;
+      setHidden(formError, false);
+    } else if (pendingNotes.some(e => e.status !== 'uploaded')) {
+      formError.textContent = '';
+      setHidden(formError, true);
+      submit.textContent = 'Upload notes';
+    } else {
+      formError.textContent = '';
+      setHidden(formError, true);
+      submit.textContent = 'Done';
+    }
+  };
+
+  const retryNoteEntry = async entry => {
+    const sermonId = linkedSermon?.id || createdSermonId;
+    if (!sermonId || !loggedEvent || entry.status === 'uploading' || form.getAttribute('aria-busy') === 'true') return;
+    entry.status = 'uploading';
+    entry.error = '';
+    renderPendingNotes();
+    form.setAttribute('aria-busy', 'true');
+    submit.setAttribute('disabled', '');
+    try {
+      const version = await uploadNoteEntry(entry, sermonId, savedPreachedOn);
+      if (version) await linkFirstVersion(version);
+    } catch (error) {
+      entry.status = 'failed';
+      entry.error = describeError(error);
+    } finally {
+      form.removeAttribute('aria-busy');
+      if (!pdfInvalidMessage) submit.removeAttribute('disabled');
+    }
+    renderPendingNotes();
+    if (opened.dialog?.open === false) {
+      if (wrote) await onPartial?.();
+      return;
+    }
+    syncAfterNoteChange();
+    if (pendingNotes.every(e => e.status === 'uploaded')) {
+      savedResult = buildSavedResult(sermonId);
+      completed = true;
+      opened.close();
+      await onSaved?.(savedResult);
+    }
+  };
+
   function renderPendingNotes() {
     if (!pendingNotes.length) {
       pendingList.replaceChildren();
@@ -524,20 +630,47 @@ export function addPreachingDialog({
     setHidden(pendingList, false);
     pendingList.replaceChildren(...pendingNotes.map((entry, idx) => {
       const summary = formatNoteEntrySummary(entry);
-      return h('li', { class: 'notes-pending-item', 'data-note-kind': entry.kind },
+      const status = entry.status || 'pending';
+      const badge = status === 'failed'
+        ? h('span', { class: 'pill pill-bad', 'data-note-badge': '' }, 'Upload failed')
+        : status === 'uploading'
+          ? h('span', { class: 'pill pill-neutral', 'data-note-badge': '' }, 'Retrying…')
+          : status === 'uploaded'
+            ? h('span', { class: 'pill pill-good', 'data-note-badge': '' }, 'Attached')
+            : null;
+      return h('li', { class: 'notes-pending-item', 'data-note-kind': entry.kind, 'data-note-status': status },
         h('div', { class: 'notes-pending-copy' },
-          h('span', { class: 'notes-pending-title' }, entry.label),
+          h('div', { class: 'notes-pending-head' },
+            h('span', { class: 'notes-pending-title' }, entry.label),
+            badge),
           h('span', { class: 'notes-pending-meta' }, `${summary.kindLabel} · ${summary.detail}`)),
-        h('button', {
-          type: 'button',
-          class: 'btn btn-quiet btn-sm notes-remove-btn',
-          'data-action': 'remove-note',
-          'aria-label': `Remove ${entry.label}`,
-          onclick: () => {
-            pendingNotes.splice(idx, 1);
-            renderPendingNotes();
-          }
-        }, 'Remove'));
+        h('div', { class: 'notes-item-actions' },
+          status === 'failed' || status === 'uploading'
+            ? h('button', {
+              type: 'button',
+              class: 'btn btn-sm notes-retry-btn',
+              'data-action': 'retry-note',
+              disabled: status === 'uploading',
+              'aria-label': `Retry ${entry.label}`,
+              onclick: () => retryNoteEntry(entry)
+            }, status === 'uploading' ? 'Retrying…' : 'Retry')
+            : null,
+          status !== 'uploaded' && status !== 'uploading'
+            ? h('button', {
+              type: 'button',
+              class: 'btn btn-quiet btn-sm notes-remove-btn',
+              'data-action': 'remove-note',
+              'aria-label': `Remove ${entry.label}`,
+              onclick: () => {
+                pendingNotes.splice(idx, 1);
+                renderPendingNotes();
+                syncAfterNoteChange();
+              }
+            }, 'Remove')
+            : null),
+        status === 'failed' && entry.error
+          ? h('p', { class: 'notes-item-error', role: 'alert' }, entry.error)
+          : null);
     }));
   }
 
@@ -578,7 +711,7 @@ export function addPreachingDialog({
       return;
     }
     if (kind === 'pdf') clearPdfValidation();
-    setNotesError('');
+    setNotesError(pdfInvalidMessage);
     addedFiles.add(file);
     pendingNotes.push({
       id: uid('note'),
@@ -588,6 +721,7 @@ export function addPreachingDialog({
       sizeBytes: file.size || 0
     });
     renderPendingNotes();
+    syncAfterNoteChange();
   };
 
   pdfInput.addEventListener('change', () => {
@@ -611,18 +745,26 @@ export function addPreachingDialog({
     ondrop: event => {
       event.preventDefault();
       dropzone.removeAttribute('data-dragover');
+      let batchError = '';
       for (const file of [...(event.dataTransfer?.files || [])]) {
         const isDocx = /\.docx$/i.test(file.name || '') || file.type?.includes('wordprocessingml');
         const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
-        if (isDocx) handleFilePicked(file, 'docx', { fromDrop: true });
-        else if (isPdf) {
+        if (isDocx) {
+          handleFilePicked(file, 'docx', { fromDrop: true });
+          const err = validateDocxFile(file);
+          if (err) batchError ||= err;
+        } else if (isPdf) {
           handleFilePicked(file, 'pdf', { fromDrop: true });
-          if (!validatePdfFile(file)) resetFileInput(pdfInput);
+          const err = validatePdfFile(file);
+          if (err) batchError ||= err;
+          else resetFileInput(pdfInput);
         } else {
-          setNotesError('Drop a PDF or .docx file.');
+          batchError ||= 'Drop a PDF or .docx file.';
           notesWrapper.scrollIntoView?.({ block: 'center' });
         }
       }
+      if (batchError) setNotesError(batchError);
+      else setNotesError(pdfInvalidMessage);
     }
   },
   h('p', { class: 'notes-drop-label' }, 'Drop PDF or .docx files here, or choose a note source'),
@@ -676,20 +818,23 @@ export function addPreachingDialog({
   syncPrecision();
 
   const visibleDate = () => groups[precision.control.value] || day;
-  const dateField = {
-    control: { focus: () => visibleDate().control.focus() },
-    setError: message => { for (const f of Object.values(groups)) f.setError(''); if (message) visibleDate().setError(message); }
-  };
-
-  // 4. Collapsed "More details": Date precision + Occasion
   const occasion = field({ label: 'Occasion', name: 'occasion', maxlength: 200, hint: 'Optional, for example Sunday gathering.' });
   const moreSummary = h('summary', {
     class: 'more-details-toggle',
     onkeydown: event => {
       if (event.key === 'Tab' && event.shiftKey) {
-        event.preventDefault?.();
-        event.stopPropagation?.();
-        dateField.control.focus();
+        const target = (!newPlace.wrapper.hasAttribute('hidden') && !newPlace.control.hasAttribute('disabled'))
+          ? newPlace.control
+          : (precision.control.value === 'exact' && !day.control.hasAttribute('disabled'))
+            ? day.control
+            : !locationPicker.control.hasAttribute('disabled')
+              ? locationPicker.control
+              : null;
+        if (target) {
+          event.preventDefault?.();
+          event.stopPropagation?.();
+          target.focus();
+        }
       }
     }
   }, 'More details');
@@ -704,6 +849,37 @@ export function addPreachingDialog({
       precision.wrapper,
       occasion.wrapper));
 
+  const revealInDetails = f => ({
+    control: { focus: () => { moreDetails.setAttribute('open', ''); f.control.focus(); } },
+    setError: message => { if (message) moreDetails.setAttribute('open', ''); f.setError(message); }
+  });
+  const dateField = {
+    control: {
+      focus: () => {
+        if (precision.control.value === 'unknown') {
+          moreDetails.setAttribute('open', '');
+          precision.control.focus();
+        } else {
+          if (precision.control.value !== 'exact') moreDetails.setAttribute('open', '');
+          visibleDate().control.focus();
+        }
+      }
+    },
+    setError: message => {
+      for (const f of Object.values(groups)) f.setError('');
+      if (!message) return;
+      if (precision.control.value === 'unknown') {
+        moreDetails.setAttribute('open', '');
+        precision.setError(message);
+      } else {
+        if (precision.control.value !== 'exact') moreDetails.setAttribute('open', '');
+        visibleDate().setError(message);
+      }
+    }
+  };
+  const precisionField = revealInDetails(precision);
+  const occasionField = revealInDetails(occasion);
+
   const contextRow = h('div', { class: 'add-context-row' },
     locationPicker.wrapper,
     day.wrapper,
@@ -712,7 +888,7 @@ export function addPreachingDialog({
 
   const formError = formErrorBox();
   const dialogApi = { close: () => {} };
-  const { submit, node } = actions(dialogApi, 'Save preaching');
+  const { submit, cancel, node } = actions(dialogApi, 'Save preaching');
   const form = h('form', { novalidate: true },
     titlePicker.wrapper,
     linkBanner,
@@ -747,13 +923,13 @@ export function addPreachingDialog({
     fields: {
       place_id: locationPicker, display_name: newPlace,
       title: titlePicker,
-      preached_on: dateField, date_precision: precision, occasion,
+      preached_on: dateField, date_precision: precisionField, occasion: occasionField,
       pdf: { control: pdfInput, setError: msg => setNotesError(msg) }
     },
     save: async () => {
       const kind = precision.control.value;
       const preachedOn = preachedOnFor(kind, { day: day.control.value, month: month.control.value, year: year.control.value.trim() });
-      if (preachedOn === undefined) {
+      if (!loggedEvent && preachedOn === undefined) {
         const missing = groups[kind];
         if (kind !== 'exact') moreDetails.setAttribute('open', '');
         missing.setError('Enter a date, or choose “Date unknown”.');
@@ -777,81 +953,69 @@ export function addPreachingDialog({
         addedFiles.add(rawPdfFile);
         pendingNotes.push({ id: uid('note'), kind: 'pdf', label: rawPdfFile.name || 'Notes.pdf', file: rawPdfFile, sizeBytes: rawPdfFile.size || 0 });
       }
-      let placeId = locationPicker.getValue() || null;
-      if (placeId === NEW_LOCATION_VALUE) {
-        const created = await client.createPlace(newPlace.control.value);
-        wrote = true;
-        knownPlaces = [...knownPlaces, created];
-        locationPicker.updatePlaces(knownPlaces);
-        locationPicker.setPlace(created.id);
-        placeId = created.id;
-        setHidden(newPlace.wrapper, true);
-      }
       let sermonId = linkedSermon?.id || createdSermonId;
-      if (!sermonId) {
-        const created = await client.createSermon({ title: typedTitle });
-        sermonId = createdSermonId = created.id;
+      if (!loggedEvent) {
+        let placeId = locationPicker.getValue() || null;
+        if (placeId === NEW_LOCATION_VALUE) {
+          const created = await client.createPlace(newPlace.control.value);
+          wrote = true;
+          knownPlaces = [...knownPlaces, created];
+          locationPicker.updatePlaces(knownPlaces);
+          locationPicker.setPlace(created.id);
+          placeId = created.id;
+          setHidden(newPlace.wrapper, true);
+        }
+        if (!sermonId) {
+          const created = await client.createSermon({ title: typedTitle });
+          sermonId = createdSermonId = created.id;
+          wrote = true;
+          // Keep the created draft fixed immediately so a retry after log failure cannot retitle or create a second sermon.
+          titlePicker.setDisabled(true);
+          differentSermonBtn.setAttribute('disabled', '');
+        }
+        // Log the occasion first so a 409 duplicate_occasion rejects cleanly before uploading any PDF.
+        loggedEvent = await client.logPreaching(sermonId, {
+          preached_on: preachedOn,
+          date_precision: kind,
+          place_id: placeId,
+          occasion: occasion.control.value
+        });
         wrote = true;
-        // Keep the created draft fixed so a retry cannot silently create a second sermon.
+        savedPlaceId = placeId;
+        savedPreachedOn = preachedOn;
+        saveStoredPlaceId(placeId);
+        // Keep the saved sermon and occasion locked so a note retry never duplicates them.
         titlePicker.setDisabled(true);
         differentSermonBtn.setAttribute('disabled', '');
+        locationPicker.setDisabled?.(true);
+        for (const ctrl of [day.control, month.control, year.control, precision.control, occasion.control]) {
+          ctrl.setAttribute('disabled', '');
+        }
+        cancel.textContent = 'Close';
       }
-      // Log the occasion first so a 409 duplicate_occasion rejects cleanly before uploading any PDF.
-      const logged = await client.logPreaching(sermonId, {
-        preached_on: preachedOn,
-        date_precision: kind,
-        place_id: placeId,
-        occasion: occasion.control.value
-      });
-      wrote = true;
-      saveStoredPlaceId(placeId);
 
-      let firstVersion = null;
-      let pdfFailed = null;
-      let noteFailed = null;
-      let versionLinkFailed = null;
-      const prototypeNotesSkipped = [];
-
+      let firstVersion = pendingNotes.find(e => e.uploadedVersion)?.uploadedVersion || null;
       for (const entry of pendingNotes) {
-        if (entry.kind === 'pdf' && entry.file) {
-          try {
-            const version = await attachPdfAsNewVersion(client, sermonId, entry.file, preachedOn);
-            firstVersion ||= version;
-          } catch (error) {
-            pdfFailed ||= describeError(error);
-          }
-        } else if ((entry.kind === 'google_doc' || entry.kind === 'drive') && entry.documentId && client?.createVersion) {
-          try {
-            const version = await createUniqueVersion(client, sermonId, entry.label || 'Google Doc', {
-              source_type: 'google_doc',
-              google_document_id: entry.documentId
-            });
-            firstVersion ||= version;
-          } catch (error) {
-            noteFailed ||= describeError(error);
-          }
-        } else if (entry.kind === 'docx' || entry.kind === 'text') {
-          prototypeNotesSkipped.push(entry.kind);
-        }
-      }
-      if (logged?.id && firstVersion?.id && client.updateEvent) {
+        if (entry.status === 'uploaded') continue;
         try {
-          await client.updateEvent(logged.id, { version_id: firstVersion.id });
+          const version = await uploadNoteEntry(entry, sermonId, savedPreachedOn);
+          firstVersion ||= version;
         } catch (error) {
-          versionLinkFailed = describeError(error);
+          entry.status = 'failed';
+          entry.error = describeError(error);
         }
       }
-      const pdfLinkFailed = versionLinkFailed && firstVersion?.source_type === 'pdf' ? versionLinkFailed : null;
-      savedResult = {
-        sermonId,
-        placeId: placeId || NO_LOCATION_ID,
-        event: logged,
-        pdfFailed,
-        pdfLinkFailed,
-        noteFailed,
-        versionLinkFailed: pdfLinkFailed ? null : versionLinkFailed,
-        prototypeNotesSkipped
-      };
+      if (firstVersion) await linkFirstVersion(firstVersion);
+
+      const failedCount = pendingNotes.filter(e => e.status === 'failed').length;
+      if (failedCount > 0) {
+        renderPendingNotes();
+        syncAfterNoteChange();
+        pendingList.scrollIntoView?.({ block: 'nearest' });
+        formError.focus?.();
+        throw new Handled();
+      }
+      savedResult = buildSavedResult(sermonId);
       completed = true;
     },
     onDone: () => onSaved?.(savedResult),
