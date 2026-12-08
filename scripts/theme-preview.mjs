@@ -55,6 +55,15 @@ export const FOCUS_TARGETS = {
   'layout-card-selected': '[data-layout-option][aria-pressed="true"]'
 };
 const focusStubPath = target => `/__preview/focus-${target}.js`;
+export const PROTOTYPE_STATES = [
+  'easy-add-empty',
+  'easy-add-auto-linked',
+  'easy-add-several-notes',
+  'easy-add-more-details',
+  'easy-add-picker-open',
+  'sermon-detail-breadcrumb'
+];
+const protoStubPath = state => `/__preview/proto-${state}.js`;
 // ?preview_file=<kind> chooses a file for the next thumbnail or PDF notes input that opens in a dialog, so a capture can show the
 // client-side checks (Office states cannot use a file picker). The file goes through the input's own change event, so
 // the app's real checks run: a thumbnail is checked and previewed at once, PDF notes are checked on Save. It fills the
@@ -102,6 +111,81 @@ addEventListener('pointerdown', stop, { once: true });
 addEventListener('keydown', stop, { once: true });
 `;
 const railStub = state => `try { localStorage.setItem('sb_rail', '${state}'); } catch { /* storage blocked */ }\n`;
+const protoStub = state => {
+  const enableFeatures = state === 'easy-add-several-notes'
+    ? `window.__SB_FEATURES__ = { googleDocs: true, googleDrive: true, pickDriveFile: async () => ({ label: 'Sunday Outline (Drive)', documentId: '1AbCdEfGhIjKlMnOpQrStUvWxYz', url: 'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit' }) };\n`
+    : '';
+  if (state === 'sermon-detail-breadcrumb') {
+    return `if (!location.hash.startsWith('#/sermons/')) location.hash = '#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001';\n`;
+  }
+  return `${enableFeatures}const PDF = ${JSON.stringify(PREVIEW_PDF.toString('latin1'))};
+const state = ${JSON.stringify(state)};
+let done = false;
+const timer = setInterval(() => {
+  if (done) return;
+  const trigger = document.querySelector('[data-action="add-preaching"]');
+  if (!trigger) return;
+  done = true;
+  clearInterval(timer);
+  trigger.click();
+  setTimeout(() => {
+    const dialog = document.querySelector('dialog[data-dialog="add-preaching"][open]');
+    if (!dialog) return;
+    const title = dialog.querySelector('input[name="title"]');
+    if (state === 'easy-add-auto-linked' && title) {
+      title.value = 'grace enough for today';
+      title.dispatchEvent(new Event('input', { bubbles: true }));
+      title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    } else if (state === 'easy-add-picker-open' && title) {
+      title.focus();
+      title.value = 'Grace';
+      title.dispatchEvent(new Event('input', { bubbles: true }));
+    } else if (state === 'easy-add-more-details') {
+      const details = dialog.querySelector('[data-more-details]');
+      if (details) {
+        details.setAttribute('open', '');
+        details.scrollIntoView({ block: 'end' });
+      }
+      const occasion = dialog.querySelector('input[name="occasion"]');
+      if (occasion) occasion.value = 'Sunday morning gathering';
+    } else if (state === 'easy-add-several-notes') {
+      if (title) {
+        title.value = 'Hope in Every Season';
+        title.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      const addFile = (selector, bytes, name, type) => {
+        const input = dialog.querySelector(selector);
+        if (!input) return;
+        const dt = new DataTransfer();
+        dt.items.add(new File([bytes], name, { type }));
+        input.files = dt.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      addFile('input[name="pdf"]', Uint8Array.from(PDF, c => c.charCodeAt(0)), 'grace-notes.pdf', 'application/pdf');
+      addFile('input[name="docx"]', new Uint8Array([80, 75, 3, 4, 1, 2, 3, 4]), 'sermon-outline.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+      const pasteBtn = dialog.querySelector('[data-action="toggle-paste-note"]');
+      if (pasteBtn) {
+        pasteBtn.click();
+        const area = dialog.querySelector('textarea[name="pasted_notes_draft"]');
+        if (area) area.value = 'Opening prayer, 2 Corinthians 12:7-10 reading, three points on sufficient grace.';
+        dialog.querySelector('[data-action="commit-paste-note"]')?.click();
+      }
+      const gdoc = dialog.querySelector('input[name="google_doc_url"]');
+      if (gdoc) {
+        gdoc.value = 'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUv1234/edit';
+        dialog.querySelector('[data-action="add-gdoc-note"]')?.click();
+      }
+      const pickBtn = dialog.querySelector('[data-action="pick-drive-note"]');
+      if (pickBtn) {
+        pickBtn.click();
+        setTimeout(() => dialog.querySelector('[data-notes-list]')?.scrollIntoView({ block: 'end' }), 120);
+      }
+    }
+  }, 60);
+}, 60);
+setTimeout(() => clearInterval(timer), 30000);
+`;
+};
 const LOADING_STUB = `const libraryList = ${LIBRARY_LIST};
 const realFetch = window.fetch.bind(window);
 window.fetch = (input, init) => {
@@ -199,12 +283,17 @@ export async function createPreviewServer(options = {}) {
     return stores.get(store);
   };
 
-  const env = fixture => ({
+    const env = fixture => ({
     DB: fixture.db, PRIVATE_PDFS: fixture.bucket, PUBLIC_ORIGIN: origin, GOOGLE_CLIENT_ID: 'preview-client.apps.googleusercontent.com',
     GOOGLE_CLIENT_SECRET: 'preview-only-secret',
     ASSETS: { async fetch(request) {
       const url = new URL(request.url);
-      const relative = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
+      let relative;
+      try {
+        relative = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
+      } catch {
+        return new Response(null, { status: 400 });
+      }
       const path = resolve(root, relative);
       if (!path.startsWith(root + sep) && path !== resolve(root, 'index.html')) return new Response(null, { status: 404 });
       try {
@@ -221,6 +310,7 @@ export async function createPreviewServer(options = {}) {
     const expectedHost = incoming.headers.host;
     if (expectedHost !== `127.0.0.1:${port}` && expectedHost !== `localhost:${port}`) return plain(outgoing, 421, 'Misdirected Request');
     try {
+      if (!incoming.url || incoming.url.startsWith('//')) return plain(outgoing, 400, 'Bad Request');
       const url = new URL(incoming.url, 'http://preview.local');
       const queryFixture = url.searchParams.get('preview');
       const queryLayout = url.searchParams.get('preview_layout');
@@ -232,6 +322,12 @@ export async function createPreviewServer(options = {}) {
       if (queryFocus !== null && !Object.hasOwn(FOCUS_TARGETS, queryFocus)) return plain(outgoing, 400, 'Unknown preview focus target');
       const queryFile = url.searchParams.get('preview_file');
       if (queryFile !== null && !Object.hasOwn(FILE_KINDS, queryFile)) return plain(outgoing, 400, 'Unknown preview file');
+      const queryProto = url.searchParams.get('preview_proto');
+      if (queryProto !== null && !PROTOTYPE_STATES.includes(queryProto)) return plain(outgoing, 400, 'Unknown preview prototype state');
+      const protoStubMatch = PROTOTYPE_STATES.find(state => url.pathname === protoStubPath(state));
+      if (incoming.method === 'GET' && protoStubMatch) {
+        return outgoing.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(protoStub(protoStubMatch));
+      }
       const fileStubMatch = Object.keys(FILE_KINDS).find(kind => url.pathname === fileStubPath(kind));
       if (incoming.method === 'GET' && fileStubMatch) {
         return outgoing.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(fileStub(fileStubMatch));
@@ -248,15 +344,15 @@ export async function createPreviewServer(options = {}) {
       // at the next (a second "Saved Hall" would otherwise be a duplicate name).
       // The fresh fixture does the same without the delay, so a completed save that takes several writes is captured quickly.
       // The editor fixture does too: an Editor's merge is captured to its end, then again at the next width.
-      if (incoming.method === 'GET' && url.pathname === '/' && RESETTING_FIXTURES.includes(queryFixture) && stores.has(queryFixture)) {
-        const old = stores.get(queryFixture);
-        stores.delete(queryFixture);
-        // Close the replaced database once any slow write still running against it has finished.
-        setTimeout(() => Promise.resolve(old).then(fixture => fixture.db.close()).catch(() => {}), SLOW_WRITE_MS + 1000).unref?.();
-      }
       const cookieFixture = readCookie(incoming.headers.cookie, FIXTURE_COOKIE);
       const cookieLayout = readCookie(incoming.headers.cookie, LAYOUT_COOKIE);
       const fixtureName = queryFixture ?? (FIXTURES.includes(cookieFixture) ? cookieFixture : 'default');
+      if (incoming.method === 'GET' && url.pathname === '/' && RESETTING_FIXTURES.includes(fixtureName) && stores.has(fixtureName)) {
+        const old = stores.get(fixtureName);
+        stores.delete(fixtureName);
+        // Close the replaced database once any slow write still running against it has finished.
+        setTimeout(() => Promise.resolve(old).then(fixture => fixture.db.close()).catch(() => {}), SLOW_WRITE_MS + 1000).unref?.();
+      }
       const requested = queryLayout ?? (LAYOUTS.includes(cookieLayout) ? cookieLayout : settings.layout);
       const fixture = await fixtureFor(fixtureName, requested);
       // The chosen layout (?preview_layout, else the cookie, else --layout) follows the browser into every fixture, so the
@@ -316,7 +412,13 @@ export async function createPreviewServer(options = {}) {
       if (setCookies.length) responseHeaders['set-cookie'] = setCookies;
       let payload = Buffer.from(await response.arrayBuffer());
       if ((response.headers.get('content-type') || '').startsWith('text/html')) {
-        const stubs = [fixtureName === 'loading' ? LOADING_STUB_PATH : null, queryRail ? railStubPath(queryRail) : null, queryFocus ? focusStubPath(queryFocus) : null, queryFile ? fileStubPath(queryFile) : null].filter(Boolean);
+        const stubs = [
+          fixtureName === 'loading' ? LOADING_STUB_PATH : null,
+          queryRail ? railStubPath(queryRail) : null,
+          queryFocus ? focusStubPath(queryFocus) : null,
+          queryFile ? fileStubPath(queryFile) : null,
+          queryProto ? protoStubPath(queryProto) : null
+        ].filter(Boolean);
         if (stubs.length) payload = Buffer.from(payload.toString('utf8').replace('<head>', () => `<head>${stubs.map(path => `<script src="${path}"></script>`).join('')}`));
       }
       outgoing.writeHead(response.status, { ...responseHeaders, 'x-content-type-options': 'nosniff' });

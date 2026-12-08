@@ -115,13 +115,13 @@ async function withFixture(run) {
   } finally { f.db.close(); delete globalThis.document; }
 }
 
-/** Open Merge into… on the duplicate, choose Alpha Hope Sermon, and preview. */
+/** Open Merge into… on the duplicate, choose Alpha Hope Sermon via the shared picker, and preview. */
 async function previewMerge(dom, targetId = ids.sermon1) {
   byAction(dom.root, 'merge-sermon')[0].dispatch('click');
   const dialog = openDialog(dom);
-  const select = one(dialog, e => e.tag === 'select');
-  select.value = targetId;
-  select.dispatch('change');
+  const input = one(dialog, e => e.getAttribute('data-sermon-picker') === 'choose');
+  input.dispatch('focus');
+  one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === targetId).dispatch('click');
   byAction(dialog, 'preview')[0].dispatch('click');
   await until(() => all(dialog, e => e.hasClass('impact')).length === 1, 'the preview is shown');
   return dialog;
@@ -338,9 +338,13 @@ test('merge: the preview lists what moves, nothing is written until confirm, and
   byAction(dom.root, 'merge-sermon')[0].dispatch('click');
   const dialog = openDialog(dom);
   const submit = buttons(dialog, 'Merge sermons')[0];
-  const select = one(dialog, e => e.tag === 'select');
+  const input = one(dialog, e => e.getAttribute('data-sermon-picker') === 'choose');
+  const targetValue = () => one(dialog, e => e.getAttribute('name') === 'target_sermon_id').value;
+  assert.equal(input.getAttribute('role'), 'combobox');
   assert.ok(submit.hasAttribute('disabled'), 'confirm is disabled before any preview');
-  assert.deepEqual(all(select, e => e.tag === 'option').map(textOf), ['Choose a sermon…', 'Alpha Hope Sermon'],
+  input.dispatch('focus');
+  const opts = all(dialog, e => e.getAttribute('role') === 'option');
+  assert.deepEqual(opts.map(o => o.getAttribute('data-sermon-id')), [ids.sermon1],
     'not the sermon itself, not an archived one, not another workspace\'s');
 
   byAction(dialog, 'preview')[0].dispatch('click');
@@ -348,8 +352,8 @@ test('merge: the preview lists what moves, nothing is written until confirm, and
   assert.match(textOf(dialog), /Choose the sermon to merge into/);
   assert.equal(calls.filter(c => /merge/.test(c)).length, 0, 'no request without a choice');
 
-  select.value = ids.sermon1;
-  select.dispatch('change');
+  one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).dispatch('click');
+  assert.equal(targetValue(), ids.sermon1);
   byAction(dialog, 'preview')[0].dispatch('click');
   await until(() => all(dialog, e => e.hasClass('impact')).length === 1, 'the preview is shown');
   const impact = textOf(one(dialog, e => e.hasClass('impact')));
@@ -366,12 +370,11 @@ test('merge: the preview lists what moves, nothing is written until confirm, and
   assert.equal(f.db.query('SELECT sermon_id FROM preaching_events WHERE id = ?', [x.eDup])[0].sermon_id, x.dup);
 
   // Another choice invalidates the preview.
-  select.value = '';
-  select.dispatch('change');
+  one(dialog, e => e.hasClass('combo-clear')).dispatch('click');
   assert.ok(submit.hasAttribute('disabled'));
   assert.equal(all(dialog, e => e.hasClass('impact')).length, 0);
-  select.value = ids.sermon1;
-  select.dispatch('change');
+  input.dispatch('focus');
+  one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).dispatch('click');
   byAction(dialog, 'preview')[0].dispatch('click');
   await until(() => !submit.hasAttribute('disabled'), 'previewed again');
 
@@ -405,7 +408,7 @@ test('merge: a confirm that fails with a server error leaves Merge sermons enabl
   await until(() => /Something went wrong/.test(textOf(dialog)), 'the plain server-error message');
   assert.ok(!submit.hasAttribute('disabled'), 'Merge sermons is usable again, so the user can retry');
   assert.equal(one(dialog, e => e.tag === 'form').getAttribute('aria-busy'), null, 'the form is no longer busy');
-  assert.equal(one(dialog, e => e.tag === 'select').value, ids.sermon1, 'the chosen sermon is kept');
+  assert.equal(one(dialog, e => e.getAttribute('name') === 'target_sermon_id').value, ids.sermon1, 'the chosen sermon is kept');
   assert.equal(all(dialog, e => e.hasClass('impact')).length, 1, 'and so is its preview');
   assert.ok(!noDialog(dom));
   assert.equal(f.db.query('SELECT COUNT(*) AS n FROM sermon_merges')[0].n, 0, 'nothing was merged');
@@ -458,9 +461,9 @@ test('merge: confirming without a preview of the chosen target is refused and wr
   await until(() => /copy/.test(detailTitle(dom)), 'the duplicate detail');
   byAction(dom.root, 'merge-sermon')[0].dispatch('click');
   const dialog = openDialog(dom);
-  const select = one(dialog, e => e.tag === 'select');
-  select.value = ids.sermon1;
-  select.dispatch('change');
+  const input = one(dialog, e => e.getAttribute('data-sermon-picker') === 'choose');
+  input.dispatch('focus');
+  one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).dispatch('click');
   // Enter in the form submits it even though the button is disabled.
   one(dialog, e => e.tag === 'form').dispatch('submit');
   await until(() => /Show what will change first/.test(textOf(dialog)), 'asked to preview first');
@@ -471,7 +474,9 @@ test('merge: confirming without a preview of the chosen target is refused and wr
   // A preview of one target does not carry over to another.
   buttons(dialog, 'Show what will change')[0].dispatch('click');
   await until(() => all(dialog, e => e.hasClass('impact')).length === 1, 'preview shown');
-  select.value = uuid('c', 12);
+  const clearBtn = one(dialog, e => e.hasClass('combo-clear'));
+  assert.equal(clearBtn.hasAttribute('hidden'), false, 'clear button visible before disable');
+  clearBtn.dispatch('click');
   one(dialog, e => e.tag === 'form').dispatch('submit');
   await until(() => calls.filter(c => /\/merge/.test(c)).length >= 1 && /Show what will change first/.test(textOf(dialog)), 'still refused');
   assert.equal(calls.filter(c => /\/merge/.test(c) && !/dry_run/.test(c)).length, 0, 'only the dry run was sent');
@@ -486,29 +491,31 @@ test('merge: a disabled Merge sermons button says why, and the reason goes away 
   assert.ok(buttons(dialog, 'Merge sermons')[0].hasAttribute('disabled'));
   assert.equal(gate.hasAttribute('hidden'), false, 'the reason is shown while the button is disabled');
   assert.match(textOf(gate), /turns on after you choose a sermon and show what will change/);
-  const select = one(dialog, e => e.tag === 'select');
-  select.value = ids.sermon1;
-  select.dispatch('change');
+  const input = one(dialog, e => e.getAttribute('data-sermon-picker') === 'choose');
+  input.dispatch('focus');
+  one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).dispatch('click');
   assert.equal(gate.hasAttribute('hidden'), false, 'choosing a target alone does not enable the button');
   buttons(dialog, 'Show what will change')[0].dispatch('click');
   await until(() => all(dialog, e => e.hasClass('impact')).length === 1, 'preview shown');
   assert.equal(buttons(dialog, 'Merge sermons')[0].hasAttribute('disabled'), false);
   assert.equal(gate.hasAttribute('hidden'), true, 'the reason is hidden once the button is on');
-  select.value = '';
-  select.dispatch('change');
+  one(dialog, e => e.hasClass('combo-clear')).dispatch('click');
   assert.ok(buttons(dialog, 'Merge sermons')[0].hasAttribute('disabled'));
   assert.equal(gate.hasAttribute('hidden'), false, 'changing the choice brings the reason back');
 }));
 
-test('merge: sermons with the same title are told apart in the list, others keep their plain title', () => withFixture(async f => {
+test('merge: sermons with the same title are told apart in the shared picker with Last preached at location and preaching count', () => withFixture(async f => {
   f.db.execute('INSERT INTO sermons(id,workspace_id,title,scripture_passage) VALUES (?,?,?,?)', [uuid('c', 40), ids.w1, 'Alpha Hope Sermon', 'Romans 8']);
   f.db.execute('INSERT INTO sermon_scripture_refs(workspace_id,sermon_id,position,reference_text) VALUES (?,?,0,?)', [ids.w1, uuid('c', 40), 'Romans 8']);
   const dom = await mountApp(f, 'owner', { hash: sermonHash(x.dup) });
   await until(() => /copy/.test(detailTitle(dom)), 'the duplicate detail');
   byAction(dom.root, 'merge-sermon')[0].dispatch('click');
-  const labels = all(one(openDialog(dom), e => e.tag === 'select'), e => e.tag === 'option').map(textOf);
-  assert.equal(labels[0], 'Choose a sermon…');
-  assert.deepEqual(labels.slice(1).sort(), ['Alpha Hope Sermon (John 3:16, 3 preachings)', 'Alpha Hope Sermon (Romans 8, 0 preachings)']);
+  const dialog = openDialog(dom);
+  one(dialog, e => e.getAttribute('data-sermon-picker') === 'choose').dispatch('focus');
+  const rows = all(dialog, e => e.getAttribute('role') === 'option').map(textOf);
+  assert.equal(rows.length, 2);
+  assert.ok(rows.some(t => /Alpha Hope Sermon/.test(t) && /Last preached .* at Hilltop Hall/.test(t) && /3 preachings/.test(t) && /John 3:16/.test(t)));
+  assert.ok(rows.some(t => /Alpha Hope Sermon/.test(t) && /Not preached yet/.test(t) && /0 preachings/.test(t) && /Romans 8/.test(t)));
 }));
 
 test('merge: error text is fixed plain language for each merge refusal', () => {
@@ -523,15 +530,13 @@ test('merge: error text is fixed plain language for each merge refusal', () => {
 test('merge: a target that vanished is a plain not-found message in the dialog', () => withFixture(async f => {
   const dom = await mountApp(f, 'owner', { hash: sermonHash(x.dup) });
   await until(() => /copy/.test(detailTitle(dom)), 'the duplicate detail');
+  const missingId = uuid('c', 99);
+  dom.app.state.items = [...dom.app.state.items, { id: missingId, title: 'Vanished Sermon', preachCount: 0, last: null }];
   byAction(dom.root, 'merge-sermon')[0].dispatch('click');
   const dialog = openDialog(dom);
-  const select = one(dialog, e => e.tag === 'select');
-  // Add an option the API does not know, as if the sermon were removed after the list loaded.
-  select.append(Object.assign(dom.document.make('option'), {}));
-  const option = all(select, e => e.tag === 'option')[1];
-  option.setAttribute('value', uuid('c', 99));
-  select.value = uuid('c', 99);
-  select.dispatch('change');
+  const input = one(dialog, e => e.getAttribute('data-sermon-picker') === 'choose');
+  input.dispatch('focus');
+  one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === missingId).dispatch('click');
   buttons(dialog, 'Show what will change')[0].dispatch('click');
   await until(() => /no longer exists/.test(textOf(dialog)), 'the not-found message');
   assert.ok(buttons(dialog, 'Merge sermons')[0].hasAttribute('disabled'));
@@ -573,7 +578,7 @@ test('merge: stale preview is cleared on preview failure or target_archived/serm
   const dialog = await previewMerge(dom);
   const submit = buttons(dialog, 'Merge sermons')[0];
   const gate = one(dialog, e => e.hasAttribute('data-merge-gate'));
-  const select = one(dialog, e => e.tag === 'select');
+  const input = one(dialog, e => e.getAttribute('data-sermon-picker') === 'choose');
 
   // 1. Failing a second dry-run on an already-previewed target clears the stale preview and disables Merge sermons.
   rejectNextPreview = true;
@@ -598,29 +603,28 @@ test('merge: stale preview is cleared on preview failure or target_archived/serm
   // 3. Changing selection while preview is in flight suppresses its late rejection.
   let finishPreview;
   rejectPreviewResolve = new Promise(resolve => { finishPreview = resolve; });
-  select.value = ids.sermon1;
-  select.dispatch('change');
+  input.dispatch('focus');
+  one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).dispatch('click');
   buttons(dialog, 'Show what will change')[0].dispatch('click');
-  select.value = '';
-  select.dispatch('change');
+  one(dialog, e => e.hasClass('combo-clear')).dispatch('click');
   finishPreview(new Response(JSON.stringify({ error: 'preview_error' }), { status: 500, headers: { 'content-type': 'application/json' } }));
   await settle();
   assert.equal(one(dialog, e => e.hasClass('form-error')).hasAttribute('hidden'), true, 'stale preview error is ignored after selection changed');
 
-  // 4. While merge confirm is in flight, target select and preview button are disabled, and even a programmatic change keeps submit disabled on failure.
-  select.value = ids.sermon1;
-  select.dispatch('change');
+  // 4. While merge confirm is in flight, target picker and preview button are disabled, and a cleared target keeps submit disabled on failure.
+  input.dispatch('focus');
+  one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).dispatch('click');
   buttons(dialog, 'Show what will change')[0].dispatch('click');
   await until(() => all(dialog, e => e.hasClass('impact')).length === 1, 'preview ready before in-flight confirm');
   let finishMerge;
   holdMerge = new Promise(resolve => { finishMerge = resolve; });
   one(dialog, e => e.tag === 'form').dispatch('submit');
-  assert.ok(select.hasAttribute('disabled'), 'select disabled while confirm is in flight');
+  assert.ok(input.hasAttribute('disabled'), 'picker disabled while confirm is in flight');
   assert.ok(buttons(dialog, 'Show what will change')[0].hasAttribute('disabled'), 'preview button disabled while confirm is in flight');
-  select.value = '';
-  select.dispatch('change');
+  input.value = '';
+  input.dispatch('input');
   finishMerge(new Response(JSON.stringify({ error: 'preview_error' }), { status: 500, headers: { 'content-type': 'application/json' } }));
-  await until(() => !select.hasAttribute('disabled'), 'controls re-enabled after confirm settles');
+  await until(() => !input.hasAttribute('disabled'), 'controls re-enabled after confirm settles');
   assert.ok(submit.hasAttribute('disabled'), 'submit stays disabled when selection changed mid-flight');
 }));
 

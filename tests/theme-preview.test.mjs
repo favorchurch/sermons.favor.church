@@ -4,7 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request as httpRequest } from 'node:http';
-import { createPreviewServer, FOCUS_TARGETS, parseArgs, SLOW_WRITE_MS } from '../scripts/theme-preview.mjs';
+import { createPreviewServer, FOCUS_TARGETS, PROTOTYPE_STATES, parseArgs, SLOW_WRITE_MS } from '../scripts/theme-preview.mjs';
 import * as previewModule from '../scripts/theme-preview.mjs';
 import { runInNewContext } from 'node:vm';
 import { validateThumbnailFile } from '../public/assets/js/locations-model.js';
@@ -94,6 +94,22 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
     assert.match(stored.headers.get('content-type') || '', /application\/pdf/);
     assert.match(Buffer.from(await stored.arrayBuffer()).toString('latin1', 0, 5), /^%PDF-/);
     for (const target of Object.keys(FOCUS_TARGETS)) assert.equal((await fetch(base + '/__preview/focus-' + target + '.js')).status, 200, target);
+
+    const expectedProtos = ['easy-add-empty', 'easy-add-auto-linked', 'easy-add-several-notes', 'easy-add-more-details', 'easy-add-picker-open', 'sermon-detail-breadcrumb'];
+    assert.deepEqual([...PROTOTYPE_STATES].sort(), [...expectedProtos].sort(), 'PROTOTYPE_STATES matches exact expected prototype set');
+    for (const proto of expectedProtos) {
+      const protoPage = await fetch(`${base}/?preview=default&preview_layout=a&preview_proto=${proto}`);
+      assert.equal(protoPage.status, 200, proto);
+      const protoHtml = await protoPage.text();
+      assert.match(protoHtml, new RegExp(`<script src="/__preview/proto-${proto}\\.js"></script>`), proto);
+      const pStub = await fetch(`${base}/__preview/proto-${proto}.js`);
+      assert.equal(pStub.status, 200, proto);
+      assert.match(pStub.headers.get('content-type'), /javascript/);
+      const code = await pStub.text();
+      assert.ok(code.trim().length > 0, `${proto} stub is non-empty`);
+      new Function(code);
+    }
+    assert.equal((await fetch(`${base}/?preview_proto=unknown-proto`)).status, 400, 'unknown preview_proto rejected');
 
     // A location created in the slow fixture is gone after the next page load, so the save can be captured again.
     await fetch(base + '/?preview=slow');

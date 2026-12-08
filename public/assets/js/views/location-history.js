@@ -6,7 +6,7 @@ import { matchesQuery } from '../library-model.js';
 import { placeSubtitle, sermonsForLocation, visibleLibrary } from '../locations-model.js';
 import { formatWhen, formatWhenShort, plural } from '../format.js';
 import { canEdit } from '../permissions.js';
-import { coverArt, lineIcon, locationMiniArt, sermonMiniArt } from './covers.js';
+import { coverArt, isThemed, lineIcon, locationMiniArt, sermonMiniArt } from './covers.js';
 import { archivedSwitch, viewSwitcher } from './library.js';
 import { emptyState } from './states.js';
 
@@ -182,7 +182,7 @@ export function locationHistoryPage(ctx) {
     : '—';
 
   const page = h('div', { class: `location-history history-${activeView} browse-page`, 'data-view': 'location-history', 'data-location-id': loc.id },
-    h('div', { class: 'back-bar' },
+    isThemed(state?.layout) ? null : h('div', { class: 'back-bar' },
       h('a', { class: 'back-link', href: libraryHref(state.locationFilters) }, lineIcon('arrowLeft', 16), 'Library')),
     h('header', { class: 'location-hero' },
       locationMiniArt(loc, client, { size: 'lg' }),

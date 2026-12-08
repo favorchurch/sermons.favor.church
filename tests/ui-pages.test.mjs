@@ -1464,9 +1464,10 @@ test('docs: sermon picker, empty library and deep links', async () => {
     await settle();
     assert.match(textOf(dom.root), /Choose a sermon to see its versions/);
     assert.equal(dom.calls.filter(c => c.includes('/sermons/') && !c.includes('/sermons?')).length, 0, 'no sermon is loaded until one is chosen');
-    const select = one(dom.root, e => e.getAttribute('id') === 'docs-sermon');
-    select.value = ids.sermon1;
-    select.dispatch('change');
+    const pickerInput = one(dom.root, e => e.getAttribute('id') === 'docs-sermon');
+    assert.equal(pickerInput.getAttribute('role'), 'combobox');
+    pickerInput.dispatch('focus');
+    one(dom.root, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).dispatch('click');
     assert.equal(dom.hash(), docsHash);
     await until(() => all(dom.root, e => e.hasClass('version-card')).length === 2, 'versions');
     // The sermon page links here for editors, not for viewers.
@@ -1484,7 +1485,7 @@ test('docs: sermon picker, empty library and deep links', async () => {
     const empty = await mountApp(f, 'owner2', { hash: '#/settings/docs' });
     await settle();
     assert.match(textOf(empty.root), /Add a sermon first/);
-    assert.equal(all(empty.root, e => e.tag === 'select').length, 0);
+    assert.equal(all(empty.root, e => e.hasAttribute('data-sermon-picker')).length, 0);
   });
 });
 

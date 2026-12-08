@@ -1470,6 +1470,15 @@ html[data-layout="a"] .manage-footnote, html[data-layout="c"] .manage-footnote {
   html[data-layout="a"] .location-cover-title, html[data-layout="c"] .location-cover-title {
     font-size: 14px;
   }
+  html[data-layout="a"] .history-place-link, html[data-layout="c"] .history-place-link,
+  html[data-layout="a"] .version-link, html[data-layout="c"] .version-link,
+  html[data-layout="a"] .timeline-row .btn-sm, html[data-layout="c"] .timeline-row .btn-sm {
+    min-height: 44px;
+    min-width: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

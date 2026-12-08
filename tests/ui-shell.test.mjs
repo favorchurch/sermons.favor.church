@@ -837,8 +837,19 @@ test('logging a repeat preaching honours date precision and adds a new place on 
     const dialog = one(dom.document.body, e => e.tag === 'dialog');
     await settle();
     const field = name => one(dialog, e => e.getAttribute('name') === name);
+    const pickLocation = (dlg, value, query = '') => {
+      const locInput = one(dlg, e => e.hasAttribute('data-location-picker'));
+      if (query) { locInput.value = query; locInput.dispatch('input'); }
+      else locInput.dispatch('focus');
+      one(dlg, e => e.getAttribute('role') === 'option' && e.getAttribute('data-value') === value).dispatch('click');
+    };
+    const pickLocationTyped = (dlg, query, value) => pickLocation(dlg, value, query);
     const submit = () => one(dialog, e => e.tag === 'form').dispatch('submit');
-    await until(() => all(field('place_id'), e => e.tag === 'option').some(o => textOf(o) === 'Harbor Chapel'), 'existing places are offered');
+    await until(() => {
+      const locInput = one(dialog, e => e.hasAttribute('data-location-picker'));
+      locInput.dispatch('focus');
+      return all(dialog, e => e.getAttribute('role') === 'option').some(o => /Harbor Chapel/.test(textOf(o)));
+    }, 'existing places are offered');
     // Exact precision with no date: handled inline, nothing sent.
     field('preached_on').value = '';
     submit();
@@ -850,8 +861,7 @@ test('logging a repeat preaching honours date precision and adds a new place on 
     assert.ok(field('preached_on').parent.hasAttribute('hidden'), 'day input hidden for month precision');
     assert.ok(!field('preached_on_month').parent.hasAttribute('hidden'));
     field('preached_on_month').value = '2026-04';
-    field('place_id').value = '__new__';
-    field('place_id').dispatch('change');
+    pickLocation(dialog, '__new__');
     field('display_name').value = 'Riverside Hall';
     field('occasion').value = 'Easter';
     submit();
@@ -890,8 +900,8 @@ test('a failed preaching save keeps the newly created place, so the corrected re
     field('date_precision').value = 'year';
     field('date_precision').dispatch('change');
     field('preached_on_year').value = '19999';
-    field('place_id').value = '__new__';
-    field('place_id').dispatch('change');
+    one(dialog, e => e.hasAttribute('data-location-picker')).dispatch('focus');
+    one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-value') === '__new__').dispatch('click');
     field('display_name').value = 'Lakeside Tent';
     submit();
     await settle(); await settle(); await settle();
@@ -900,6 +910,7 @@ test('a failed preaching save keeps the newly created place, so the corrected re
     assert.equal(placeCount(), 1, 'the place was created once');
     const created = f.db.query("SELECT id FROM places WHERE display_name = 'Lakeside Tent'")[0].id;
     assert.equal(field('place_id').value, created, 'the created place is now the selected one');
+    assert.equal(one(dialog, e => e.hasAttribute('data-location-picker')).value, 'Lakeside Tent', 'visible picker shows the created place name');
     assert.ok(field('display_name').parent.hasAttribute('hidden'), 'the new-place name input is hidden again');
     field('preached_on_year').value = '2019';
     submit();
@@ -1627,8 +1638,10 @@ test('Add preaching: a duplicate occasion is a message on the form, the button c
     one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
     const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
     assert.equal(one(dialog, e => e.getAttribute('name') === 'place_id').value, ids.place1, 'the location is preselected');
-    one(dialog, e => e.getAttribute('name') === 'sermon_id').value = ids.sermon1;
-    one(dialog, e => e.getAttribute('name') === 'sermon_id').dispatch('change');
+    const titleInput = one(dialog, e => e.getAttribute('name') === 'title');
+    titleInput.value = 'Alpha Hope';
+    titleInput.dispatch('input');
+    one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).dispatch('click');
     one(dialog, e => e.getAttribute('name') === 'preached_on').value = '2025-03-09'; // already logged for this place
     one(dialog, e => e.tag === 'form').dispatch('submit');
     await until(() => /already logged for that location and date/.test(textOf(dialog)), 'the duplicate message');
@@ -1805,8 +1818,10 @@ test('Add preaching disables its button while saving, and a second submit adds n
     const before = f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE workspace_id = ?', [ids.w1])[0].n;
     one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
     const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
-    const choose = one(dialog, e => e.getAttribute('name') === 'sermon_id');
-    choose.value = ids.sermon1; choose.dispatch('change');
+    const titleInput = one(dialog, e => e.getAttribute('name') === 'title');
+    titleInput.value = 'Alpha Hope';
+    titleInput.dispatch('input');
+    one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).dispatch('click');
     one(dialog, e => e.getAttribute('name') === 'preached_on').value = '2026-02-01';
     const form = one(dialog, e => e.tag === 'form');
     const save = one(dialog, e => e.tag === 'button' && textOf(e) === 'Save preaching');
@@ -1985,8 +2000,10 @@ test('Add preaching with a PDF says whether the upload or only the link to the p
       const dom = await mountApp(f, 'editor', { hash: '#/locations/' + ids.place1, api });
       one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
       const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
-      const choose = one(dialog, e => e.getAttribute('name') === 'sermon_id');
-      choose.value = ids.sermon1; choose.dispatch('change');
+      const titleInput = one(dialog, e => e.getAttribute('name') === 'title');
+      titleInput.value = 'Alpha Hope';
+      titleInput.dispatch('input');
+      one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).dispatch('click');
       one(dialog, e => e.getAttribute('name') === 'preached_on').value = label === 'link fails' ? '2026-03-01' : '2026-03-02';
       one(dialog, e => e.getAttribute('name') === 'pdf').files = [{ type: 'application/pdf', size: 10, name: 'notes.pdf' }];
       one(dialog, e => e.tag === 'form').dispatch('submit');
@@ -2018,12 +2035,15 @@ test('a rejected thumbnail or PDF centres its field, so the message is not hidde
     const page = await mountApp(f, 'editor', { hash: '#/locations/' + ids.place1 });
     one(page.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
     const add = one(page.document.body, e => e.tag === 'dialog' && e.open);
-    const choose = one(add, e => e.getAttribute('name') === 'sermon_id');
-    choose.value = ids.sermon1; choose.dispatch('change');
+    const titleInput = one(add, e => e.getAttribute('name') === 'title');
+    titleInput.value = 'Alpha Hope';
+    titleInput.dispatch('input');
+    one(add, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).dispatch('click');
     one(add, e => e.getAttribute('name') === 'preached_on').value = '2026-03-04';
     const pdf = one(add, e => e.getAttribute('name') === 'pdf');
+    const notesArea = one(add, e => e.hasAttribute('data-notes-area'));
     const pdfCalls = [];
-    pdf.parent.scrollIntoView = options => pdfCalls.push(options);
+    notesArea.scrollIntoView = options => pdfCalls.push(options);
     pdf.files = [{ type: 'text/plain', size: 10, name: 'notes.txt' }];
     one(add, e => e.tag === 'form').dispatch('submit');
     await until(() => /not a PDF/.test(textOf(add)), 'the PDF error');
@@ -2472,7 +2492,8 @@ test('with more than 500 locations the Library, Locations, Add preaching and a l
     dom.go('#/library');
     one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
     const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
-    const options = all(one(dialog, e => e.getAttribute('name') === 'place_id'), e => e.tag === 'option').map(o => o.getAttribute('value'));
+    one(dialog, e => e.hasAttribute('data-location-picker')).dispatch('focus');
+    const options = all(dialog, e => e.getAttribute('role') === 'option').map(o => o.getAttribute('data-value'));
     assert.ok(options.includes(placeUuid(501)) && options.includes(placeUuid(620)), 'the picker offers locations past the first 500');
   } finally { f.db.close(); }
 });
