@@ -15,7 +15,7 @@ import { getSermonMerge, mergeSermon, unmergeSermon } from './sermon-merges.ts';
 import { createEvent, deleteEvent, getEvent, listEvents, listSermonEvents, updateEvent } from './events.ts';
 import { createPlace, getPlace, listPlaces, mergePlace, previewPlaceMerge, updatePlace } from './places.ts';
 import { deleteThumbnail, getThumbnail, uploadThumbnail } from './place-thumbnails.ts';
-import { upload, summary, rows, attest, ignore, approve, rollback } from '../import/routes.ts';
+import { upload, summary, rows, attest, ignore, approve, rollback, template } from '../import/routes.ts';
 import { findInNotes, quickSearch, search } from '../search/api.ts';
 import { consentToIndex, downloadPdf, revokeIndexing, uploadPdf } from '../sources/api.ts';
 
@@ -54,6 +54,7 @@ export const ROUTES: Route[] = [
   route('GET', '/places/:placeId/merge-preview', previewPlaceMerge),
   route('POST', '/places/:placeId/merge', mergePlace),
   route('POST', '/imports', upload),
+  route('GET', '/imports/template', template),
   route('GET', '/imports/:batchId/summary', summary),
   route('GET', '/imports/:batchId/rows', rows),
   route('POST', '/imports/:batchId/attest', attest),

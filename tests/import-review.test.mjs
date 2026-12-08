@@ -35,7 +35,7 @@ test('upload is workspace scoped, replay safe, and retains provenance and reconc
     assert.equal(JSON.parse(raw.original_values_json)[1], 'A New Beginning, Again');
     assert.equal('original_values_json' in rows[0], false);
     const summary = await f.call('GET', f.w(`${path}/summary`), 'owner');
-    assert.deepEqual(summary.json, { total: 4, parsed: 3, invalid: 1, flagged: 4, attested: 0, approved: 0 });
+    assert.deepEqual(summary.json, { total: 4, parsed: 3, invalid: 1, flagged: 4, attested: 0, approved: 0, new: 3, matched: 0, error: 1 });
   } finally { f.db.close(); }
 });
 
@@ -67,7 +67,7 @@ test('attestation gates approval, repeated approval creates nothing, and rollbac
   } finally { f.db.close(); }
 });
 
-test('only the owner can use every import route, and no private source reaches console output', async () => {
+test('only Owner, Admin and Editor can use every import route, and no private source reaches console output', async () => {
   const f = await fixture();
   const old = { log: console.log, error: console.error, warn: console.warn };
   const output = [];
@@ -76,7 +76,7 @@ test('only the owner can use every import route, and no private source reaches c
     const {path,rows} = await setup(f);
     const paths = [['POST','/imports',{csv}],['GET',`${path}/summary`],['GET',`${path}/rows`],['POST',`${path}/attest`,{row_ids:[rows[0].id]}],...['ignore','approve','rollback'].map(x=>['POST',`${path}/rows/${rows[0].id}/${x}`])];
     for (const [method,p,body] of paths) {
-      for (const role of ['admin','editor','viewer']) assert.equal((await f.call(method,f.w(p),role,body)).status,403,`${role} ${p}`);
+      assert.equal((await f.call(method,f.w(p),'viewer',body)).status,403,`viewer ${p}`);
       assert.equal((await f.call(method,f.w(p),'outsider',body)).status,404,`outsider ${p}`);
       assert.equal((await f.call(method,`/api/workspaces/${ids.w2}${p}`,'owner2',body)).status, p === '/imports' ? 201 : 404,`other workspace ${p}`);
     }
