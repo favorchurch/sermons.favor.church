@@ -12,12 +12,18 @@ import {
   archiveSermon, createSermon, createVersion, getSermon, listSermons, listVersions, restoreSermon, updateSermon, updateVersion
 } from './sermons.ts';
 import { getSermonMerge, mergeSermon, unmergeSermon } from './sermon-merges.ts';
+import { deleteSermon } from './sermon-delete.ts';
 import { createEvent, deleteEvent, getEvent, listEvents, listSermonEvents, updateEvent } from './events.ts';
 import { createPlace, getPlace, listPlaces, mergePlace, previewPlaceMerge, updatePlace } from './places.ts';
 import { deleteThumbnail, getThumbnail, uploadThumbnail } from './place-thumbnails.ts';
 import { upload, summary, rows, attest, ignore, approve, rollback, template } from '../import/routes.ts';
 import { findInNotes, quickSearch, search } from '../search/api.ts';
 import { consentToIndex, downloadPdf, revokeIndexing, uploadPdf } from '../sources/api.ts';
+import { allSermonsTimeline, listAllSermons } from '../catalog/api.ts';
+import {
+  acceptSuggestion, acceptTag, addSermonTag, hideSuggestion, hideTag, listSermonTags, listWorkspaceTags, refreshSuggestions,
+  removeSermonTag, suggestForSermon
+} from '../tags/api.ts';
 
 export type Handler = (c: Ctx) => Promise<Response>;
 export type Route = { method: string; pattern: string[]; write: boolean; handler: Handler };
@@ -68,5 +74,18 @@ export const ROUTES: Route[] = [
   route('GET', '/sermons/:sermonId/versions/:versionId/pdf', downloadPdf),
   route('POST', '/sermons/:sermonId/versions/:versionId/consent', consentToIndex),
   route('POST', '/sermons/:sermonId/versions/:versionId/revoke', revokeIndexing),
+  route('DELETE', '/sermons/:sermonId', deleteSermon),
+  route('GET', '/tags', listWorkspaceTags),
+  route('GET', '/sermons/:sermonId/tags', listSermonTags),
+  route('POST', '/sermons/:sermonId/tags', addSermonTag),
+  route('DELETE', '/sermons/:sermonId/tags/:tagId', removeSermonTag),
+  route('POST', '/sermons/:sermonId/tags/:tagId/accept', acceptTag),
+  route('POST', '/sermons/:sermonId/tags/:tagId/hide', hideTag),
+  route('GET', '/sermons/:sermonId/tag-suggestions', suggestForSermon),
+  route('POST', '/sermons/:sermonId/tag-suggestions', refreshSuggestions),
+  route('POST', '/sermons/:sermonId/tag-suggestions/accept', acceptSuggestion),
+  route('POST', '/sermons/:sermonId/tag-suggestions/hide', hideSuggestion),
+  route('GET', '/all-sermons', listAllSermons),
+  route('GET', '/all-sermons/timeline', allSermonsTimeline),
   // --- append new routes above this line ---
 ];
