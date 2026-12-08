@@ -12,6 +12,7 @@ import {
   archiveSermon, createSermon, createVersion, getSermon, listSermons, listVersions, restoreSermon, updateSermon, updateVersion
 } from './sermons.ts';
 import { getSermonMerge, mergeSermon, unmergeSermon } from './sermon-merges.ts';
+import { deleteSermon } from './sermon-delete.ts';
 import { createEvent, deleteEvent, getEvent, listEvents, listSermonEvents, updateEvent } from './events.ts';
 import { createPlace, getPlace, listPlaces, mergePlace, previewPlaceMerge, updatePlace } from './places.ts';
 import { deleteThumbnail, getThumbnail, uploadThumbnail } from './place-thumbnails.ts';
@@ -68,5 +69,6 @@ export const ROUTES: Route[] = [
   route('GET', '/sermons/:sermonId/versions/:versionId/pdf', downloadPdf),
   route('POST', '/sermons/:sermonId/versions/:versionId/consent', consentToIndex),
   route('POST', '/sermons/:sermonId/versions/:versionId/revoke', revokeIndexing),
+  route('DELETE', '/sermons/:sermonId', deleteSermon),
   // --- append new routes above this line ---
 ];

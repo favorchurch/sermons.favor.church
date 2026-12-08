@@ -275,8 +275,22 @@ export async function unmergeSermon(c: Ctx): Promise<Response> {
   const merge = await loadMerge(c, c.params.mergeId);
   if (!merge) return notFound();
   if (merge.unmerged_at) throw new Conflict('already_unmerged');
-  // The survivor must still be live: if it was merged away since, unmerge that merge first.
-  if (!(await loadLive(c, merge.target_sermon_id))) throw new Conflict('target_merged');
+  // The survivor must still be live: if it was merged away or deleted since, refuse before any write.
+  if (!(await loadLive(c, merge.target_sermon_id))) {
+    const mergedTarget = await c.env.DB.prepare(
+      `SELECT 1 AS found FROM sermon_merges WHERE workspace_id = ? AND source_sermon_id = ? AND unmerged_at IS NULL`
+    ).bind(c.workspaceId, merge.target_sermon_id).first();
+    throw new Conflict(mergedTarget ? 'target_merged' : 'sermon_deleted');
+  }
+  const sourceDeleted = await c.env.DB.prepare(
+    `SELECT 1 AS found FROM sermons s WHERE s.workspace_id = ? AND s.id = ? AND s.deleted_at IS NOT NULL AND (
+       datetime(s.deleted_at) > datetime(?, '+5 seconds') OR EXISTS (
+         SELECT 1 FROM audit_events a WHERE a.workspace_id = s.workspace_id AND a.target_type = 'sermon'
+           AND a.target_id = s.id AND a.action = 'sermon.delete' AND a.created_at >= ?
+       )
+     )`
+  ).bind(c.workspaceId, merge.source_sermon_id, merge.created_at, merge.created_at).first();
+  if (sourceDeleted) throw new Conflict('sermon_deleted');
   const plan = await buildUnmergePlan(c, merge);
   const dto = {
     merge_id: merge.id, source_sermon_id: merge.source_sermon_id, target_sermon_id: merge.target_sermon_id,
