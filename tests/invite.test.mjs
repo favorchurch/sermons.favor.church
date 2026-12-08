@@ -154,6 +154,15 @@ test('workspace names cannot inject headers and non-ASCII subjects are encoded',
   } finally { f.db.close(); }
 });
 
+test('a blank inviter name does not leave a leading space in the email', async () => {
+  const f = await fixture();
+  try {
+    f.db.execute("UPDATE user_accounts SET display_name='   ' WHERE id=?", [ids.owner]);
+    await f.create('one@example.test');
+    assert.ok(parse(f.sent[0]).body.startsWith('Someone invited you to join "Private Alpha"'));
+  } finally { f.db.close(); }
+});
+
 test('the 21st create-or-resend in 24 hours is refused, mixing creates and resends', async () => {
   const f = await fixture();
   try {
