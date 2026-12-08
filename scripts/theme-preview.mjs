@@ -64,10 +64,12 @@ export const PROTOTYPE_STATES = [
   'easy-add-picker-open',
   'easy-add-upload-failed',
   'merge-picker-open',
+  'easy-add-integrations-enabled',
   'move-picker-open',
   'recent-panel-open',
   'sermon-detail-breadcrumb',
-  'sermon-owner-tags'
+  'sermon-owner-tags',
+  'sermon-owner-scripture-edit'
 ];
 /** The writes that attach a note while saving Add preaching: a PDF sent to a version, or a note posted to the preaching. The upload-failed state fails the first of either, so it follows whichever the app uses. */
 const NOTE_UPLOAD_SOURCE = String(/^\/api\/workspaces\/[^/]+\/(?:sermons\/[^/]+\/versions\/[^/]+\/pdf|events\/[^/]+\/notes)\/?$/);
@@ -130,6 +132,20 @@ const timer = setInterval(() => {
 setTimeout(() => clearInterval(timer), 20000);
 `;
   }
+  if (state === 'sermon-owner-scripture-edit') {
+    return `if (!location.hash.startsWith('#/sermons/')) location.hash = '#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001';
+let done = false;
+const timer = setInterval(() => {
+  if (done) return;
+  const edit = document.querySelector('[data-action="edit-scripture"]');
+  if (!edit) return;
+  done = true;
+  clearInterval(timer);
+  edit.click();
+}, 100);
+setTimeout(() => clearInterval(timer), 20000);
+`;
+  }
   if (state === 'sermon-detail-breadcrumb') {
     return `if (!location.hash.startsWith('#/sermons/')) location.hash = '#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001';\n`;
   }
@@ -173,17 +189,24 @@ setTimeout(() => clearInterval(timer), 30000);
 `;
   }
   if (state === 'move-picker-open') {
-    return `if (!location.hash.startsWith('#/settings/docs')) location.hash = '#/settings/docs';
+    // The chooser that moves a sermon's preachings, versions and notes into another sermon: Merge into… on the sermon page.
+    // The source is Grace Enough for Today, so the results include its same-title twin, told apart by their detail lines.
+    return `if (!location.hash.startsWith('#/sermons/b1000000-0000-4000-8000-000000000001')) location.hash = '#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001';
 let done = false;
 const timer = setInterval(() => {
   if (done) return;
-  const input = document.querySelector('#docs-sermon[data-sermon-picker="choose"]');
-  if (!input) return;
+  const mergeBtn = document.querySelector('[data-action="merge-sermon"]');
+  if (!mergeBtn) return;
   done = true;
   clearInterval(timer);
-  input.focus();
-  input.value = 'Grace';
-  input.dispatchEvent(new Event('input', { bubbles: true }));
+  mergeBtn.click();
+  setTimeout(() => {
+    const input = document.querySelector('dialog[data-dialog="merge-sermon"][open] [data-sermon-picker="choose"]');
+    if (!input) return;
+    input.focus();
+    input.value = 'Grace';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }, 40);
 }, 40);
 setTimeout(() => clearInterval(timer), 30000);
 `;
@@ -204,7 +227,10 @@ window.fetch = (input, init) => {
 };
 `
     : '';
-  return `${failFirstUpload}const PDF = ${JSON.stringify(PREVIEW_PDF.toString('latin1'))};
+  const integrations = state === 'easy-add-integrations-enabled'
+    ? `window.__SB_FEATURES__ = { googleDocs: true, googleDrive: true, pickDriveFile: async () => null };\n`
+    : '';
+  return `${failFirstUpload}${integrations}const PDF = ${JSON.stringify(PREVIEW_PDF.toString('latin1'))};
 const state = ${JSON.stringify(state)};
 let done = false;
 const timer = setInterval(() => {
@@ -242,6 +268,8 @@ const timer = setInterval(() => {
       }
       const occasion = dialog.querySelector('input[name="occasion"]');
       if (occasion) occasion.value = 'Sunday morning gathering';
+    } else if (state === 'easy-add-integrations-enabled') {
+      setTimeout(() => dialog.querySelector('[data-action="pick-drive-note"]')?.scrollIntoView({ block: 'center' }), 40);
     } else if (state === 'easy-add-several-notes') {
       if (title) {
         title.value = 'Hope in Every Season';
@@ -462,7 +490,7 @@ export async function createPreviewServer(options = {}) {
       // PATCH /api/me in this fixture: that saved choice wins over a stale or missing cookie until ?preview_layout sets one.
       if (queryLayout !== null) fixture.keepSaved = false;
       // The sermon page shows a remove control per tag, so this state gives Grace Enough for Today a few generated tags.
-      if (activeProto === 'sermon-owner-tags' && incoming.method === 'GET' && url.pathname === '/') {
+      if ((activeProto === 'sermon-owner-tags' || activeProto === 'sermon-owner-scripture-edit') && incoming.method === 'GET' && url.pathname === '/') {
         fixture.db.execute('UPDATE sermons SET tags_json = ? WHERE id = ?', [JSON.stringify(['grace', 'weakness', 'sufficiency']), 'b1000000-0000-4000-8000-000000000001']);
       }
       const saved = fixture.db.query('SELECT layout_theme FROM user_accounts WHERE id = ?', [PREVIEW_OWNER.id])[0]?.layout_theme;

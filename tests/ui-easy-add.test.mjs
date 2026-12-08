@@ -593,6 +593,26 @@ test('CSS specificity and responsive rules for Add preaching dialogs', () => {
   assert.match(appCss, /\.latest-float\[data-open=true\] \.lf-bar\s*\{\s*display:\s*none;\s*\}/, 'mobile sheet hides duplicate collapsed bar while open');
 });
 
+test('owner tag remove buttons are 44x44px tap targets that fit inside a 44px chip', () => {
+  const appCss = readFileSync(join(root, 'public/assets/app.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rule = selector => {
+    const found = [...appCss.matchAll(/([^{}]+)\{([^}]*)\}/g)].find(m => m[1].trim() === selector);
+    assert.ok(found, `app.css has a rule for ${selector}`);
+    return Object.fromEntries(found[2].split(';').map(d => d.split(/:(.*)/s).map(s => s?.trim())).filter(([k]) => k));
+  };
+  const px = value => Number.parseFloat(value);
+  const button = rule('.chip-remove');
+  assert.equal(button['box-sizing'], 'border-box');
+  for (const prop of ['width', 'height', 'min-width', 'min-height']) assert.equal(px(button[prop]), 44, `.chip-remove ${prop} is 44px`);
+  // The icon stays small: the padded content box is what is left of the 44px box.
+  assert.ok(44 - 2 * px(button.padding) >= 12 && 44 - 2 * px(button.padding) <= 24, 'the visible icon area stays small');
+  // The negative vertical margins cancel the chip's 3px padding and 1px border, so the chip itself is 44px tall, not taller.
+  const [top, , bottom] = button.margin.split(/\s+/).map(px);
+  assert.equal(44 + top + bottom + 2 * (3 + 1), 44, 'a chip holding the button is exactly 44px tall');
+  const chip = rule(':is(.chip, .chip-tag):has(> .chip-remove)');
+  assert.equal(px(chip['min-height']), 44);
+});
+
 // ---------------------------------------------------------------- wired to the real APIs
 
 const openAdd = (dom, { hash = null } = {}) => {

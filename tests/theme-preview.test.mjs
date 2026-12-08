@@ -105,10 +105,12 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
       'easy-add-picker-open',
       'easy-add-upload-failed',
       'merge-picker-open',
+      'easy-add-integrations-enabled',
       'move-picker-open',
       'recent-panel-open',
       'sermon-detail-breadcrumb',
-      'sermon-owner-tags'
+      'sermon-owner-tags',
+      'sermon-owner-scripture-edit'
     ];
     assert.deepEqual([...PROTOTYPE_STATES].sort(), [...expectedProtos].sort(), 'PROTOTYPE_STATES matches exact expected prototype set');
     for (const proto of expectedProtos) {
@@ -126,7 +128,22 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
     const severalNotesStub = await (await fetch(`${base}/__preview/proto-easy-add-several-notes.js`)).text();
     assert.doesNotMatch(severalNotesStub, /__SB_FEATURES__/, 'easy-add-several-notes keeps Google integrations off so disabled reasons show');
     assert.match(await (await fetch(`${base}/__preview/proto-merge-picker-open.js`)).text(), /merge-sermon/);
-    assert.match(await (await fetch(`${base}/__preview/proto-move-picker-open.js`)).text(), /#\/settings\/docs/);
+    // move-picker-open opens the chooser that moves a sermon's preachings into another sermon (Merge into… on the sermon page), not Docs & Privacy.
+    const moveStub = await (await fetch(`${base}/__preview/proto-move-picker-open.js`)).text();
+    assert.match(moveStub, /#\/sermons\/b1000000-0000-4000-8000-000000000001/);
+    assert.match(moveStub, /data-action="merge-sermon"/);
+    assert.match(moveStub, /dialog\[data-dialog="merge-sermon"\]\[open\] \[data-sermon-picker="choose"\]/);
+    assert.doesNotMatch(moveStub, /settings\/docs|docs-sermon/, 'the move chooser is not the Docs & Privacy picker');
+    // Integrations are on only in easy-add-integrations-enabled, with a picker adapter so the Drive control is enabled.
+    const integrationsStub = await (await fetch(`${base}/__preview/proto-easy-add-integrations-enabled.js`)).text();
+    assert.match(integrationsStub, /__SB_FEATURES__ = \{ googleDocs: true, googleDrive: true, pickDriveFile:/);
+    for (const other of ['easy-add-empty', 'easy-add-upload-failed', 'easy-add-more-details']) {
+      assert.doesNotMatch(await (await fetch(`${base}/__preview/proto-${other}.js`)).text(), /__SB_FEATURES__/, `${other} keeps Google integrations off`);
+    }
+    // sermon-owner-scripture-edit opens the sermon page, then the owner's Edit Scripture dialog, on a sermon that also has tags.
+    const scriptureStub = await (await fetch(`${base}/__preview/proto-sermon-owner-scripture-edit.js`)).text();
+    assert.match(scriptureStub, /data-action="edit-scripture"/);
+    assert.match(scriptureStub, /\.click\(\)/);
     assert.match(await (await fetch(`${base}/__preview/proto-recent-panel-open.js`)).text(), /sb-latest-float-min/);
     // sermon-owner-tags opens the sermon page and the preview gives that sermon generated tags to show a remove control on.
     assert.match(await (await fetch(`${base}/__preview/proto-sermon-owner-tags.js`)).text(), /remove-tag/);
@@ -174,7 +191,7 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
     }
 
     // Execute every interactive protoStub against a mock DOM/window harness to verify selectors and callbacks run cleanly.
-    for (const proto of ['easy-add-empty', 'easy-add-auto-linked', 'easy-add-several-notes', 'easy-add-more-details', 'easy-add-picker-open', 'easy-add-upload-failed', 'merge-picker-open', 'move-picker-open', 'recent-panel-open']) {
+    for (const proto of ['easy-add-empty', 'easy-add-auto-linked', 'easy-add-several-notes', 'easy-add-more-details', 'easy-add-picker-open', 'easy-add-upload-failed', 'easy-add-integrations-enabled', 'merge-picker-open', 'move-picker-open', 'recent-panel-open', 'sermon-owner-scripture-edit']) {
       const code = await (await fetch(`${base}/__preview/proto-${proto}.js`)).text();
       const events = [];
       const makeEl = (sel, attrs = {}) => ({
@@ -194,6 +211,8 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
       const map = {
         '[data-action="add-preaching"]': makeEl('add'),
         '[data-action="merge-sermon"]': makeEl('merge'),
+        '[data-action="edit-scripture"]': makeEl('edit-scripture'),
+        '[data-action="pick-drive-note"]': makeEl('drive'),
         '[data-latest-float]': makeEl('float', { 'data-min': 'true', 'data-open': 'false' }),
         '.lf-restore': makeEl('restore'),
         '.lf-bar': makeEl('bar'),
@@ -224,6 +243,9 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
       });
       for (let i = 0; i < timers.length && i < 10; i++) timers[i]();
       assert.ok(events.length > 0, `${proto} stub exercised DOM actions (${events.join(', ')})`);
+      if (proto === 'move-picker-open') assert.deepEqual(events.filter(e => /^(merge|merge-picker):/.test(e)), ['merge:click', 'merge-picker:focus', 'merge-picker:input'], 'move-picker-open opens Merge into… and types in its chooser');
+      if (proto === 'sermon-owner-scripture-edit') assert.ok(events.includes('edit-scripture:click'), 'the owner Scripture editor is opened');
+      if (proto === 'easy-add-integrations-enabled') assert.ok(events.includes('add:click'), 'Add preaching is opened');
     }
 
     const failProtoRes = await fetch(`${base}/?preview=default&preview_proto=easy-add-upload-failed`);

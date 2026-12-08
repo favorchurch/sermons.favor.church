@@ -19,3 +19,8 @@ Add preaching, Merge into and Docs & Privacy list sermons from one endpoint, `GE
 ## Sermon page
 
 - Owners see a remove control on each tag and an **Edit Scripture** action for the detected Scripture. Each sends only its own field (`tags` or `scripture_references`) to `PATCH /sermons/:id`. Everyone else sees the same chips without controls. This is presentation: the API still decides who may write.
+- The tag remove control is a 44x44px tap target (the icon stays small inside it), and a chip that holds one is 44px tall.
+
+## Preview states for review captures
+
+`scripts/theme-preview.mjs` states used to capture the flows above (`?preview_proto=<state>`): `move-picker-open` (the sermon page's Merge into… chooser, the one that moves a sermon's preachings and versions into another sermon, open on same-title results), `easy-add-integrations-enabled` (Add preaching with the Google Docs link and Drive picker entries on), `sermon-owner-tags` and `sermon-owner-scripture-edit` (the owner's tag controls, and the Edit Scripture dialog open).
