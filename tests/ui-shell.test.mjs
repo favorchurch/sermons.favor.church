@@ -592,6 +592,9 @@ test('routes parse strictly and round-trip', () => {
   assert.deepEqual(parseRoute('#/settings/places'), { name: 'locations', legacy: 'settings-places' });
   assert.deepEqual(parseRoute('#/locations/' + ids.place1.toUpperCase()), { name: 'location', id: ids.place1 });
   assert.deepEqual(parseRoute('#/locations/none'), { name: 'location', id: 'none' });
+  // /locations/<id> answers 308 to /#/library/places/<id>: that address must open the location, not "missing".
+  assert.deepEqual(parseRoute('#/library/places/' + ids.place1.toUpperCase()), { name: 'location', id: ids.place1, legacy: 'library-places' });
+  assert.deepEqual(parseRoute('#/library/places/not-a-uuid'), { name: 'missing' });
   assert.deepEqual(parseRoute('#/sermons/' + id.toUpperCase()), { name: 'sermon', id });
   assert.deepEqual(parseRoute(`#/sermons/${id}?loc=${ids.place1}`), { name: 'sermon', id, loc: ids.place1, from: 'location' });
   assert.equal(parseRoute('#/sermons/nope').name, 'missing');
