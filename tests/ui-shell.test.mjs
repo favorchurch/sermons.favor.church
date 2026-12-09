@@ -1171,7 +1171,7 @@ test('empty, error, access-denied and signed-out states render with the right ro
     f.db.execute('DELETE FROM sermon_scripture_refs WHERE workspace_id = ?', [ids.w1]);
     f.db.execute('DELETE FROM sermons WHERE workspace_id = ?', [ids.w1]);
     f.db.execute('DELETE FROM places WHERE workspace_id = ?', [ids.w1]);
-    const empty = await mountApp(f, 'owner');
+    const empty = await mountApp(f, 'owner', { hash: '#/library' });
     assert.match(textOf(empty.root), /No locations yet/);
     assert.equal(one(empty.root, e => e.hasClass('state')).getAttribute('role'), 'status');
     assert.equal(buttons(empty.root, 'Add preaching').length >= 1, true);
@@ -2216,7 +2216,7 @@ test('blank workspace: Add location is first and Add sermon second, Add sermon c
   const f = await fixture();
   try {
     clearWorkspace(f, ids.w1);
-    const dom = await mountApp(f, 'owner');
+    const dom = await mountApp(f, 'owner', { hash: '#/library' });
     const state = one(dom.root, e => e.hasClass('state'));
     const actions = all(state, e => e.hasAttribute('data-empty-action'));
     assert.deepEqual(actions.map(e => textOf(e).trim()), ['Add location', 'Add sermon'], 'DOM order is the visual order');
@@ -2550,5 +2550,46 @@ test('moving to another page scrolls to the top once, and re-drawing the same pa
     assert.equal(scrolls, 1, 'the same page again');
     dom.go('#/search');
     assert.equal(scrolls, 2);
+  } finally { f.db.close(); }
+});
+
+
+test('first run creates locations, offers next steps, and excludes Viewer', async () => {
+  const f = await fixture();
+  try {
+    clearWorkspace(f, ids.w1);
+    const dom = await mountApp(f, 'owner');
+    const action = name => one(dom.root, e => e.getAttribute('data-first-run-action') === name);
+    const step = name => one(dom.root, e => e.getAttribute('data-first-run') === name);
+    step('welcome');
+    action('start').dispatch('click');
+    step('places');
+    for (const name of ['Hill Chapel', 'Lake Church']) {
+      action('add-location').dispatch('click');
+      const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+      one(dialog, e => e.getAttribute('name') === 'display_name').value = name;
+      one(dialog, e => e.tag === 'form').dispatch('submit');
+      await until(() => !dialog.open, 'location dialog closed');
+      await until(() => textOf(dom.root).includes(name), 'location appears');
+    }
+    action('continue').dispatch('click');
+    step('next');
+    assert.ok(textOf(dom.root).includes('Connect Google Docs (coming soon)'));
+    action('import').dispatch('click');
+    assert.equal(dom.hash(), '#/settings/import');
+    dom.go('#/welcome?step=next');
+    action('sermon').dispatch('click');
+    assert.equal(one(dom.document.body, e => e.tag === 'dialog' && e.open).getAttribute('data-dialog'), 'new-sermon');
+    one(dom.document.body, e => e.tag === 'dialog' && e.open).close();
+    dom.go('#/welcome');
+    action('skip').dispatch('click');
+    assert.equal(dom.hash(), '#/library');
+    clearWorkspace(f, ids.w1);
+    const blank = await mountApp(f, 'editor', { hash: '#/library' });
+    one(blank.root, e => e.getAttribute('data-empty-action') === 'add-location').dispatch('click');
+    one(blank.root, e => e.getAttribute('data-first-run') === 'places');
+    const viewer = await mountApp(f, 'viewer', { hash: '#/welcome?step=places' });
+    assert.equal(all(viewer.root, e => e.hasAttribute('data-first-run')).length, 0);
+    assert.equal(all(viewer.root, e => e.hasAttribute('data-first-run-action')).length, 0);
   } finally { f.db.close(); }
 });

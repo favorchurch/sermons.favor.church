@@ -411,7 +411,7 @@ export function libraryPage(ctx) {
             : 'Nothing has been added to this workspace yet. Editors and owners can add locations and sermons.',
           // Left to right: Add location, then Add sermon. The DOM order is the visual order.
           actions: editor ? [
-            h('button', { type: 'button', class: 'btn btn-primary btn-touch', 'data-empty-action': 'add-location', onclick: () => ctx.newLocation() }, lineIcon('plus', 16), 'Add location'),
+            h('button', { type: 'button', class: 'btn btn-primary btn-touch', 'data-empty-action': 'add-location', onclick: () => ctx.firstRunPlaces() }, lineIcon('plus', 16), 'Add location'),
             h('button', { type: 'button', class: 'btn btn-touch', 'data-empty-action': 'add-sermon', onclick: () => ctx.newSermon() }, lineIcon('plus', 16), 'Add sermon')
           ] : []
         }));
