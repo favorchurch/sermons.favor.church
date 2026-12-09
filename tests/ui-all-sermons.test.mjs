@@ -114,15 +114,12 @@ const activeTags = dom => all(dom.root, e => e.hasAttribute('data-active-tag')).
 const chipsNamed = (dom, name) => all(dom.root, e => e.getAttribute('data-tag-chip') === name);
 const byAttr = (dom, attr, value) => one(dom.root, e => e.getAttribute(attr) === value, `missing [${attr}=${value}]`);
 const view = dom => one(dom.root, e => e.hasAttribute('data-mode')).getAttribute('data-mode');
-const pressedGrouping = dom => all(dom.root, e => e.hasAttribute('data-grouping') && e.getAttribute('aria-pressed') === 'true').map(e => e.getAttribute('data-grouping'));
+const pressedGrouping = dom => all(dom.root, e => e.hasAttribute('data-compact-grouping') && e.getAttribute('aria-pressed') === 'true').map(e => e.getAttribute('data-compact-grouping'));
 const ready = (dom, count) => until(() => (view(dom) === 'list' ? rows(dom).length : entries(dom).length) === count && !all(dom.root, e => e.hasClass('state-loading')).length, `${count} rows or entries`);
 const lastCall = (dom, part) => [...dom.calls].reverse().find(call => call.includes(part));
 const account = async (f, actor) => (await f.call('GET', '/api/me', actor)).json.account;
-const chooseSort = async (dom, value) => {
-  const select = byAttr(dom, 'id', 'all-sermons-sort');
-  select.value = value;
-  select.dispatch('change');
-};
+const chooseSort = async (dom, value) => byAttr(dom, 'data-compact-sort', value).dispatch('click');
+const appliedSort = dom => all(dom.root, e => e.hasAttribute('data-compact-sort') && e.getAttribute('aria-pressed') === 'true').map(e => e.getAttribute('data-compact-sort')).join();
 const clickTimeline = async dom => { byAttr(dom, 'data-all-view', 'timeline').dispatch('click'); await until(() => view(dom) === 'timeline', 'timeline mode'); };
 
 // ---------------------------------------------------------------- the list
@@ -159,24 +156,23 @@ test('sort: each column and the Sort control order the rows, a second choice rev
   await order('title', () => header('title').dispatch('click'), [3, 4, 2, 1], 'the same column again reverses');
   assert.match(lastCall(dom, 'all-sermons?'), /sort=title&dir=desc/);
   await order('scripture', () => chooseSort(dom, 'scripture'), [1, 3, 2, 4], 'Scripture: John, Psalm, Romans, none last');
-  await order('scripture', () => byAttr(dom, 'data-action', 'sort-direction').dispatch('click'), [2, 3, 1, 4], 'the direction button reverses, and a sermon with no Scripture is still last');
+  await order('scripture', () => byAttr(dom, 'data-compact-direction', '').dispatch('click'), [2, 3, 1, 4], 'the direction button reverses, and a sermon with no Scripture is still last');
   await order('times_preached', () => header('times_preached').dispatch('click'), [2, 3, 1, 4], 'most preached first, ties by title');
   await order('times_preached', () => header('times_preached').dispatch('click'), [1, 4, 2, 3], 'fewest first');
   await order('created', () => chooseSort(dom, 'created'), [4, 2, 1, 3], 'Date added, newest first');
   await order('last_preached', () => header('last_preached').dispatch('click'), [3, 2, 1, 4], 'a new column starts in its own direction');
   await order('last_preached', () => header('last_preached').dispatch('click'), [1, 2, 3, 4], 'oldest first puts the undated sermon last too');
-  assert.equal(byAttr(dom, 'id', 'all-sermons-sort').value, 'last_preached');
+  assert.equal(appliedSort(dom), 'last_preached');
   assert.equal((await account(f, 'owner')).prefs.allSermonsSort, 'last_preached:asc', 'the sort is saved to the account');
   // The controls show what is applied, after a header click and after the Sort select (they are rebuilt on every change).
   await order('title', () => header('title').dispatch('click'), [1, 2, 4, 3], 'Title again');
-  const selected = () => byAttr(dom, 'id', 'all-sermons-sort');
-  assert.equal(selected().value, 'title', 'the select follows a header click');
-  assert.match(byAttr(dom, 'data-action', 'sort-direction').getAttribute('aria-label'), /^Sorted title, ascending\./);
+  assert.equal(appliedSort(dom), 'title', 'the popover follows a header click');
+  assert.match(byAttr(dom, 'data-compact-direction', '').getAttribute('aria-label'), /^Sorted title, ascending\./);
   await order('title', () => header('title').dispatch('click'), [3, 4, 2, 1], 'Title reversed');
-  assert.match(byAttr(dom, 'data-action', 'sort-direction').getAttribute('aria-label'), /^Sorted title, descending\./, 'the button names the direction that is applied');
+  assert.match(byAttr(dom, 'data-compact-direction', '').getAttribute('aria-label'), /^Sorted title, descending\./, 'the button names the direction that is applied');
   assert.equal(one(dom.root, e => e.tag === 'th' && e.hasAttribute('aria-sort')).getAttribute('aria-sort'), 'descending');
-  await order('scripture', () => chooseSort(dom, 'scripture'), [1, 3, 2, 4], 'Scripture from the select');
-  assert.equal(selected().value, 'scripture', 'the select shows the choice after it re-renders');
+  await order('scripture', () => chooseSort(dom, 'scripture'), [1, 3, 2, 4], 'Scripture from the popover');
+  assert.equal(appliedSort(dom), 'scripture', 'the popover shows the choice after it re-renders');
 }));
 
 test('the phone Sort and filter popover sorts, reverses, groups and includes archived through the same state as the desktop controls, and stays open', () => withFixture(async f => {
@@ -192,7 +188,6 @@ test('the phone Sort and filter popover sorts, reverses, groups and includes arc
   await until(() => lastCall(dom, 'all-sermons?')?.includes('sort=title') && rowTitles(dom).join() === TITLES([1, 2, 4, 3]).join(), 'Title A to Z from the popover');
   assert.ok(details().hasAttribute('open'), 'the popover stays open after a choice, so several can be made in a row');
   assert.equal(compactSort('title').getAttribute('aria-pressed'), 'true');
-  assert.equal(byAttr(dom, 'id', 'all-sermons-sort').value, 'title', 'the desktop select follows the popover');
   assert.match(byAttr(dom, 'data-compact-direction', '').getAttribute('aria-label'), /^Sorted title, ascending\. Reverse the order/);
   byAttr(dom, 'data-compact-direction', '').dispatch('click');
   await until(() => rowTitles(dom).join() === TITLES([3, 4, 2, 1]).join(), 'the direction button reverses');
@@ -203,12 +198,12 @@ test('the phone Sort and filter popover sorts, reverses, groups and includes arc
   await until(() => rowTitles(dom).join() === TITLES([3, 4, 2, 1]).join(), 'choosing the applied sort again flips it, as a column header does');
   compactSort('title').dispatch('click');
   await until(() => rowTitles(dom).join() === TITLES([1, 2, 4, 3]).join(), 'and flips it back');
-  const archived = byAttr(dom, 'id', 'all-compact-archived');
+  const archived = byAttr(dom, 'id', 'include-archived');
   archived.checked = true;
   archived.dispatch('change');
   await ready(dom, 5);
   assert.match(lastCall(dom, 'all-sermons?'), /archived=include/);
-  assert.ok(byAttr(dom, 'id', 'include-archived').hasAttribute('checked'), 'the desktop switch shows the same state');
+  assert.ok(byAttr(dom, 'id', 'include-archived').hasAttribute('checked'), 'the switch shows the applied state');
   assert.ok(details().hasAttribute('open'));
   details().dispatch('keydown', { key: 'Escape' });
   assert.ok(!details().hasAttribute('open'), 'Escape closes the popover');
@@ -423,10 +418,10 @@ test('a date known only to the year or month gets its own heading under a finer 
   await ready(dom, 4);
   await clickTimeline(dom);
   await ready(dom, 6);
-  byAttr(dom, 'data-grouping', 'month').dispatch('click');
+  byAttr(dom, 'data-compact-grouping', 'month').dispatch('click');
   await until(() => headings(dom).includes('February 2026'), 'month headings');
   assert.deepEqual(headings(dom), ['February 2026', 'June 2025', 'March 2025', 'January 2024', 'Dated to the year only', 'Date unknown']);
-  byAttr(dom, 'data-grouping', 'week').dispatch('click');
+  byAttr(dom, 'data-compact-grouping', 'week').dispatch('click');
   await until(() => headings(dom).includes('Week 5, 2026'), 'week headings');
   assert.deepEqual(headings(dom).slice(0, 4), ['Week 5, 2026', 'Week 22, 2025', 'Week 10, 2025', 'Week 1, 2024']);
 }));
@@ -491,7 +486,7 @@ test('a saved grouping overrides the default, comes back on the next load, and U
   await ready(dom, 39);
   assert.deepEqual(pressedGrouping(dom), ['year']);
   assert.ok(one(dom.root, e => e.hasAttribute('data-grouping-note')).hasAttribute('data-default'), 'the default note is marked, so a phone can hide it');
-  byAttr(dom, 'data-grouping', 'week').dispatch('click');
+  byAttr(dom, 'data-compact-grouping', 'week').dispatch('click');
   await until(() => pressedGrouping(dom).join() === 'week', 'the choice applies');
   await ready(dom, 39);
   assert.match(lastCall(dom, 'timeline'), /grouping=week/);
@@ -521,7 +516,7 @@ test('Reset views in Settings puts the All Sermons choices back', () => withFixt
   byAttr(dom, 'data-sort', 'title').dispatch('click');
   await until(() => rowTitles(dom)[0] === 'Alpha Hope Sermon', 'sorted');
   await clickTimeline(dom);
-  byAttr(dom, 'data-grouping', 'month').dispatch('click');
+  byAttr(dom, 'data-compact-grouping', 'month').dispatch('click');
   await dom.app.idle();
   dom.go('#/settings/layout');
   await until(() => all(dom.root, e => e.getAttribute('data-action') === 'reset-views').length === 1, 'the settings page');

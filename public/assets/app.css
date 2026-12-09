@@ -495,7 +495,9 @@ body:has(.filter-sheet[open]) { overflow: hidden; }
 .search-subgroup { display: grid; gap: 8px; }
 .search-subgroup-title { font-size: 13.5px; color: var(--muted); font-weight: 700; }
 .occurrence-list { display: grid; gap: 4px; margin-top: 4px; }
-.occurrence-item { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 13px; }
+.occurrence-item { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 5px; font-size: 13px; }
+.occurrence-item > svg { margin-top: 3px; }
+.occurrence-text { min-width: 0; overflow-wrap: anywhere; }
 .occurrence-link { font-weight: 650; text-decoration: none; color: var(--accent-strong); }
 .occurrence-link:hover { text-decoration: underline; }
 
@@ -528,6 +530,7 @@ body:has(.filter-sheet[open]) { overflow: hidden; }
 .result-item, .version-result { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: grid; gap: 6px; min-width: 0; }
 .result-title { font-weight: 700; font-size: 16px; overflow-wrap: anywhere; }
 .result-meta { display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
+.result-meta-text { flex: 1 1 14em; min-width: 0; }
 /* Search page text floor: 13px at every width. The shared .pill is 11.5px, so raise it here only. */
 .search-page .pill { font-size: 13px; }
 .excerpt { background: #f7faf6; border-left: 3px solid #b7cbb8; padding: 8px 12px; border-radius: 0 8px 8px 0; overflow-wrap: anywhere; white-space: pre-line; }
@@ -573,9 +576,11 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 .tile dd { font-family: var(--serif); font-size: 28px; line-height: 1.1; color: var(--accent-strong); }
 .tile dt { font-size: 12px; color: var(--muted); font-weight: 650; }
 .review > * { min-width: 0; }
+.review .result-count { padding: 12px 14px 0; margin: 0 0 6px; }
 .review-controls { display: flex; gap: 12px 18px; align-items: end; flex-wrap: wrap; }
-.import-filter { display: flex; flex-wrap: wrap; max-width: 100%; }
-.import-filter button { min-height: 44px; }
+/* One row at every width. The selector is as strong as the layout themes' own .segmented rules, which wrap it into a grid on phones. */
+.segmented.import-filter, html[data-layout] .segmented.import-filter { display: flex; flex-wrap: nowrap; max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+.segmented.import-filter button, html[data-layout] .segmented.import-filter button { flex: none; min-height: 44px; white-space: nowrap; }
 .import-filter button:focus-visible { outline-offset: -3px; }
 .bulk-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .review-status:empty { display: none; }
@@ -586,14 +591,27 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 .import-table :is(th[data-label='Row'], td[data-label='Date'], td[data-label='Location']) { white-space: nowrap; overflow-wrap: normal; }
 .import-table td[data-label='Location'] { min-width: 10ch; }
 .import-table .check { min-width: 44px; min-height: 44px; justify-content: center; align-items: flex-start; cursor: pointer; }
-/* A table wider than its panel scrolls inside the panel. The edge shadows show only where more is hidden. */
-.import-scroll { background: linear-gradient(to right, #fff 30%, #fff0), linear-gradient(to left, #fff 30%, #fff0) 100% 0, radial-gradient(farthest-side at 0 50%, #1d2f2224, #1d2f2200), radial-gradient(farthest-side at 100% 50%, #1d2f2224, #1d2f2200) 100% 0; background-repeat: no-repeat; background-size: 40px 100%, 40px 100%, 14px 100%, 14px 100%; background-attachment: local, local, scroll, scroll; }
-.import-scroll:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
-@media (min-width: 721px) {
+/* The review is a table only where it fits without sideways scrolling (a content area of about 1100px, a 1500px window). Below that each row is a card, so Confirm permission and Ignore are always on screen. */
+@media (min-width: 1501px) {
   .import-table thead th { white-space: nowrap; }
   .import-table td[data-label='Sermon'] { min-width: 16ch; }
   .import-table :is(th:last-child, td[data-label='Actions']) { width: 240px; min-width: 240px; white-space: nowrap; overflow-wrap: normal; }
   .import-table .row-actions { flex-wrap: nowrap; }
+}
+@media (max-width: 1500px) {
+  .import-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .import-table, .import-table tbody, .import-table tr, .import-table th, .import-table td { display: block; width: 100%; }
+  .import-table tr { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .import-table th, .import-table td { border: 0; padding: 3px 0; text-align: left; }
+  .import-table td::before { content: attr(data-label) ': '; font-weight: 700; color: var(--muted); }
+  .import-table td:empty::before { content: none; }
+  .import-table th[data-label='Row']::before { content: 'Row: '; color: var(--muted); }
+  .import-table td.flags-empty { display: none; }
+  .import-table td[data-label='Location'] { overflow-x: auto; }
+}
+@media (min-width: 721px) and (max-width: 1500px) {
+  .import-table .row-actions { flex-direction: row; flex-wrap: wrap; }
+  .import-table .row-actions .btn { width: auto; }
 }
 .pager { display: flex; gap: 12px; align-items: center; justify-content: center; margin-top: 12px; }
 /* Centred values are the desktop table. At phone width the shared stacked rule (max-width: 720px) left-aligns them under their labels. */
@@ -613,12 +631,7 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
   .sermon-table td:empty::before { content: none; }
   .import-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .import-summary [data-count='total'] { grid-column: 1 / -1; }
-  .import-table th[data-label='Row']::before { content: 'Row: '; color: var(--muted); }
-  .import-table td.flags-empty { display: none; }
-  .import-filter { flex-wrap: nowrap; overflow-x: auto; }
-  .import-filter button { flex: none; white-space: nowrap; }
   #import-prompt { max-height: 14lh; overflow-y: auto; }
-  .import-table td[data-label='Location'] { overflow-x: auto; }
   /* Compact single-row icon top bar on phones. */
   .header-inner { gap: 6px; padding: 8px 12px; min-height: 0; flex-wrap: wrap; }
   /* The workspace and sign-out controls drop to a second row instead of pushing the page wider than the screen. */
@@ -868,7 +881,7 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 .tag-pill-button:hover { background: var(--line); }
 .tag-suggest-add { padding: 0 14px 0 12px; text-align: left; border: 1px dashed var(--control-edge); background: var(--paper); color: var(--ink); }
 .tag-suggest-add:hover { background: var(--accent-soft); }
-.tag-suggest-hide { padding: 0 10px; color: var(--muted); font-size: 13.5px; }
+.tag-suggest-hide { padding: 0 12px; color: var(--muted); font-size: 13.5px; border: 1px solid var(--control-edge); border-radius: 999px; }
 .tag-suggest-hide:hover { color: var(--ink); background: var(--line); }
 .tag-pill-button:focus-visible, .tag-suggest-add:focus-visible, .tag-suggest-hide:focus-visible { outline-offset: -3px; border-radius: 999px; }
 .tag-add { display: grid; gap: 5px; }
@@ -986,24 +999,21 @@ html[data-layout="c"] .search-page .search-options .segmented button { height: 4
 .first-run-setup { display: inline-flex; align-items: center; min-height: 44px; margin-top: 4px; text-decoration: underline; }
 @media (max-width: 640px) { .first-run { margin: 16px 0 0; padding: 18px; } }
 
-/* All Sermons: keep the two views compact and the phone filters together. */
+/* All Sermons: sort, grouping and Include archived live in one "Sort and filter" popover at every width. */
 .all-view-switch button { width: 44px; justify-content: center; }
-.all-desktop-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.all-compact-filter { display: none; }
+.all-compact-filter { display: block; position: relative; }
+.all-compact-filter summary { list-style: none; cursor: pointer; }
+.all-compact-filter summary::-webkit-details-marker { display: none; }
+.all-compact-panel { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; width: min(300px, calc(100vw - 32px)); padding: 12px; display: grid; gap: 8px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 14px 40px #1d2f2218; }
+.compact-sort-options { display: grid; gap: 4px; }
+.compact-sort-options .btn { justify-content: flex-start; }
+.all-compact-panel .compact-sort-options .btn[aria-pressed="true"], html[data-layout] .all-compact-panel .compact-sort-options .btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-strong); border-color: var(--accent-strong); font-weight: 700; }
 @media (max-width: 640px) {
   .all-toolbar .filter-left, html[data-layout] .all-sermons .all-toolbar .filter-left { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
   .all-sermons .filter-search .input { padding-right: 12px; }
   .all-sermons .filter-left > .search-mode { position: static; width: 100%; }
   .all-sermons .filter-left > .search-mode button { flex: 1; min-height: 44px; }
   .all-sermons .filter-left > .search-mode .mode-label { display: inline; }
-  .all-desktop-controls { display: none; }
-  .all-compact-filter { display: block; position: relative; }
-  .all-compact-filter summary { list-style: none; cursor: pointer; }
-  .all-compact-filter summary::-webkit-details-marker { display: none; }
-  .all-compact-panel { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; width: min(300px, calc(100vw - 32px)); padding: 12px; display: grid; gap: 8px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 14px 40px #1d2f2218; }
-  .compact-sort-options { display: grid; gap: 4px; }
-  .compact-sort-options .btn { justify-content: flex-start; }
-  .all-compact-panel .compact-sort-options .btn[aria-pressed="true"], html[data-layout] .all-compact-panel .compact-sort-options .btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-strong); border-color: var(--accent-strong); font-weight: 700; }
 }
 
 @media (max-width: 640px) {

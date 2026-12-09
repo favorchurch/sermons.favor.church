@@ -167,7 +167,7 @@ test('each scope shows only its part: Places lists locations, Sermons sermons, N
   await until(() => all(dom.root, e => e.getAttribute('data-search-location') === ids.place1).length === 1 && settled(dom), 'places');
   assert.equal(resultItems(dom).length, 0, 'Places lists no sermons');
   assert.match(textOf(one(dom.root, e => e.hasClass('result-count'))), /^1 matching location for “harbor”$/);
-  assert.match(textOf(one(dom.root, e => e.hasClass('search-group-empty'))), /5 sermons · 5 preachings/);
+  assert.match(textOf(one(dom.root, e => e.hasClass('search-group-empty'))), /5 sermons\u00a0· 5 preachings/);
   assert.equal(all(dom.root, e => e.tag === 'mark').length, 0);
 
   dom.go('#/search?q=beta&scope=sermons');
@@ -402,9 +402,7 @@ test('the filter is kept through a sort, a tag and a view change, and works in t
   await until(() => sermonRows(dom).length === 5, 'rows');
   type(byAttr(dom, 'id', 'all-sermons-search'), 'a');
   const before = sermonRows(dom).length;
-  const select = byAttr(dom, 'id', 'all-sermons-sort');
-  select.value = 'title';
-  select.dispatch('change');
+  byAttr(dom, 'data-compact-sort', 'title').dispatch('click');
   await until(() => dom.calls.some(call => call.includes('sort=title')) && sermonRows(dom).length === before, 'sorted');
   assert.equal(byAttr(dom, 'id', 'all-sermons-search').value, 'a', 'the words are still in the box after a redraw');
   type(byAttr(dom, 'id', 'all-sermons-search'), 'beta');

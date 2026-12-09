@@ -221,11 +221,17 @@ export function shapeSearch({ scope, quick, deep, q = '' }) {
 function countPhrase(sermons, notes, groups) {
   if (!groups.length) return '0 results';
   const sermonCount = new Set([...sermons, ...notes].map(hit => hit.sermon_id)).size;
-  const withHits = groups.filter(g => g.results.length > 0).length;
-  const locationOnly = groups.length - withHits;
+  // "No location" is where a sermon has no place, not a location: it is counted on its own.
+  const named = groups.filter(g => g.placeId !== NO_LOCATION_ID);
+  const unplaced = groups.find(g => g.placeId === NO_LOCATION_ID);
+  const unplacedSermons = new Set((unplaced?.results || []).map(result => result.sermonId)).size;
+  const withHits = named.filter(g => g.results.length > 0).length;
+  const locationOnly = named.length - withHits;
   const places = (n, what = 'location') => `${n} ${n === 1 ? what : what + 's'}`;
-  if (sermonCount === 0) return places(groups.length, 'matching location');
-  const head = `${sermonCount} ${sermonCount === 1 ? 'sermon' : 'sermons'} in ${places(withHits)}`;
+  if (sermonCount === 0) return places(named.length, 'matching location');
+  const sermonsPhrase = n => `${n} ${n === 1 ? 'sermon' : 'sermons'}`;
+  let head = withHits > 0 ? `${sermonsPhrase(sermonCount)} in ${places(withHits)}` : `${sermonsPhrase(sermonCount)} with no location`;
+  if (withHits > 0 && unplacedSermons > 0) head += ` and ${unplacedSermons} with no location`;
   return locationOnly ? `${head}, plus ${places(locationOnly, 'matching location')}` : head;
 }
 

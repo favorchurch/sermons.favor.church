@@ -52,7 +52,7 @@ export const FILTERS = [
   ['invalid', 'Could not be read'],
   ['approved', 'Approved'],
   ['ignored', 'Ignored'],
-  ['blocked', 'Rolled back or blocked']
+  ['blocked', 'Blocked']
 ];
 
 export function filterRows(rows, filter) {

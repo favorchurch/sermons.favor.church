@@ -108,29 +108,7 @@ function toolbar(ctx, data, filterBar) {
       onclick: () => ctx.setView(view)
     }, lineIcon(icon, 20))));
 
-  let order;
-  if (state.view === 'list') {
-    const sortSelect = h('select', {
-      id: 'all-sermons-sort', class: 'select', 'aria-label': 'Sort sermons', 'data-focus-key': 'all-sermons-sort',
-      onchange: event => ctx.setSort(nextSort({ sort: '', dir: '' }, event.target.value))
-    }, ...LIST_SORTS.map(([value, label]) => h('option', { value, selected: state.sort === value }, label)));
-    sortSelect.value = state.sort;
-    const descending = state.dir === 'desc';
-    order = h('div', { class: 'sort-controls' }, sortSelect,
-      h('button', {
-        type: 'button', class: 'btn icon-toggle', id: 'all-sermons-dir', 'data-action': 'sort-direction', 'data-focus-key': 'all-sermons-dir',
-        'aria-label': `Sorted ${SORT_LABELS[state.sort].toLowerCase()}, ${descending ? 'descending' : 'ascending'}. Reverse the order`,
-        title: descending ? 'Descending: choose to reverse' : 'Ascending: choose to reverse',
-        onclick: () => ctx.setSort({ sort: state.sort, dir: descending ? 'asc' : 'desc' })
-      }, lineIcon(descending ? 'arrowDown' : 'arrowUp', 18)));
-  } else {
-    const applied = data?.grouping ?? (state.grouping === 'default' ? null : state.grouping);
-    order = h('div', { class: 'segmented grouping-switch', role: 'group', 'aria-label': 'Group preachings by' },
-      ...GROUPINGS.map(([grouping, label]) => h('button', {
-        type: 'button', 'data-grouping': grouping, 'aria-pressed': String(applied === grouping), onclick: () => ctx.setGrouping(grouping)
-      }, label)));
-  }
-  // The phone popover is rebuilt with the page on every choice, so its open state is kept in the All Sermons state and
+  // The popover is rebuilt with the page on every choice, so its open state is kept in the All Sermons state and
   // each control carries a focus key ("sort-" keys are put back by the loader when focus falls to the page).
   const compactSort = state.view === 'list'
     ? h('div', { class: 'compact-sort-options', role: 'group', 'aria-label': 'Sort sermons' },
@@ -163,9 +141,8 @@ function toolbar(ctx, data, filterBar) {
   },
   summary,
   h('div', { class: 'all-compact-panel' }, compactSort, reverse,
-    archivedSwitch({ id: 'all-compact-archived', checked: ctx.includeArchived, onChange: on => ctx.setIncludeArchived(on) })));
-  return h('div', { class: 'all-toolbar' }, filterBar, viewSwitch,
-    h('div', { class: 'all-desktop-controls' }, order, archivedSwitch({ checked: ctx.includeArchived, onChange: on => ctx.setIncludeArchived(on) })), compact);
+    archivedSwitch({ checked: ctx.includeArchived, onChange: on => ctx.setIncludeArchived(on) })));
+  return h('div', { class: 'all-toolbar' }, filterBar, viewSwitch, compact);
 }
 
 /** The tags being filtered on, each with a way to take it off. With none, a line that says how to start. */

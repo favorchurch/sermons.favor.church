@@ -14,12 +14,20 @@ console.log(`TaskSpace ${task.spaceId}`);
 try {
   if (PART === 'screens') for (const width of [1280, 390]) {
     await page.cdp('Emulation.setDeviceMetricsOverride', {width, height: width === 390 ? 844 : 800, deviceScaleFactor: 1, mobile: false});
+    const navClip = width === 1280 ? {x:0, y:0, width:560, height:260} : {x:0, y:0, width:390, height:150};
     for (const name of names) {
       const [commands, expected] = lines.get(name).split(' -> expect ');
+      if (name === 'all-sermons-list') {
+        // The view choice is saved with the account, so start every run from the List.
+        await page.goto('http://127.0.0.1:18769/?preview=default&preview_layout=a&state=all-sermons-reset#/all-sermons');
+        await page.waitForSelector('[data-all-view=list]', {state:'visible', timeout:15000});
+        await page.click('[data-all-view=list]');
+      }
       for (const step of commands.split(' ;; ')) {
         if (step.startsWith('navigate ')) await page.goto(`http://127.0.0.1:18769${step.slice(9)}`);
         else if (step.startsWith('wait ')) await page.waitForSelector(step.slice(5), {state:'visible', timeout:15000});
         else if (step.startsWith('click ')) {
+          if (name === 'nav-all-sermons-selected') await page.screenshot({path:`${root}/docs/qa/phase-b/nav-library-before-${width}.png`, clip:navClip});
           await page.evaluate(selector => document.querySelector(selector)?.scrollIntoView({block:'center'}), step.slice(6));
           await page.click(step.slice(6));
           await page.evaluate(async () => {
@@ -44,7 +52,7 @@ try {
         await Promise.all(dialogAnimations().map(a => a.finished.catch(() => {})));
         await new Promise(resolve => requestAnimationFrame(resolve));
       });
-      await page.screenshot({path:`${root}/docs/qa/phase-b/${name}-${width}.png`, fullPage:!name.startsWith('place-tools-') && name !== 'delete-confirm' && name !== 'location-merge-preview'});
+      await page.screenshot({path:`${root}/docs/qa/phase-b/${name}-${width}.png`, fullPage:!name.startsWith('place-tools-') && name !== 'delete-confirm' && name !== 'location-merge-preview' && name !== 'nav-all-sermons-selected', ...(name === 'nav-all-sermons-selected' ? {clip:navClip} : {})});
       if (name === 'place-tools-modal') {
         await page.evaluate(() => document.querySelector('[data-place-tools]')?.scrollTo(0, 100000));
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
@@ -55,15 +63,32 @@ try {
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
         await page.screenshot({path:`${root}/docs/qa/phase-b/delete-confirm-top-${width}.png`});
       }
-      if (name === 'import-review-owner' && width === 1280) {
-        await page.evaluate(() => { const wrap = document.querySelector('.table-wrap'); wrap.scrollLeft = wrap.scrollWidth; });
-        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
-        await page.screenshot({path:`${root}/docs/qa/phase-b/import-review-owner-scrolled-${width}.png`, fullPage:true});
+      if (name === 'import-review-owner') {
+        // Every row's Confirm permission and Ignore buttons must be on screen and the topmost element at their centre, with no scrolling.
+        const reach = await page.evaluate(() => [...document.querySelectorAll('.import-table tbody tr')].map(tr => [...tr.querySelectorAll('button')].filter(b => /Confirm permission|Ignore/.test(b.textContent)).map(b => { b.scrollIntoView({block:'center', inline:'nearest'}); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return r.right <= window.innerWidth && r.left >= 0 && (hit === b || b.contains(hit)); })).flat());
+        await page.evaluate(() => { window.scrollTo(0, 0); document.querySelector('.table-wrap').scrollLeft = 0; });
+        const sideScroll = await page.evaluate(() => { const w = document.querySelector('.table-wrap'); return w.scrollWidth - w.clientWidth; });
+        console.log(`import-review-owner ${width}: table-wrap sideways overflow ${sideScroll}px`);
+        const filter = await page.evaluate(() => { const f = document.querySelector('.import-filter'); return {rows: new Set([...f.children].map(b => Math.round(b.getBoundingClientRect().top))).size, scrolls: f.scrollWidth > f.clientWidth}; });
+        console.log(`import-review-owner ${width}: actions reachable ${reach.every(Boolean)} (${reach.length} buttons); filter rows ${filter.rows}, scrolls ${filter.scrolls}`);
       }
-      if (name === 'all-sermons-list' && width === 390) {
-        await page.evaluate(() => { document.querySelector('.all-compact-filter summary')?.click(); window.scrollTo(0, 0); });
-        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+      if (name === 'tag-editor-default') {
+        const sizes = await page.evaluate(() => [...document.querySelectorAll('.tag-suggest-add, .tag-suggest-hide')].map(b => { const r = b.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height); }));
+        console.log(`tag-editor-default ${width}: suggestion buttons ${[...new Set(sizes)].join(', ')}`);
+      }
+      if (name === 'all-sermons-list') {
+        const open = async () => { await page.evaluate(() => { document.querySelector('.all-compact-filter:not([open]) summary')?.click(); window.scrollTo(0, 0); }); await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve))); };
+        await open();
         await page.screenshot({path:`${root}/docs/qa/phase-b/all-sermons-sort-filter-${width}.png`});
+        await page.click('[data-all-view=timeline]');
+        await page.waitForSelector('.timeline', {state:'visible', timeout:15000});
+        await open();
+        await page.screenshot({path:`${root}/docs/qa/phase-b/all-sermons-timeline-sort-filter-${width}.png`});
+        await page.evaluate(() => document.querySelector('.all-compact-filter[open] summary')?.click());
+        await page.click('[data-all-view=list]');
+        await page.waitForSelector('[data-sermon-row]', {state:'visible', timeout:15000});
+        const desktopSelect = await page.evaluate(() => document.querySelectorAll('.all-sermons select').length);
+        console.log(`all-sermons ${width}: native selects on the page ${desktopSelect}`);
       }
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       console.log(`captured ${name} ${width}${overflow > 0 ? ` OVERFLOW +${overflow}px` : ''}`);

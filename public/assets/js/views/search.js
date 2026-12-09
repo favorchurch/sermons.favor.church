@@ -53,8 +53,10 @@ function occurrencesList(sermonId, occasions, route, toNotes) {
       const dateStr = entry.occasions.map(o => formatWhenShort(o.preached_on, o.date_precision)).join(', ');
       return h('li', { class: 'occurrence-item' },
         lineIcon('pin', 14),
-        h('a', { class: 'occurrence-link', href }, entry.placeName),
-        h('span', { class: 'muted' }, ` · ${dateStr}`));
+        // Link and dates are one run of text, so a wrapped line can only end with the separator, never start with it.
+        h('span', { class: 'occurrence-text' },
+          h('a', { class: 'occurrence-link', href }, entry.placeName),
+          h('span', { class: 'muted' }, `\u00a0· ${dateStr}`)));
     }));
 }
 
@@ -64,7 +66,7 @@ function resultItem({ sermonId, sermon, notes }, placeId, route) {
   const first = sermon || notes[0];
   const details = sermon
     ? [sermon.series_name ? `Series: ${sermon.series_name}` : '', ...(sermon.scripture_references || []), sermon.archived ? 'Archived' : '']
-      .filter(Boolean).join(' · ')
+      .filter(Boolean).join('\u00a0· ')
     : '';
   const titleHref = sermon
     ? sermonHref(sermonId, { loc: placeId, from: 'search', searchReturn })
@@ -83,9 +85,11 @@ function resultItem({ sermonId, sermon, notes }, placeId, route) {
     ...notes.flatMap(hit => [
       h('p', { class: 'result-meta' },
         h('span', { class: 'pill pill-good' }, 'Found in notes'), ' ',
-        h('strong', null, hit.version_label), ' ',
-        h('span', { class: 'muted' }, `· ${SOURCE_LABELS[hit.source_type] || 'Source'} · ${plural(hit.match_count, 'match', 'matches')} · `),
-        h('a', { href: notesHref(sermonId, route.q, { loc: placeId, from: 'search', searchReturn }), 'data-notes-link': '' }, 'Open in notes')),
+        // One run of text beside the pill, so a wrapped line can only end with a separator, never start with one.
+        h('span', { class: 'result-meta-text' },
+          h('strong', null, hit.version_label),
+          h('span', { class: 'muted' }, `\u00a0· ${SOURCE_LABELS[hit.source_type] || 'Source'}\u00a0· ${plural(hit.match_count, 'match', 'matches')}\u00a0· `),
+          h('a', { href: notesHref(sermonId, route.q, { loc: placeId, from: 'search', searchReturn }), 'data-notes-link': '' }, 'Open in notes'))),
       hit.excerpt ? excerptNode(hit.excerpt) : null
     ]),
     occurrencesList(sermonId, first.occasions, route, !sermon));
@@ -153,12 +157,12 @@ function locationGroupSection(group, route) {
       lineIcon('pin', 18),
       h('div', { class: 'search-group-title' },
         h('h2', { id: headingId }, group.placeName, hitCount > 0 ? [' ', h('span', { class: 'count' }, `(${hitCount})`)] : null),
-        subParts.length ? h('p', { class: 'muted' }, subParts.join(' · ')) : null),
+        subParts.length ? h('p', { class: 'muted' }, subParts.join('\u00a0· ')) : null),
       group.placeId === NO_LOCATION_ID ? null : h('a', { class: 'btn btn-sm', href: locationHref(group.placeId) }, 'Open location')),
     hitCount === 0
       ? h('p', { class: 'muted search-group-empty' },
         group.eventCount === 0 ? 'No sermons preached here yet.'
-          : group.sermonCount > 0 ? `${plural(group.sermonCount, 'sermon')} · ${plural(group.eventCount, 'preaching')}. Open to view its preaching history.`
+          : group.sermonCount > 0 ? `${plural(group.sermonCount, 'sermon')}\u00a0· ${plural(group.eventCount, 'preaching')}. Open to view its preaching history.`
             : 'Matching location. Open to view its preaching history.')
       : h('div', { class: 'search-group-body' },
         h('div', { class: 'search-subgroup', 'data-result-section': 'sermons' },
@@ -226,7 +230,7 @@ function versionList(data, announce) {
           h('strong', null, version.label),
           h('span', { class: `pill pill-${tone}` }, label)),
         h('p', { class: 'muted' }, SOURCE_LABELS[version.source_type] || 'Source',
-          version.status === 'matched' ? ` · ${plural(version.match_count, 'match', 'matches')}` : ''),
+          version.status === 'matched' ? `\u00a0· ${plural(version.match_count, 'match', 'matches')}` : ''),
         version.status === 'not_in_notes' ? h('p', null, 'This version is searchable, and the notes do not contain it.') : null,
         version.status === 'not_searchable' ? h('p', null, noteReason(version.reason)) : null,
         version.status === 'matched'

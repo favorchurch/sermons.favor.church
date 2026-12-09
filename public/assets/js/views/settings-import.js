@@ -12,7 +12,7 @@ import { disclosure } from './place-tools.js';
 const MAX_CSV_CHARS = 9 * 1024 * 1024;
 const IMPORT_PROMPT = `Turn the sermon records I provide into a CSV with this exact header:
 title,date,place,city,country,scripture,series,link
-Include sermons preached by this workspace's pastors, with one row per preaching. Existing sermons are matched automatically. The title, date and place columns are required; title and place values are required, but date may be blank. Use YYYY-MM-DD for dates. Leave unknown optional values blank. Separate multiple scripture references with semicolons. Use only HTTPS links. Do not invent titles, dates, places, or other details. Return CSV only, quoting cells where needed.`;
+Include sermons preached by this workspace's pastors, with one row per preaching. Existing sermons are matched automatically. The title, date and place columns are required, and the place column holds the location. Every row needs a title and a location, but date may be blank. Use YYYY-MM-DD for dates. Leave unknown optional values blank. Separate multiple scripture references with semicolons. Use only HTTPS links. Do not invent titles, dates, locations, or other details. Return CSV only, quoting cells where needed.`;
 
 function importHelp(ctx) {
   const prompt = h('textarea', { id: 'import-prompt', rows: '8', readonly: '' }, IMPORT_PROMPT);
@@ -23,7 +23,7 @@ function importHelp(ctx) {
   } }, 'Copy prompt');
   return [
     h('h3', null, 'Prepare your CSV'),
-    h('p', { class: 'import-guidance' }, "Add sermons preached by this workspace's pastors that you have permission to use, with one row per preaching. Existing sermons are matched automatically. Each row needs a title and a place. Date can be blank."),
+    h('p', { class: 'import-guidance' }, "Add sermons preached by this workspace's pastors that you have permission to use, with one row per preaching. Existing sermons are matched automatically. Each row needs a title and a location. Date can be blank."),
     h('a', { class: 'btn', href: `/api/workspaces/${encodeURIComponent(ctx.state.workspaceId)}/imports/template`, download: '' }, 'Download CSV template'),
     h('div', { class: 'field' }, h('label', { for: 'import-prompt' }, 'Prompt for an AI assistant'), prompt),
     copy, message];
@@ -43,11 +43,11 @@ function uploadCard(ctx) {
       const csv = await file.text();
       if (csv.length > MAX_CSV_CHARS) { show('That file is too large (limit about 9 MB).'); return; }
       const result = await ctx.client.uploadImport(csv);
-      ctx.toast(result.reused ? 'That file was already staged. Opening it.' : 'File staged for review. Nothing has been imported yet.');
+      ctx.toast(result.reused ? 'That file was already uploaded. Opening it.' : 'File uploaded for review. Nothing has been imported yet.');
       ctx.setHash(hrefFor({ name: 'settings', section: 'import', batch: result.id }));
     } catch (error) {
       show(error instanceof ApiError && (error.field === 'csv' || error.field === 'body') && error.status === 400
-        ? 'That file could not be staged. Check its size and column headers, then try again.'
+        ? 'That file could not be uploaded. Check its size and column headers, then try again.'
         : describeError(error));
     } finally { button.removeAttribute('disabled'); }
   });
@@ -55,7 +55,7 @@ function uploadCard(ctx) {
     ...importHelp(ctx),
     h('div', { class: 'field' },
       h('label', { for: 'import-file' }, 'Sermon CSV'), filePicker(input, { prompt: 'Choose a CSV file' }).node,
-      h('p', { class: 'hint' }, 'Uploading only stages the rows for review. The same file uploaded twice opens the existing review.')),
+      h('p', { class: 'hint' }, 'Uploading only adds the rows for review. The same file uploaded twice opens the existing review.')),
     button, message);
 }
 
@@ -213,8 +213,8 @@ function reviewPanel(ctx, batchId) {
     mount(tableBox,
       h('p', { class: 'result-count' }, `${plural(page.total, 'row')}${view.filter === 'all' ? '' : ' match this filter'}`),
       page.total
-        ? h('div', { class: 'table-wrap import-scroll', role: 'region', 'aria-label': 'Rows staged for review', tabindex: '0' }, h('table', { class: 'sermon-table import-table' },
-          h('caption', { class: 'sr-only' }, 'Rows staged for review'),
+        ? h('div', { class: 'table-wrap' }, h('table', { class: 'sermon-table import-table' },
+          h('caption', { class: 'sr-only' }, 'Rows uploaded for review'),
           h('thead', null, h('tr', null,
             h('th', { scope: 'col' }, h('label', { class: 'check' }, allBox)),
             ...['Row', 'Sermon', 'Date', 'Location', 'Match', 'Flags', 'Status', 'Actions'].map(label => h('th', { scope: 'col' }, label)))),
@@ -252,7 +252,7 @@ function reviewPanel(ctx, batchId) {
 export function importSection(ctx) {
   const { route } = ctx;
   return sectionBox('import-title', 'Import Review',
-    'Review staged rows before adding them to the workspace. Confirm that you have permission to import them, then approve the rows you want.',
-    disclosure({ name: 'import-upload', title: 'Prepare or stage another CSV', open: !route.batch, children: [uploadCard(ctx)] }),
-    route.batch ? reviewPanel(ctx, route.batch) : h('p', { class: 'muted' }, 'No file is open. Stage a CSV above to start a review.'));
+    'Review the uploaded rows before adding them to the workspace. Confirm that you have permission to import them, then approve the rows you want.',
+    disclosure({ name: 'import-upload', title: 'Prepare or upload another CSV', open: !route.batch, children: [uploadCard(ctx)] }),
+    route.batch ? reviewPanel(ctx, route.batch) : h('p', { class: 'muted' }, 'No file is open. Upload a CSV above to start a review.'));
 }

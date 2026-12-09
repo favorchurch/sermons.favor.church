@@ -47,9 +47,9 @@ test('template link is workspace scoped and copy button copies the visible promp
   assert.equal(prompt.getAttribute('rows'), '8');
   assert.match(textOf(node), /workspace's pastors/);
   assert.match(textOf(node), /Existing sermons are matched automatically/);
-  assert.match(textOf(node), /Each row needs a title and a place\. Date can be blank\./);
+  assert.match(textOf(node), /Each row needs a title and a location\. Date can be blank\./);
   assert.equal(textOf(one(node, e => e.getAttribute('data-action') === 'stage')), 'Upload for review');
-  assert.match(prompt.value, /title, date and place columns are required.*date may be blank/);
+  assert.match(prompt.value, /title, date and place columns are required, and the place column holds the location\..*date may be blank/);
   one(node, e => e.getAttribute('data-action') === 'copy-import-prompt').dispatch('click');
   await tick();
   assert.equal(copied, prompt.value);
@@ -111,8 +111,15 @@ test('phone review layout has labelled rows, readable pills and two-column summa
   // The table scrolls inside its panel, never the page: the grid children must be allowed to shrink.
   assert.match(css, /\.review > \* \{ min-width: 0; \}/);
   assert.match(css, /@supports not \(field-sizing: content\) \{ #import-prompt \{ min-height: 14lh; \} \}/, 'browsers without field-sizing keep a tall prompt box');
-  assert.match(css, /\.import-scroll \{ background: linear-gradient/, 'edge shadows show where the table has more to scroll to');
-  assert.match(css, /\.import-filter \{ flex-wrap: nowrap; overflow-x: auto; \}/, 'the phone filter is one scrolling row');
+  // The Actions column is never off screen: below 1501px every row is a card (no sideways scroll), above it the table fits.
+  assert.doesNotMatch(css, /import-scroll/, 'no scrolling table that hides the Actions column');
+  assert.match(css, /@media \(min-width: 1501px\) \{\n  \.import-table thead th \{ white-space: nowrap; \}/, 'the 240px Actions column belongs to the wide table only');
+  assert.match(css, /@media \(max-width: 1500px\) \{\n  \.import-table thead \{[^}]*\}\n  \.import-table, \.import-table tbody, \.import-table tr, \.import-table th, \.import-table td \{ display: block; width: 100%; \}/, 'rows stack as cards up to 1500px');
+  assert.match(css, /@media \(min-width: 721px\) and \(max-width: 1500px\) \{\n  \.import-table \.row-actions \{ flex-direction: row; flex-wrap: wrap; \}/, 'card actions sit side by side on a tablet or small laptop');
+  // The filter is one row at every width, and its selector is stronger than the shared .segmented wrap rule.
+  assert.match(css, /html\[data-layout\] \.segmented\.import-filter \{ display: flex; flex-wrap: nowrap; max-width: 100%; overflow-x: auto;/, 'the filter is one scrolling row');
+  assert.match(css, /html\[data-layout\] \.segmented\.import-filter button \{ flex: none; min-height: 44px; white-space: nowrap; \}/, 'its buttons never wrap or shrink');
+  assert.match(css, /\.review \.result-count \{ padding: 12px 14px 0;/, 'the row count keeps clear of the table border');
   assert.match(css, /#import-prompt \{ max-height: 14lh/, 'the phone prompt does not push the upload below the fold');
   const other = readFileSync(new URL('../public/assets/themes/other.css', import.meta.url), 'utf8');
   assert.match(other, /\.search-page \.btn-sm:where\(:not\(\.layout-option\)\) \{ min-height: 44px;/, 'Open location on Search is a 44px target in Layouts A and C');

@@ -519,6 +519,7 @@ const SHARED_LOOK = new Set([
   'req', // the required-field marker is already the layout's danger red (#9b2c2c)
   'form-status', // the muted "Saving…" text beside a dialog's buttons
   'import-guidance', // shared measure cap
+  'occurrence-text', 'result-meta-text', // layout wrappers that keep a separator with the text before it
   'place-tool', 'sub-heading', 'tool-body', 'tool-chev', 'tool-toggle' // existing shared disclosure styles
 ]);
 

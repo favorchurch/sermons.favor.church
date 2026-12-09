@@ -621,7 +621,7 @@ Every state runs at 1280x800 and 390x844 with no sideways scroll. States that ch
 
 | State | What it shows |
 | --- | --- |
-| `all-sermons-list` | Layout A (side rail), Owner: heading and "N sermons · N preachings", List selected, Sort select and direction, Include archived, and a table of sermons with Title, Scripture, Preached ("5×"), Locations, Tags (chips) and Last preached. At 390px each row is a card. |
+| `all-sermons-list` | Layout A (side rail), Owner: heading and "N sermons · N preachings", List selected, the Sort and filter button (one popover at every width, no native select), and a table of sermons with Title, Scripture, Preached ("5×"), Locations, Tags (chips) and Last preached. At 390px each row is a card. |
 | `all-sermons-list-layout-c` | The same list in the top-bar layout. |
 | `all-sermons-list-original` | The same list in the Original layout. |
 | `all-sermons-list-editor` | An Editor sees the same list. There is no write control on the list itself. |
