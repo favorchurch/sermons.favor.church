@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture, ids } from './helpers/library-fixture.mjs';
 
-// GET /places/:id for a place that was merged away. Synthetic data only.
+// GET /places/:id for a place that was merged away answers 200 {merged_into}. Synthetic data only.
 
 const uuid = n => `c5000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const [B, C] = [uuid(1), uuid(2)];
@@ -17,27 +17,24 @@ const merge = async (f, source, target) => {
   assert.equal(res.status, 200, res.text);
 };
 const get = (f, id, who = 'viewer', query = '') => f.call('GET', f.w(`/places/${id}${query}`), who);
-const redirect = (id, query = '') => `/api/workspaces/${ids.w1}/places/${id}${query}`;
 
-test('a single merge: the merged-away id answers 307 to the survivor, never cached', async () => {
+test('a single merge: the merged-away id answers 200 {merged_into} and nothing else, never cached', async () => {
   await withFixture(async f => {
     mkPlace(f, B, 'Second Chapel');
     await merge(f, ids.place1, B);
     const res = await get(f, ids.place1);
-    assert.equal(res.status, 307);
-    assert.deepEqual(res.json, { merged_into: B, redirect: redirect(B) });
-    assert.equal(res.headers.get('location'), redirect(B));
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.json, { merged_into: B });
+    assert.equal(res.headers.get('location'), null);
     assert.match(res.headers.get('cache-control'), /no-store/);
-    // The redirect target is the survivor with its history and the merged name as an alias.
+    // The survivor is a normal place with its history and the merged name as an alias.
     const survivor = await get(f, B);
     assert.equal(survivor.status, 200);
     assert.deepEqual(survivor.json.aliases, ['Harbor Chapel']);
     assert.equal(survivor.json.event_count, 1);
-    // Any member may read; the query string (include_archived) rides along.
-    for (const who of ['owner', 'admin', 'editor', 'viewer']) assert.equal((await get(f, ids.place1, who)).status, 307, who);
-    const withQuery = await get(f, ids.place1, 'viewer', '?include_archived=true');
-    assert.equal(withQuery.json.redirect, redirect(B, '?include_archived=true'));
-    assert.equal(withQuery.headers.get('location'), redirect(B, '?include_archived=true'));
+    // Any member may read; the query string does not change the answer.
+    for (const who of ['owner', 'admin', 'editor', 'viewer']) assert.deepEqual((await get(f, ids.place1, who)).json, { merged_into: B }, who);
+    assert.deepEqual((await get(f, ids.place1, 'viewer', '?include_archived=true')).json, { merged_into: B });
   });
 });
 
@@ -48,11 +45,10 @@ test('a chain of two merges resolves the oldest id to the final survivor', async
     await merge(f, B, C);
     for (const id of [ids.place1, B]) {
       const res = await get(f, id);
-      assert.equal(res.status, 307, id);
-      assert.equal(res.json.merged_into, C, id);
-      assert.equal(res.headers.get('location'), redirect(C));
+      assert.equal(res.status, 200, id);
+      assert.deepEqual(res.json, { merged_into: C }, id);
     }
-    assert.equal((await get(f, C)).status, 200);
+    assert.equal((await get(f, C)).json.id, C);
   });
 });
 
@@ -63,7 +59,7 @@ test('a longer chain still resolves, even if an older merge row was never re-poi
     await merge(f, ids.place1, B);
     await merge(f, B, C);
     await merge(f, C, D);
-    // Put the first hop back to pointing at its direct target: resolution must follow the rows, not rely on re-pointing.
+    // Put the first hops back to pointing at their direct targets: resolution must follow the rows, not rely on re-pointing.
     f.db.execute('UPDATE place_merges SET target_place_id = ? WHERE source_place_id = ?', [B, ids.place1]);
     f.db.execute('UPDATE place_merges SET target_place_id = ? WHERE source_place_id = ?', [C, B]);
     for (const id of [ids.place1, B, C]) assert.equal((await get(f, id)).json.merged_into, D, id);
@@ -77,7 +73,7 @@ test('a live place returns its normal DTO, unchanged by the merge history behind
     const live = await get(f, ids.place1);
     assert.equal(live.status, 200);
     assert.deepEqual(live.json, list);
-    assert.equal(live.headers.get('location'), null);
+    assert.equal(live.json.merged_into, undefined);
     await merge(f, B, ids.place1);
     const after = await get(f, ids.place1);
     assert.equal(after.status, 200);
@@ -96,11 +92,10 @@ test('an id merged in another workspace, an unknown id, a dangling merge and a n
     const cross = await get(f, foreign);
     assert.equal(cross.status, 404);
     assert.deepEqual(cross.json, { error: 'not_found' });
-    assert.equal(cross.headers.get('location'), null);
-    // The workspace that did merge it resolves it (through its own path).
+        // The workspace that did merge it resolves it (through its own path).
     const own = await f.call('GET', `/api/workspaces/${ids.w2}/places/${foreign}`, 'owner2');
-    assert.equal(own.status, 307);
-    assert.equal(own.json.merged_into, ids.place2);
+    assert.equal(own.status, 200);
+    assert.deepEqual(own.json, { merged_into: ids.place2 });
     // Another workspace's live place by id is also a bare 404.
     assert.equal((await get(f, ids.place2)).status, 404);
     // A merge row whose target is gone resolves to nothing.
