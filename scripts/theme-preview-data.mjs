@@ -303,6 +303,9 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
     db.execute('INSERT INTO sermons(id,workspace_id,title,scripture_passage,series_name,description,deleted_at,archived_at) VALUES (?,?,?,?,?,?,?,?)',
       [id, workspaces[0].id, title, passage, series, 'Kept in Trash until it is restored.', deletedAt, archived ? deletedAt : null]);
     db.execute('INSERT INTO sermon_scripture_refs(workspace_id,sermon_id,position,reference_text) VALUES (?,?,0,?)', [workspaces[0].id, id, passage]);
+    // The audit row GET /trash reads for "deleted by".
+    db.execute("INSERT INTO audit_events(id,workspace_id,actor_account_id,action,target_type,target_id,created_at) VALUES (?,?,?,'sermon.delete','sermon',?,?)",
+      [`a5000000-0000-4000-8000-${String(800 + index).padStart(12, '0')}`, workspaces[0].id, owner.id, id, deletedAt]);
     if (!preachings) return;
     const version = `e1000000-0000-4000-8000-${String(800 + index).padStart(12, '0')}`;
     db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,google_document_id,index_consent_by,index_consent_at,indexing_state) VALUES (?,?,?,'Original manuscript','google_doc',?,?,CURRENT_TIMESTAMP,'indexed')",
