@@ -39,6 +39,8 @@ The seven T7 `pdf-retry-*` and `import-*` states were run at 1280x800 and 390x84
 
 The five T8 first-run states were checked at 1280x800 and 390x844 against the theme preview: all ten expected selectors appeared with no page-level sideways scroll, and Viewer had no first-run actions. The first-run-places fixture uses fictional Hill Chapel and Lake Church. UX gates and screenshots remain pending.
 
+Dialog capture states wait until `data-animation-pending` clears after the opening animations finish.
+
 ## States
 
 ```text
@@ -49,11 +51,11 @@ first-run-next = navigate /?preview=blank&preview_layout=a&state=first-run-next#
 first-run-editor = navigate /?preview=blank-editor&preview_layout=a&state=first-run-editor#/welcome ;; wait [data-first-run=welcome] -> expect [data-first-run=welcome]
 first-run-viewer = navigate /?preview=blank-viewer&preview_layout=a&state=first-run-viewer#/welcome ;; wait [data-view=locations] -> expect [data-view=locations]
 first-run-places-empty = navigate /?preview=blank&preview_layout=a&state=first-run-places-empty#/welcome?step=places ;; wait [data-first-run=places] -> expect [data-first-run=places]
-first-run-places-dialog = navigate /?preview=first-run-places&preview_layout=a&state=first-run-places-dialog#/welcome?step=places ;; wait [data-first-run-action=add-location] ;; click [data-first-run-action=add-location] -> expect [data-dialog=new-location]
+first-run-places-dialog = navigate /?preview=first-run-places&preview_layout=a&state=first-run-places-dialog#/welcome?step=places ;; wait [data-first-run-action=add-location] ;; click [data-first-run-action=add-location] ;; wait [data-dialog=new-location]:not([data-animation-pending]) -> expect [data-dialog=new-location]
 library-blank = navigate /?preview=blank&preview_layout=a&state=library-blank#/library ;; wait [data-action=first-run-setup] -> expect [data-action=first-run-setup]
 first-run-welcome-original = navigate /?preview=blank&preview_layout=original&state=first-run-welcome-original#/welcome ;; wait [data-first-run=welcome] -> expect [data-first-run=welcome]
 first-run-next-c = navigate /?preview=blank&preview_layout=c&state=first-run-next-c#/welcome?step=next ;; wait [data-first-run=next] -> expect [data-first-run=next]
-first-run-new-sermon = navigate /?preview=blank&preview_layout=a&state=first-run-new-sermon#/welcome?step=next ;; wait [data-first-run-action=sermon] ;; click [data-first-run-action=sermon] -> expect [data-dialog=new-sermon]
+first-run-new-sermon = navigate /?preview=blank&preview_layout=a&state=first-run-new-sermon#/welcome?step=next ;; wait [data-first-run-action=sermon] ;; click [data-first-run-action=sermon] ;; wait [data-dialog=new-sermon]:not([data-animation-pending]) -> expect [data-dialog=new-sermon]
 # Library: the location directory
 library-covers = navigate /?preview=default&preview_layout=a&state=library-covers#/library ;; wait [data-view-option=covers] ;; click [data-view-option=covers] -> expect .library-covers
 library-quick-rows = navigate /?preview=default&preview_layout=a&state=library-quick-rows#/library ;; wait [data-view-option=rows] ;; click [data-view-option=rows] -> expect .library-rows
