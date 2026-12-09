@@ -156,6 +156,7 @@ export function createLibraryClient(api, workspaceId) {
 
     createVersion: (sermonId, fields) => api.post(`${base}/sermons/${sermonId}/versions`, fields),
     uploadPdf: (sermonId, versionId, file) => api.postBinary(`${base}/sermons/${sermonId}/versions/${versionId}/pdf`, file, 'application/pdf'),
+    retryExtraction: (sermonId, versionId) => api.post(`${base}/sermons/${sermonId}/versions/${versionId}/retry-extraction`),
     consentToIndex: (sermonId, versionId) => api.post(`${base}/sermons/${sermonId}/versions/${versionId}/consent`),
     revokeIndexing: (sermonId, versionId) => api.post(`${base}/sermons/${sermonId}/versions/${versionId}/revoke`),
     pdfHref: (sermonId, versionId) => `${base}/sermons/${sermonId}/versions/${versionId}/pdf`,

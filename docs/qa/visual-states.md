@@ -6,7 +6,7 @@ Every state the visual review needs for the location-first UI, in Office state-s
 
 ## How these were verified
 
-373 states, run against the theme preview (the 34 added by T5 are described under Search page scopes, snippets and quick-filter jump, and the 38 added by T6 under People & Access invitations, Trash and sermon delete) at 1280x800 and 390x844 (the sermon merge, merged-address and location-history states were also captured at 1440x900):
+380 states, run against the theme preview at 1280x800 and 390x844 as described below. The first 373 include the 34 added by T5 under Search page scopes, snippets and quick-filter jump, and the 38 added by T6 under People & Access invitations, Trash and sermon delete (the sermon merge, merged-address and location-history states were also captured at 1440x900):
 
 ```sh
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
@@ -19,6 +19,8 @@ The 27 `all-sermons-*` states (All Sermons list, timeline and tag chips) were ea
 The 16 `tag-editor-*` states (Tags on the sermon detail) were each run at 1280x800 and 390x844 (32 runs) with a throwaway Chrome DevTools-protocol driver (not Office's own parser, with focus emulation so `:focus` expects match) against the theme preview on 2026-12-09: every `wait` and `expect` selector became visible or focused, every click and type matched one element, and no run scrolled sideways. They were also captured as images and read, in layouts A, C and Original and for Owner, Editor and Viewer. The states that write use `fresh`, `editor`, `tags-full` or `save-error`, so none leaves a tag behind.
 
 The Locations to complete link (an editor-only link added by a later task) folds under the page title at 640px and narrower, so the first location card still starts at 199px of a 390x844 screen with the link present (checked on the stacked tree, default fixture). The two `library-filters-*-mobile` states above were run at 390x844 with a throwaway Chrome driver (not Office's own parser): both pass, the badge reads `2`, and after Clear search the query is empty with both cards back.
+
+The seven T7 `pdf-retry-*` and `import-*` states were run at 1280x800 and 390x844 against the theme preview. All 14 expected selectors appeared, page scroll width equalled viewport width, and Viewer had no Retry button. Captures are in `.scratch/T7/shots`.
 
 ## Conventions
 
@@ -465,6 +467,13 @@ delete-done = navigate /?preview=editor&preview_layout=a&state=delete-done#/serm
 delete-pending = navigate /?preview=slow&preview_layout=a&state=delete-pending#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-action=edit] ;; click [data-action=edit] ;; wait [data-dialog=edit-sermon] [data-tool-toggle=delete] ;; click [data-dialog=edit-sermon] [data-tool-toggle=delete] ;; wait [data-dialog=edit-sermon] [data-action=delete-sermon] ;; click [data-dialog=edit-sermon] [data-action=delete-sermon] ;; wait [data-delete-confirm] ;; click [data-dialog=edit-sermon] [data-action=confirm-delete] -> expect [data-delete-confirm] .form-status:not(:empty)
 delete-error = navigate /?preview=save-error&preview_layout=a&state=delete-error#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-action=edit] ;; click [data-action=edit] ;; wait [data-dialog=edit-sermon] [data-tool-toggle=delete] ;; click [data-dialog=edit-sermon] [data-tool-toggle=delete] ;; wait [data-dialog=edit-sermon] [data-action=delete-sermon] ;; click [data-dialog=edit-sermon] [data-action=delete-sermon] ;; wait [data-delete-confirm] ;; click [data-dialog=edit-sermon] [data-action=confirm-delete] -> expect [data-delete-error]:not([hidden])
 delete-viewer = navigate /?preview=viewer&preview_layout=a&state=delete-viewer#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-view=sermon-detail] -> expect [data-view=sermon-detail]
+pdf-retry-owner = navigate /?preview=default&preview_layout=a&state=pdf-retry-owner#/sermons/b1000000-0000-4000-8000-000000000003 ;; wait [data-action=retry-extraction] -> expect [data-action=retry-extraction]
+pdf-retry-editor = navigate /?preview=editor&preview_layout=a&state=pdf-retry-editor#/sermons/b1000000-0000-4000-8000-000000000003 ;; wait [data-action=retry-extraction] -> expect [data-action=retry-extraction]
+pdf-retry-viewer = navigate /?preview=viewer&preview_layout=a&state=pdf-retry-viewer#/sermons/b1000000-0000-4000-8000-000000000003 ;; wait [data-view=sermon-detail] -> expect [data-view=sermon-detail]
+import-start-owner = navigate /?preview=default&preview_layout=a&state=import-start-owner#/settings/import ;; wait #import-title -> expect #import-title
+import-review-owner = navigate /?preview=default&preview_layout=a&state=import-review-owner#/settings/import?batch=f2000000-0000-4000-8000-000000000001 ;; wait [data-match=duplicate] -> expect [data-match=duplicate]
+import-review-editor = navigate /?preview=editor&preview_layout=a&state=import-review-editor#/settings/import?batch=f2000000-0000-4000-8000-000000000001 ;; wait [data-match=matched] -> expect [data-match=matched]
+import-viewer = navigate /?preview=viewer&preview_layout=a&state=import-viewer#/settings/import ;; wait [data-view=settings] -> expect [data-view=settings]
 ```
 
 ## What each state shows

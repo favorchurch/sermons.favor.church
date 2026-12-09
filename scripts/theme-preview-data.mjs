@@ -187,8 +187,26 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
   const pdfVersion = 'e1000000-0000-4000-8000-000000000101';
   db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,r2_object_key,indexing_state) VALUES (?,?,?,'PDF notes','pdf',?,'not_indexed')",
     [pdfVersion, workspaces[0].id, firstSermon, PREVIEW_PDF_KEY]);
+  // A failed extraction on the third sermon exercises Retry without altering the first sermon's history.
+  db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,r2_object_key,indexing_state) VALUES (?,?,?,'Failed PDF notes','pdf',?,'failed')",
+    ['e1000000-0000-4000-8000-000000000103', workspaces[0].id, uuid(3), PREVIEW_PDF_KEY]);
   db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision,occasion) VALUES (?,?,?,?,?,?,'exact',?)",
     [uuid(++eventSeq), workspaces[0].id, firstSermon, pdfVersion, placeId('Hilltop Community Center'), '2026-11-29', 'Pilot weekend']);
+  // Four fictional staged rows exercise each match classification in the review API.
+  const batchId = 'f2000000-0000-4000-8000-000000000001';
+  db.execute('INSERT INTO import_review_batches(id,workspace_id,source_sheet,source_fingerprint,created_by) VALUES (?,?,?,?,?)',
+    [batchId, workspaces[0].id, 'All History', 'preview-import-fixture', owner.id]);
+  const importRows = [
+    ['A New Morning', '2026-12-13', 'Riverbend Chapel', 'parsed', []],
+    ['Grace Enough for Today', '2026-12-20', 'Riverbend Chapel', 'parsed', []],
+    ['Grace Enough for Today', '2026-10-18', 'Riverbend Chapel', 'parsed', []],
+    [null, '2026-12-27', 'Riverbend Chapel', 'invalid', ['missing_title']]
+  ];
+  importRows.forEach(([title, date, place, outcome, flags], index) => {
+    const n = index + 1;
+    db.execute('INSERT INTO import_review_rows(id,workspace_id,batch_id,source_sheet,source_row,source_hash,original_values_json,proposed_title,proposed_date,proposed_place,parse_outcome,review_flags_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+      [`f3000000-0000-4000-8000-${String(n).padStart(12, '0')}`, workspaces[0].id, batchId, 'All History', n + 1, `preview-row-${n}`, '{}', title, date, place, outcome, JSON.stringify(flags)]);
+  });
   // The merge of Walking on Water into Sermon 1, recorded the way the API records it: the survivor's Scripture line
   // now lists the moved reference, and the plan names what moved so the merge can be undone.
   db.execute('UPDATE sermons SET scripture_passage = ? WHERE id = ?', [`2 Corinthians 12:7-10; ${mergedMove.reference}`, firstSermon]);
