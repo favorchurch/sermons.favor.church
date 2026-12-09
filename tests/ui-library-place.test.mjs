@@ -415,14 +415,13 @@ test('Add location stays in the Library header for an editor and not for a viewe
   assert.equal(all(viewer.root, e => e.hasAttribute('data-empty-action')).length, 0);
 }));
 
-test('Add location in the empty Library returns to first-run locations', () => withFixture(async f => {
+test('empty Library retains Add location and links to first-run locations', () => withFixture(async f => {
   for (const table of ['preaching_events', 'sermon_versions', 'sermon_scripture_refs', 'sermons', 'places']) f.db.execute(`DELETE FROM ${table} WHERE workspace_id = ?`, [ids.w1]);
   const dom = await mountApp(f, 'owner', { hash: '#/library' });
   await until(() => all(dom.root, e => e.getAttribute('data-empty-action') === 'add-location').length === 1, 'the empty-state action');
   all(dom.root, e => e.getAttribute('data-empty-action') === 'add-location')[0].dispatch('click');
-  one(dom.root, e => e.getAttribute('data-first-run') === 'places');
-  one(dom.root, e => e.getAttribute('data-first-run-action') === 'add-location').dispatch('click');
   assert.equal(openDialog(dom).getAttribute('data-dialog'), 'new-location');
+  assert.equal(one(dom.root, e => e.getAttribute('data-action') === 'first-run-setup').getAttribute('href'), '#/welcome?step=places');
 }));
 
 // ---------------------------------------------------------------- a place that is not in the list

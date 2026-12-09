@@ -928,23 +928,24 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     const go = next => visit(next === 'welcome' ? '#/welcome' : `#/welcome?step=${next}`);
     let body;
     if (step === 'welcome') {
-      body = [h('p', null, 'Set up your workspace by adding the locations where you preach.'),
+      body = [h('p', null, 'Set up your workspace to begin.'),
         h('div', { class: 'state-actions' }, button('Get started', 'start', () => go('places'), true), button('Skip for now', 'skip', () => finishFirstRun()))];
     } else if (step === 'places') {
-      body = [h('p', null, 'Add the churches and other locations where you preach.'),
-        state.places.length ? h('ul', { class: 'first-run-places' }, ...state.places.map(place => h('li', null, place.display_name))) : h('p', { class: 'muted' }, 'No locations added yet.'),
-        h('div', { class: 'state-actions' }, button('Add location', 'add-location', () => openLocationDialog()), button('Continue', 'continue', () => go('next'), true), button('Skip for now', 'skip', () => finishFirstRun()))];
+      body = [h('p', null, 'Add each church or location where you preach.'),
+        state.places.length ? h('ul', { class: 'first-run-places', 'aria-label': 'Locations added' }, ...state.places.map(place => h('li', null, place.display_name))) : h('p', { class: 'muted' }, 'No locations added yet.'),
+        h('div', { class: 'state-actions' }, button('Add location', 'add-location', () => openLocationDialog(), !state.places.length), button('Continue', 'continue', () => go('next'), state.places.length > 0), button('Skip for now', 'skip', () => finishFirstRun()))];
     } else {
-      body = [h('p', null, 'Choose what to do next.'),
+      body = [h('p', null, 'Add one now, import a CSV, or go to the Library.'),
         h('div', { class: 'state-actions' }, button('Add one sermon', 'sermon', () => {
           try { firstRunStorage?.setItem(`sermon-bank-first-run:${state.account?.id}:${state.workspaceId}`, 'done'); } catch {}
           replaceHash(LIBRARY_HREF); render(); openNewSermon();
         }, true),
           button('Import a CSV', 'import', () => finishFirstRun('#/settings/import')),
-          h('button', { type: 'button', class: 'btn btn-touch', disabled: true }, 'Connect Google Docs (coming soon)'),
-          button('Go to Library', 'skip', () => finishFirstRun()))];
+          button('Go to Library', 'skip', () => finishFirstRun())),
+        h('p', { class: 'muted' }, 'Google Docs import is coming soon.')];
     }
     return h('section', { class: 'first-run', 'data-first-run': step },
+      h('p', { class: 'muted' }, `Step ${{ welcome: 1, places: 2, next: 3 }[step]} of 3`),
       h('h1', { id: 'page-title', class: 'page-title', tabindex: '-1' }, step === 'welcome' ? 'Welcome to Sermon Bank' : step === 'places' ? 'Add locations' : 'Add your sermons'), ...body);
   }
 
@@ -956,7 +957,6 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     if (!(route.name === 'settings' && route.section === 'layout')) state.layoutError = null;
 
     if (route.name === 'welcome') {
-      if (!canEdit(state.role)) return emptyState({ title: 'Your workspace', body: 'Open the Library to see sermons.', actions: [h('a', { class: 'btn', href: LIBRARY_HREF }, 'Go to Library')] });
       return firstRunView(route.step);
     }
     if (route.name === 'sermon') return sermonView(route);
@@ -995,8 +995,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       addPreaching: () => openAddPreaching(),
       newSermon: () => openNewSermon(),
       newLocation: () => openLocationDialog(null, { openOnCreate: true }),
-      editLocation: target => openLocationDialog(target),
-      firstRunPlaces: () => visit('#/welcome?step=places')
+      editLocation: target => openLocationDialog(target)
     });
     // Floating latest-sermons card (editors get the + to log last weekend).
     const float = latestFloat({ state, today: today(), search: typeof window === 'undefined' ? '' : window.location.search, logWeekend: date => openAddPreaching({ date }) });
@@ -1016,7 +1015,11 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     // An address from before the place pages is replaced (not pushed) by its current one, so Back never returns to it.
     const legacy = legacyRedirect(getHash());
     if (legacy) redirect(legacy);
-    const route = currentRoute();
+    let route = currentRoute();
+    if (state.phase === 'ready' && route.name === 'welcome' && !canEdit(state.role)) {
+      replaceHash(LIBRARY_HREF);
+      route = currentRoute();
+    }
     const signature = `${route.name}|${route.id || ''}|${route.section || ''}|${route.step || ''}|${route.tab || ''}`;
     // Leaving the page a modal was opened on (Back, a typed address) closes it, so it never floats over another view.
     if (lastSignature !== null && signature !== lastSignature) { closeOpenDialogs(); state.filterSheetOpen = false; }
