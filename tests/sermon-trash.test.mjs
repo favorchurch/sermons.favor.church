@@ -19,7 +19,7 @@ const undelete = (f, id, who = 'editor') => f.call('POST', f.w(`/sermons/${id}/u
 const trashIds = async (f, who = 'owner') => {
   const res = await f.call('GET', f.w(TRASH), who);
   assert.equal(res.status, 200, res.text);
-  return res.json.sermons.map(s => s.id);
+  return res.json.sermons.map(s => s.sermon_id);
 };
 const live = (f, id, title) => f.db.execute('INSERT INTO sermons(id,workspace_id,title) VALUES (?,?,?)', [id, ids.w1, title]);
 
@@ -41,12 +41,13 @@ test('the list shows a deleted sermon and hides live, merged-away and other-work
     assert.equal(res.json.total, 1);
     assert.equal(res.json.sermons.length, 1);
     const [row] = res.json.sermons;
-    assert.equal(row.id, ids.sermon1);
+    assert.deepEqual(Object.keys(row).sort(), ['deleted_at', 'deleted_by', 'place_names', 'preaching_count', 'scripture_references', 'sermon_id', 'title']);
+    assert.equal(row.sermon_id, ids.sermon1);
     assert.equal(row.title, 'Alpha Hope Sermon');
     assert.deepEqual(row.scripture_references, ['John 3:16']);
-    assert.deepEqual(row.tags, []);
-    assert.equal(row.event_count, 1);
-    assert.equal(row.archived_at, null);
+    assert.deepEqual(row.deleted_by, { account_id: ids.editor, display_name: 'editor' });
+    assert.equal(row.preaching_count, 1);
+    assert.deepEqual(row.place_names, ['Harbor Chapel']);
     assert.match(row.deleted_at, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
     assert.equal(res.text.includes('Merged Away'), false);
     assert.equal(res.text.includes('Beta Secret'), false);
@@ -67,7 +68,7 @@ test('the list is newest deletion first and pages with limit and offset', async 
     }
     assert.deepEqual(await trashIds(f), [b, c, a]);
     const page = await f.call('GET', f.w(`${TRASH}?limit=1&offset=1`), 'owner');
-    assert.deepEqual(page.json.sermons.map(s => s.id), [c]);
+    assert.deepEqual(page.json.sermons.map(s => s.sermon_id), [c]);
     assert.equal(page.json.total, 3);
     assert.equal((await f.call('GET', f.w(`${TRASH}?limit=0`), 'owner')).status, 400);
     assert.equal((await f.call('GET', f.w(`${TRASH}?limit=101`), 'owner')).status, 400);
@@ -82,9 +83,7 @@ test('Owner, Admin and Editor can list and undelete; Viewer gets 403 on both and
       assert.deepEqual(await trashIds(f, role), [ids.sermon1]);
       const res = await undelete(f, ids.sermon1, role);
       assert.equal(res.status, 200, `${role}: ${res.text}`);
-      assert.equal(res.json.sermon_id, ids.sermon1);
-      assert.equal(res.json.deleted, false);
-      assert.equal(res.json.sermon.title, 'Alpha Hope Sermon');
+      assert.deepEqual(res.json, { sermon_id: ids.sermon1, deleted: false });
       assert.deepEqual(await trashIds(f, role), []);
     });
   }
@@ -192,7 +191,7 @@ test('an archived sermon stays archived through delete and undelete', async () =
   await withFixture(async f => {
     assert.equal((await f.call('POST', f.w(`/sermons/${ids.sermon1}/archive`), 'editor', {})).status, 200);
     assert.equal((await del(f, ids.sermon1)).status, 200);
-    assert.ok((await f.call('GET', f.w(TRASH), 'owner')).json.sermons[0].archived_at);
+    assert.equal((await f.call('GET', f.w(TRASH), 'owner')).json.sermons.length, 1);
     assert.equal((await undelete(f, ids.sermon1)).status, 200);
     assert.equal((await f.call('GET', f.w('/sermons?archived=only'), 'viewer')).json.sermons.length, 1);
     assert.equal((await f.call('GET', f.w('/sermons'), 'viewer')).json.sermons.length, 0);
@@ -216,5 +215,35 @@ test('a merged-away sermon cannot be undeleted: the route says 409 sermon_merged
     await assert.rejects(() => undeleteSermon(ctx), error => error instanceof Conflict && error.code === 'sermon_merged');
     assert.ok(f.db.query('SELECT deleted_at FROM sermons WHERE id = ?', [source])[0].deleted_at);
     assert.equal(f.auditActions().includes('sermon.undelete'), false);
+  });
+});
+
+test('deleted_by is the latest sermon.delete actor; place_names are distinct, sorted and skip no-location events; counts are all preachings', async () => {
+  await withFixture(async f => {
+    const id = uuid(40), p2 = uuid(41);
+    live(f, id, 'Many Places');
+    f.db.execute('INSERT INTO places(id,workspace_id,display_name) VALUES (?,?,?)', [p2, ids.w1, 'alpha Hall']);
+    let n = 50;
+    for (const [place, on] of [[ids.place1, '2025-01-05'], [ids.place1, '2025-02-05'], [p2, '2025-03-05'], [null, '2025-04-05']]) {
+      f.db.execute('INSERT INTO preaching_events(id,workspace_id,sermon_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?)', [uuid(n++), ids.w1, id, place, on, 'exact']);
+    }
+    // No audit row yet: deleted_by is null.
+    f.db.execute("UPDATE sermons SET deleted_at = '2026-01-01 00:00:00' WHERE id = ?", [id]);
+    let [row] = (await f.call('GET', f.w(TRASH), 'owner')).json.sermons;
+    assert.equal(row.deleted_by, null);
+    assert.equal(row.preaching_count, 4);
+    assert.deepEqual(row.place_names, ['alpha Hall', 'Harbor Chapel']);
+    // Two delete rows: the latest wins, and another sermon's rows never count.
+    for (const [actor, target, at, rid] of [[ids.admin, id, '2026-01-01 00:00:00', 60], [ids.owner, id, '2026-01-02 00:00:00', 61], [ids.viewer, ids.sermon1, '2026-01-03 00:00:00', 62]]) {
+      f.db.execute("INSERT INTO audit_events(id,workspace_id,actor_account_id,action,target_type,target_id,created_at) VALUES (?,?,?,'sermon.delete','sermon',?,?)", [uuid(rid), ids.w1, actor, target, at]);
+    }
+    [row] = (await f.call('GET', f.w(TRASH), 'owner')).json.sermons;
+    assert.deepEqual(row.deleted_by, { account_id: ids.owner, display_name: 'owner' });
+    // A sermon with no preaching has no places.
+    live(f, uuid(70), 'Bare');
+    f.db.execute("UPDATE sermons SET deleted_at = '2026-01-05 00:00:00' WHERE id = ?", [uuid(70)]);
+    const bare = (await f.call('GET', f.w(TRASH), 'owner')).json.sermons[0];
+    assert.equal(bare.sermon_id, uuid(70));
+    assert.deepEqual([bare.preaching_count, bare.place_names, bare.scripture_references], [0, [], []]);
   });
 });
