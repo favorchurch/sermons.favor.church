@@ -87,6 +87,10 @@ export function createLibraryClient(api, workspaceId) {
     logPreaching: (id, fields) => api.post(`${base}/sermons/${id}/events`, fields),
     updateEvent: (id, fields) => api.patch(`${base}/events/${id}`, fields),
     deleteEvent: id => api.delete(`${base}/events/${id}`),
+    /** One place. A place that was merged away answers 307 to its survivor, which fetch follows, so the result's id can differ from the one asked for. */
+    getPlace: id => api.get(`${base}/places/${id}`),
+    addPlaceAlias: (id, alias) => api.post(`${base}/places/${id}/aliases`, { alias }),
+    removePlaceAlias: (id, alias) => api.delete(`${base}/places/${id}/aliases?alias=${encodeURIComponent(alias)}`),
     loadPlaces: ({ includeArchived = false } = {}) => listAllPlaces(api, `${base}/places?include_archived=${includeArchived ? 'true' : 'false'}`),
     async listPlaces() { return (await listAllPlaces(api, `${base}/places`)).places; },
     createPlace: input => api.post(`${base}/places`, typeof input === 'string' ? { display_name: input } : input),

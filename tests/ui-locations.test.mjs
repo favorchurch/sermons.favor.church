@@ -175,7 +175,7 @@ for (const layout of ['original', 'a']) {
     ]) {
       const group = groups.find(g => g.getAttribute('data-history-place') === place);
       const link = one(group, e => e.tag === 'a' && e.hasClass('history-place-link'));
-      assert.equal(link.getAttribute('href'), '#/locations/' + place);
+      assert.equal(link.getAttribute('href'), '#/library/places/' + place);
       assert.match(textOf(link), new RegExp(name));
       assert.match(textOf(group), new RegExp(when));
       assert.match(textOf(group), new RegExp('Version: ' + version));
@@ -235,7 +235,7 @@ test('location history: each occasion is one row holding its date and the versio
   // Two occasions at Lakeside Hall for sermon 1, each with its own version.
   f.db.execute('INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?,?)',
     [uuid('f', 20), ids.w1, ids.sermon1, ids.version1, x.lake, '2025-12-07', 'exact']);
-  const dom = await mountApp(f, 'owner', { hash: '#/locations/' + x.lake });
+  const dom = await mountApp(f, 'owner', { hash: '#/library/places/' + x.lake });
   await until(() => dom.root.querySelector('.history-table'), 'the table is shown');
   const table = dom.root.querySelector('.history-table');
   const heads = all(table, e => e.tag === 'th' && e.getAttribute('scope') === 'col').map(textOf);
@@ -256,7 +256,7 @@ test('location history: each occasion is one row holding its date and the versio
 test('location history: an occasion with no version says so, and rows and covers name the versions used here', () => withFixture(async f => {
   f.db.execute('INSERT INTO preaching_events(id,workspace_id,sermon_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?)',
     [uuid('f', 21), ids.w1, x.archived, x.hill, '2025-01-05', 'exact']);
-  const dom = await mountApp(f, 'owner', { hash: '#/locations/' + x.hill });
+  const dom = await mountApp(f, 'owner', { hash: '#/library/places/' + x.hill });
   await until(() => dom.root.querySelector('.history-table'), 'the table is shown');
   assert.match(textOf(dom.root.querySelector('.history-table')), /Guest notes/);
   assert.equal(all(dom.root, e => e.hasAttribute('data-version-used')).length, 1, 'the archived sermon is hidden until Include archived is on');
@@ -267,7 +267,7 @@ test('location history: an occasion with no version says so, and rows and covers
   assert.match(textOf(dom.root.querySelector('.history-table')), /No version/);
   // Quick rows and covers carry the same fact as a line of text.
   for (const [view, selector] of [['rows', '.history-quick-rows'], ['covers', '.history-cards-grid']]) {
-    dom.go('#/locations/' + x.hill);
+    dom.go('#/library/places/' + x.hill);
     const switcher = one(dom.root, e => e.getAttribute('data-view-option') === view);
     switcher.dispatch('click');
     await until(() => dom.root.querySelector(selector), view + ' shown');
@@ -280,10 +280,10 @@ test('location history: an occasion with no version says so, and rows and covers
 
 
 test('location history: the PDF chip says it is the sermon\'s notes, so it is not read as the version used on that date', () => withFixture(async f => {
-  const dom = await mountApp(f, 'owner', { hash: '#/locations/' + x.lake });
+  const dom = await mountApp(f, 'owner', { hash: '#/library/places/' + x.lake });
   await until(() => dom.root.querySelector('.history-table'), 'the table is shown');
   dom.app.state.items = dom.app.state.items.map(item => ({ ...item, has_pdf: true }));
-  dom.go('#/locations/' + x.lake);
+  dom.go('#/library/places/' + x.lake);
   const table = dom.root.querySelector('.history-table');
   assert.ok(all(table, e => e.tag === 'th' && e.getAttribute('scope') === 'col').map(textOf).includes('Sermon notes'));
   const sermonRow = all(table, e => e.tag === 'tr' && e.hasClass('clickable-row')).find(r => /^Alpha Hope Sermon(?! \()/.test(textOf(r.children[0])));
@@ -295,7 +295,7 @@ test('location history: the PDF chip says it is the sermon\'s notes, so it is no
   assert.deepEqual(all(versionCell, e => e.hasAttribute('data-version-used')).map(textOf), ['Short edition'], 'the version used sits with its date');
   assert.equal(one(sermonRow, e => e.getAttribute('data-label') === 'Sermon notes') === chip.parent, true, 'the chip sits in the Sermon notes cell');
   for (const [view, selector] of [['rows', '.history-quick-rows'], ['covers', '.history-cards-grid']]) {
-    dom.go('#/locations/' + x.lake);
+    dom.go('#/library/places/' + x.lake);
     one(dom.root, e => e.getAttribute('data-view-option') === view).dispatch('click');
     await until(() => dom.root.querySelector(selector), view + ' shown');
     assert.match(textOf(dom.root.querySelector(selector)), /Sermon PDF notes/);
@@ -858,7 +858,7 @@ test('listAllPlaces follows next_cursor to the last page, keeps the first fallba
 
 });
 
-test('more than 500 locations: Library, Locations management, the Add preaching picker and location detail see every one', async () => {
+test('more than 500 locations: Library, the Add preaching picker and a place page see every one', async () => {
   const f = await fixture();
   try {
     seedManyPlaces(f);
@@ -883,16 +883,13 @@ test('more than 500 locations: Library, Locations management, the Add preaching 
     assert.equal(dom.app.state.places.length, total);
     assert.ok(all(dom.root, e => e.hasAttribute('data-location-card') && textOf(e).includes('Zion Hall')).length, 'Library shows Zion Hall');
 
-    dom.go(`#/locations/${ZION}`);
+    dom.go(`#/library/places/${ZION}`);
     const history = one(dom.root, e => e.getAttribute('data-view') === 'location-history', 'Zion Hall opens its history, not Location not found');
     assert.equal(history.getAttribute('data-location-id'), ZION);
     assert.match(textOf(history), /Alpha Hope Sermon/);
     assert.doesNotMatch(textOf(dom.root), /Location not found/);
 
-    dom.go('#/locations');
-    const manage = one(dom.root, e => e.getAttribute('data-view') === 'locations-manage');
-    assert.match(textOf(manage), /Zion Hall/);
-    assert.match(textOf(manage), /Annex 520/);
+    assert.equal(all(history, e => e.getAttribute('data-action') === 'edit-location').length, 1, 'an Owner sees Edit location on a place past the first page');
   } finally {
     f.db.close();
     delete globalThis.document;

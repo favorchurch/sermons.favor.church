@@ -415,22 +415,26 @@ test('GET members lists active accepted members for Owner and Admin only', async
 
 // ================================================================= header and global search
 
-test('every role sees icon-only Library, Search, Locations and Settings with accessible names and aria-current', async () => {
+test('every role sees icon-only Library, All Sermons, Search and Settings with accessible names and aria-current', async () => {
   await withFixture(async f => {
     for (const role of ROLES) {
       const dom = await mountApp(f, role);
       const nav = one(dom.header, e => e.tag === 'nav' && e.getAttribute('aria-label') === 'Main');
       const links = all(nav, e => e.tag === 'a');
-      assert.deepEqual(links.map(textOf), ['Library', 'Search', 'Locations', 'Settings']);
-      assert.deepEqual(links.map(a => a.getAttribute('aria-label')), ['Library', 'Search', 'Locations', 'Settings']);
-      assert.deepEqual(links.map(a => a.getAttribute('data-tip')), ['Library', 'Search', 'Locations', 'Settings']);
+      assert.deepEqual(links.map(textOf), ['Library', 'All Sermons', 'Search', 'Settings']);
+      assert.deepEqual(links.map(a => a.getAttribute('aria-label')), ['Library', 'All Sermons', 'Search', 'Settings']);
+      assert.deepEqual(links.map(a => a.getAttribute('data-tip')), ['Library', 'All Sermons', 'Search', 'Settings']);
       assert.ok(links.every(a => a.getAttribute('title') === null), 'no native title: it would show a second tooltip');
       assert.ok(!links.some(a => /calendar/i.test(a.getAttribute('href') + textOf(a))));
       assert.equal(textOf(one(nav, e => e.getAttribute('aria-current') === 'page')), 'Library');
       dom.go('#/search');
       assert.equal(textOf(one(dom.header, e => e.tag === 'a' && e.getAttribute('aria-current') === 'page')), 'Search');
-      dom.go('#/locations');
-      assert.equal(textOf(one(dom.header, e => e.tag === 'a' && e.getAttribute('aria-current') === 'page')), 'Locations');
+      dom.go('#/all-sermons');
+      assert.equal(textOf(one(dom.header, e => e.tag === 'a' && e.getAttribute('aria-current') === 'page')), 'All Sermons');
+      for (const hash of ['#/library/places/' + ids.place1, '#/locations/complete', '#/sermons/' + ids.sermon1]) {
+        dom.go(hash);
+        assert.equal(textOf(one(dom.header, e => e.tag === 'a' && e.getAttribute('aria-current') === 'page')), 'Library', hash + ' is under Library');
+      }
       dom.go('#/settings/workspace');
       assert.equal(textOf(one(dom.header, e => e.tag === 'a' && e.getAttribute('aria-current') === 'page')), 'Settings');
     }
@@ -455,9 +459,9 @@ test('a nav icon shows an accessible tooltip on focus and hover, and hides it on
     link.dispatch('focus');
     link.dispatch('blur');
     assert.equal(tipShown().length, 0, 'blur hides it');
-    const other = one(dom.header, e => e.tag === 'a' && e.getAttribute('data-nav') === 'locations');
+    const other = one(dom.header, e => e.tag === 'a' && e.getAttribute('data-nav') === 'all-sermons');
     other.dispatch('mouseenter');
-    assert.equal(textOf(tipShown()[0]), 'Locations', 'hover shows it too');
+    assert.equal(textOf(tipShown()[0]), 'All Sermons', 'hover shows it too');
     other.dispatch('mouseleave');
     assert.equal(tipShown().length, 0, 'leaving hides it');
 
@@ -476,7 +480,7 @@ test('a nav icon shows an accessible tooltip on focus and hover, and hides it on
     assert.equal(textOf(tipShown()[0]), 'Search', 'a keyboard-focused control keeps its tooltip when the pointer leaves');
     other.dispatch('mouseenter');
     assert.equal(link.getAttribute('aria-describedby'), null, 'the tooltip moved to the hovered control');
-    assert.equal(textOf(tipShown()[0]), 'Locations');
+    assert.equal(textOf(tipShown()[0]), 'All Sermons');
     // A header re-render replaces the owner, which then never gets blur or mouseleave: the tooltip goes with it.
     dom.go('#/search');
     assert.equal(tipShown().length, 0, 'navigating re-renders the header and hides the tooltip');
@@ -784,27 +788,38 @@ test('Workspace section shows the workspace, the role, and what each role can do
   });
 });
 
-// ================================================================= Locations
+// ================================================================= Place tools on a Library place page
 
-const locationRows = dom => all(dom.root, e => e.tag === 'tr' && e.hasAttribute('data-location-row'));
-const locationRow = (dom, id) => one(dom.root, e => e.tag === 'tr' && e.getAttribute('data-location-row') === id, `location row ${id}`);
+const placePage = (id) => '#/library/places/' + id;
+/** Opens the Edit location modal from a place page and expands one of its groups (aliases or merge). */
+async function openPlaceTools(dom, tool) {
+  await until(() => byAction(dom.root, 'edit-location').length === 1, 'the Edit location button');
+  byAction(dom.root, 'edit-location')[0].dispatch('click');
+  const dialog = openDialog(dom);
+  assert.ok(dialog.hasAttribute('data-place-tools'), 'the tools are on the modal');
+  if (tool) {
+    const toggle = one(dialog, e => e.getAttribute('data-tool-toggle') === tool);
+    if (toggle.getAttribute('aria-expanded') !== 'true') toggle.dispatch('click');
+  }
+  return dialog;
+}
+const mergeSelect = dialog => one(one(dialog, e => e.getAttribute('id') === 'place-tool-merge'), e => e.tag === 'select');
+const pickTarget = (dialog, target) => {
+  const select = mergeSelect(dialog);
+  select.value = target;
+  select.dispatch('change');
+  return select;
+};
 
-test('places: edit renames with conflicts shown on the field and the library refreshed', async () => {
+test('place tools: edit renames with conflicts shown on the field and the page and library refreshed', async () => {
   await withFixture(async f => {
     f.db.execute('INSERT INTO places(id,workspace_id,display_name) VALUES (?,?,?)', ['e0000000-0000-4000-8000-0000000000b1', ids.w1, 'Main Campus']);
     f.db.execute("INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES (?,?,'The Harbor')", [ids.w1, ids.place1]);
-    const dom = await mountApp(f, 'editor', { hash: '#/locations' });
-    await until(() => locationRows(dom).length === 3, 'two real places plus fallback');
-    const harbor = locationRow(dom, ids.place1);
-    const main = locationRow(dom, 'e0000000-0000-4000-8000-0000000000b1');
-    const fallback = locationRow(dom, 'none');
-    assert.match(textOf(harbor), /Harbor Chapel.*Also known as: The Harbor.*1.*1/);
-    assert.match(textOf(main), /Main Campus.*0.*0/);
-    assert.match(textOf(fallback), /No location.*System fallback/);
-    assert.equal(byAction(fallback, 'edit-location').length + byAction(fallback, 'merge-location').length, 0);
-
-    byAction(harbor, 'edit-location')[0].dispatch('click');
-    const dialog = openDialog(dom);
+    const dom = await mountApp(f, 'editor', { hash: placePage(ids.place1) });
+    await until(() => byAction(dom.root, 'edit-location').length === 1, 'Edit location');
+    assert.equal(textOf(one(dom.root, e => e.tag === 'h1')), 'Harbor Chapel');
+    const dialog = await openPlaceTools(dom, 'aliases');
+    assert.match(textOf(dialog), /The Harbor/, 'the alias is listed in the modal');
     const input = one(dialog, e => e.getAttribute('name') === 'display_name');
     assert.equal(input.value, 'Harbor Chapel');
     assert.equal(dom.document.activeElement, input);
@@ -817,7 +832,7 @@ test('places: edit renames with conflicts shown on the field and the library ref
     input.value = 'Harbor Church';
     one(dialog, e => e.tag === 'form').dispatch('submit');
     await until(() => noDialog(dom), 'dialog closed');
-    await until(() => /Harbor Church/.test(textOf(dom.root)), 'list refreshed');
+    await until(() => textOf(one(dom.root, e => e.tag === 'h1')) === 'Harbor Church', 'page refreshed');
     assert.equal(f.db.query('SELECT display_name FROM places WHERE id=?', [ids.place1])[0].display_name, 'Harbor Church');
     assert.ok(f.auditActions().includes('place.rename'));
     // The library's cached events pick up the new name.
@@ -826,7 +841,7 @@ test('places: edit renames with conflicts shown on the field and the library ref
   });
 });
 
-test('places: merge preview counts preachings as the rows do and names archived ones separately (F24)', async () => {
+test('place tools: merge preview counts preachings as the rows do and names archived ones separately (F24)', async () => {
   await withFixture(async f => {
     const target = 'e0000000-0000-4000-8000-0000000000c1', archived = 'c0000000-0000-4000-8000-0000000000c1';
     f.db.execute('INSERT INTO places(id,workspace_id,display_name) VALUES (?,?,?)', [target, ids.w1, 'Main Campus']);
@@ -835,21 +850,16 @@ test('places: merge preview counts preachings as the rows do and names archived 
       'f0000000-0000-4000-8000-0000000000c1', ids.w1, ids.sermon1, target, '2025-05-04', 'exact',
       'f0000000-0000-4000-8000-0000000000c2', ids.w1, archived, target, '2024-05-04', 'exact',
       'f0000000-0000-4000-8000-0000000000c3', ids.w1, archived, ids.place1, '2024-06-04', 'exact']);
-    const dom = await mountApp(f, 'admin', { hash: '#/locations' });
-    await until(() => locationRows(dom).length === 3, 'two places plus fallback');
-    assert.match(textOf(locationRow(dom, ids.place1)), /^Harbor Chapel11Mar 9, 2025/, 'Harbor row: 1 unique sermon, 1 preaching, archived left out');
-    byAction(locationRow(dom, ids.place1), 'merge-location')[0].dispatch('click');
-    const dialog = openDialog(dom);
-    const select = one(dialog, e => e.tag === 'select');
-    select.value = target;
-    select.dispatch('change');
+    const dom = await mountApp(f, 'admin', { hash: placePage(ids.place1) });
+    const dialog = await openPlaceTools(dom, 'merge');
+    pickTarget(dialog, target);
     byAction(dialog, 'preview')[0].dispatch('click');
     await until(() => all(dialog, e => e.hasClass('impact')).length === 1, 'impact shown');
     const impact = textOf(one(dialog, e => e.hasClass('impact')));
-    // The rows show 1 (Harbor) and 1 (Main Campus); the API counts 2 and 4 with archived sermons.
+    // The page shows 1 (Harbor) and 1 (Main Campus); the API counts 2 and 4 with archived sermons.
     assert.match(impact, /move 1 preaching \(plus 1 archived\) to “Main Campus” \(2 in total afterwards, plus 2 archived\)/);
 
-    // With Include archived on, the rows count archived preachings too, so the preview has no remainder.
+    // With Include archived on, the counts include archived preachings too, so the preview has no remainder.
     byAction(dialog, 'cancel')[0].dispatch('click');
     await until(() => noDialog(dom), 'merge dialog closed');
     dom.go('#/library');
@@ -858,14 +868,9 @@ test('places: merge preview counts preachings as the rows do and names archived 
     box.checked = true;
     box.dispatch('change');
     await settle();
-    dom.go('#/locations');
-    await until(() => /^Harbor Chapel22/.test(textOf(locationRow(dom, ids.place1))), 'rows now count archived preachings');
-    assert.match(textOf(locationRow(dom, target)), /^Main Campus22/);
-    byAction(locationRow(dom, ids.place1), 'merge-location')[0].dispatch('click');
-    const again = openDialog(dom);
-    const select2 = one(again, e => e.tag === 'select');
-    select2.value = target;
-    select2.dispatch('change');
+    dom.go(placePage(ids.place1));
+    const again = await openPlaceTools(dom, 'merge');
+    pickTarget(again, target);
     byAction(again, 'preview')[0].dispatch('click');
     await until(() => all(again, e => e.hasClass('impact')).length === 1, 'impact shown again');
     const full = textOf(one(again, e => e.hasClass('impact')));
@@ -874,19 +879,16 @@ test('places: merge preview counts preachings as the rows do and names archived 
   });
 });
 
-test('places: merge needs a preview of the impact before it can run', async () => {
+test('place tools: merge needs a preview of the impact, and the address becomes the survivor\'s page', async () => {
   await withFixture(async f => {
     const target = 'e0000000-0000-4000-8000-0000000000b1', other = 'e0000000-0000-4000-8000-0000000000b2';
     f.db.execute('INSERT INTO places(id,workspace_id,display_name) VALUES (?,?,?),(?,?,?)', [target, ids.w1, 'Main Campus', other, ids.w1, 'Annex']);
     f.db.execute("INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES (?,?,'Old Dock')", [ids.w1, ids.place1]);
     f.db.execute('INSERT INTO preaching_events(id,workspace_id,sermon_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?)', ['f0000000-0000-4000-8000-0000000000b1', ids.w1, ids.sermon1, target, '2025-05-04', 'exact']);
-    const dom = await mountApp(f, 'admin', { hash: '#/locations' });
-    await until(() => locationRows(dom).length === 4, 'three places plus fallback');
-    const harbor = locationRow(dom, ids.place1);
-    byAction(harbor, 'merge-location')[0].dispatch('click');
-    const dialog = openDialog(dom);
+    const dom = await mountApp(f, 'admin', { hash: placePage(ids.place1) });
+    const dialog = await openPlaceTools(dom, 'merge');
     const submit = buttons(dialog, 'Merge locations')[0];
-    const select = one(dialog, e => e.tag === 'select');
+    const select = mergeSelect(dialog);
     assert.ok(submit.hasAttribute('disabled'), 'merge is disabled before any preview');
     assert.deepEqual(all(select, e => e.tag === 'option').map(textOf), ['Choose a location…', 'Annex', 'Main Campus'], 'the place itself is not offered');
 
@@ -895,8 +897,7 @@ test('places: merge needs a preview of the impact before it can run', async () =
     await settle();
     assert.match(textOf(dialog), /Choose the location to merge into/);
 
-    select.value = target;
-    select.dispatch('change');
+    pickTarget(dialog, target);
     byAction(dialog, 'preview')[0].dispatch('click');
     await until(() => all(dialog, e => e.hasClass('impact')).length === 1, 'impact shown');
     const impact = textOf(one(dialog, e => e.hasClass('impact')));
@@ -909,31 +910,35 @@ test('places: merge needs a preview of the impact before it can run', async () =
     assert.equal(f.db.query('SELECT COUNT(*) AS n FROM places')[0].n, 4, 'previewing changes nothing');
 
     // Changing the choice invalidates the preview.
-    select.value = other;
-    select.dispatch('change');
+    pickTarget(dialog, other);
     assert.ok(submit.hasAttribute('disabled'));
     assert.equal(all(dialog, e => e.hasClass('impact')).length, 0);
-    select.value = target;
-    select.dispatch('change');
+    pickTarget(dialog, target);
     byAction(dialog, 'preview')[0].dispatch('click');
     await until(() => !submit.hasAttribute('disabled'), 'preview again');
-    one(dialog, e => e.tag === 'form').dispatch('submit');
+    submit.dispatch('click');
     await until(() => noDialog(dom), 'merged');
     assert.deepEqual(f.db.query('SELECT display_name FROM places ORDER BY display_name').map(r => r.display_name), ['Annex', 'Beta Chapel', 'Main Campus']);
     assert.equal(f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE place_id=?', [target])[0].n, 2);
     assert.deepEqual(f.db.query('SELECT alias FROM place_aliases WHERE place_id=? ORDER BY alias', [target]).map(r => r.alias), ['Harbor Chapel', 'Old Dock']);
     assert.deepEqual(f.auditActions(), ['place.merge']);
-    await until(() => locationRows(dom).length === 3, 'list refreshed');
+    await until(() => dom.hash() === placePage(target), 'the address is replaced by the survivor');
+    await until(() => textOf(one(dom.root, e => e.tag === 'h1')) === 'Main Campus', 'the survivor\'s page is shown');
+    assert.equal(dom.app.state.places.length, 2, 'the merged place left the list (Annex and the survivor remain)');
   });
 });
 
-test('places: a viewer sees the list with no controls, and the server still refuses', async () => {
+test('place tools: a viewer sees the history, no Edit location or other write controls, and the server still refuses', async () => {
   await withFixture(async f => {
-    const dom = await mountApp(f, 'viewer', { hash: '#/locations' });
-    await until(() => locationRows(dom).length === 2, 'list');
-    assert.match(textOf(dom.root), /view-only access/);
-    assert.equal(byAction(dom.root, 'edit-location').length + byAction(dom.root, 'merge-location').length + byAction(dom.root, 'new-location').length, 0);
+    f.db.execute("INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES (?,?,'The Harbor')", [ids.w1, ids.place1]);
+    const dom = await mountApp(f, 'viewer', { hash: placePage(ids.place1) });
+    await until(() => textOf(one(dom.root, e => e.tag === 'h1')) === 'Harbor Chapel', 'the page');
+    assert.match(textOf(dom.root), /View-only access/);
+    assert.match(textOf(dom.root), /Preaching history/);
+    assert.equal(all(dom.document.body, e => e.hasAttribute('data-place-tools')).length, 0, 'no tools anywhere');
+    for (const action of ['edit-location', 'merge-location', 'new-location', 'add-alias', 'remove-alias', 'add-preaching']) assert.equal(byAction(dom.root, action).length, 0, action);
     assert.equal((await f.call('PATCH', f.w(`/places/${ids.place1}`), 'viewer', { display_name: 'X' })).status, 403);
+    assert.equal((await f.call('POST', f.w(`/places/${ids.place1}/aliases`), 'viewer', { alias: 'X' })).status, 403);
   });
 });
 
@@ -1737,8 +1742,8 @@ test('text typed in the search box survives a result arriving and nav updates cu
     assert.equal(one(dom.root, e => e.getAttribute('id') === 'search-q').value, 'half a thought');
     assert.equal(dom.document.activeElement.getAttribute('id'), 'search-q', 'search box keeps focus');
     // Going to another page refreshes the nav current-page marker.
-    dom.go('#/locations');
-    assert.equal(textOf(one(dom.header, e => e.tag === 'a' && e.getAttribute('aria-current') === 'page')), 'Locations');
+    dom.go('#/all-sermons');
+    assert.equal(textOf(one(dom.header, e => e.tag === 'a' && e.getAttribute('aria-current') === 'page')), 'All Sermons');
   });
 });
 

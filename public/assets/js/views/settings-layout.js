@@ -1,7 +1,7 @@
 import { h } from '../dom.js';
 import { describeError } from '../api.js';
 import { LAYOUTS, LAYOUT_LABELS } from '../layout.js';
-import { LIBRARY_HREF, LOCATIONS_HREF, VIEWS, VIEW_LABELS } from '../router.js';
+import { LIBRARY_HREF, VIEWS, VIEW_LABELS } from '../router.js';
 
 const DESCRIPTIONS = {
   a: 'Navigation on the side',
@@ -49,6 +49,5 @@ export function layoutSection({ state, changeLayout, setLocationView, setHistory
       h('div', { class: 'pref-row' },
         h('span', { class: 'muted' }, 'Restore Covers for Library and Table for preaching history.'),
         h('button', { type: 'button', class: 'btn', 'data-action': 'reset-views', onclick: () => resetViews?.() }, 'Reset views'))) : null,
-    state.phase === 'ready' ? h('p', { class: 'muted' }, h('a', { href: LOCATIONS_HREF }, 'Manage locations')) : null,
     state.phase === 'no-workspace' ? h('a', { href: LIBRARY_HREF }, 'Back to workspace setup') : null);
 }

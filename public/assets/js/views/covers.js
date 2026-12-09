@@ -77,6 +77,15 @@ const LINE_ICONS = {
     ['circle', { cx: '16', cy: '13', r: '4' }],
     ['path', { d: 'm21 18-2.2-2.2' }]
   ],
+  // All Sermons: a bulleted index of every sermon.
+  allSermons: [
+    ['circle', { cx: '4.5', cy: '6', r: '1.2' }],
+    ['circle', { cx: '4.5', cy: '12', r: '1.2' }],
+    ['circle', { cx: '4.5', cy: '18', r: '1.2' }],
+    ['path', { d: 'M9 6h11' }],
+    ['path', { d: 'M9 12h11' }],
+    ['path', { d: 'M9 18h11' }]
+  ],
   panelLeftOpen: [
     ['rect', { x: '3', y: '3', width: '18', height: '18', rx: '2' }],
     ['path', { d: 'M9 3v18' }],

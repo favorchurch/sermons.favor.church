@@ -40,7 +40,7 @@ export function createApi({ fetchImpl = (...args) => fetch(...args) } = {}) {
 const FIELD_LABELS = {
   title: 'title', series_name: 'series', description: 'description', tags: 'tags', scripture_references: 'Scripture references',
   preached_on: 'date', date_precision: 'date precision', occasion: 'occasion', place_id: 'location', version_id: 'version', display_name: 'location name', city: 'city', country: 'country', cover: 'cover', name: 'name',
-  q: 'search', label: 'version name', target_place_id: 'place to merge into', target_sermon_id: 'sermon to merge into', email: 'email', role: 'role'
+  q: 'search', label: 'version name', target_place_id: 'place to merge into', target_sermon_id: 'sermon to merge into', alias: 'alias', email: 'email', role: 'role'
 };
 
 // Fixed text for the codes the Settings screens can meet. Anything unknown falls back to the status text.

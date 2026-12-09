@@ -1554,3 +1554,9 @@ html[data-layout="a"] .complete-continent, html[data-layout="c"] .complete-conti
 html[data-layout="a"] .locations-complete .complete-form .field select, html[data-layout="c"] .locations-complete .complete-form .field select,
 html[data-layout="a"] .locations-complete .complete-form .field input, html[data-layout="c"] .locations-complete .complete-form .field input { font-size: 16px; }
 html[data-layout="a"] .complete-link, html[data-layout="c"] .complete-link { border-color: var(--browse-edge); background: var(--theme-paper); color: var(--theme-text); font-size: 14px; }
+
+/* Place tools in the Edit location modal: every control is a 44 px target (the dense .btn-sm size would be 36 px), and the alias box is 16 px on a phone so it does not zoom the page. */
+html[data-layout="a"] .place-tool .btn, html[data-layout="c"] .place-tool .btn { min-height: 44px; }
+@media (max-width: 640px) {
+  html[data-layout="a"] .place-tool .alias-form .input, html[data-layout="c"] .place-tool .alias-form .input { font-size: 16px; }
+}
