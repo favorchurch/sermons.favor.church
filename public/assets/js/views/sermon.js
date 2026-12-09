@@ -12,26 +12,32 @@ import { tagEditorSection } from './tag-editor.js';
 import { ApiError, describeError } from '../api.js';
 
 function retryControl(version, ctx, statusNode) {
-  if (!canEdit(ctx.role) || version.source_type !== 'pdf' || !['failed', 'not_indexed'].includes(version.indexing_state) || !ctx.retryExtraction) return null;
-  const message = h('p', { role: 'status', class: 'hint' });
+  if (!canEdit(ctx.role) || version.source_type !== 'pdf' || !ctx.retryExtraction) return null;
+  const state = version.retryUi || (version.retryUi = { busy: false, message: '' });
+  const eligible = ['failed', 'not_indexed', 'queued'].includes(version.indexing_state);
+  if (!eligible && !state.message) return null;
+  const message = h('p', { role: 'status', class: 'hint' }, state.message);
   const button = h('button', { type: 'button', class: 'btn', 'data-action': 'retry-extraction', 'aria-label': `Retry extraction for ${version.label}` }, 'Retry extraction');
+  if (state.busy) button.setAttribute('disabled', '');
   button.addEventListener('click', async () => {
+    if (state.busy) return;
+    state.busy = true;
     button.setAttribute('disabled', '');
-    message.textContent = 'Retrying extraction…';
+    message.textContent = state.message = 'Retrying extraction…';
     try {
       const result = await ctx.retryExtraction(version.id);
       version.indexing_state = result.state;
       const status = indexingStatus(result.state);
       statusNode.textContent = status.label;
       statusNode.setAttribute('class', `pill pill-${status.tone}`);
-      if (result.state === 'failed') message.textContent = 'Extraction failed again. Please try again or replace the PDF.';
-      else { message.textContent = result.state === 'awaiting_consent' ? 'Extraction complete. Owner consent is needed to index the text.' : 'Extraction complete.'; button.remove(); }
+      if (result.state === 'failed') message.textContent = state.message = 'Extraction failed again. Try again or add a new PDF version.';
+      else { message.textContent = state.message = result.state === 'awaiting_consent' ? 'Extraction complete. Owner consent is needed to index the text.' : 'Extraction complete.'; button.remove(); }
     } catch (error) {
-      message.textContent = error instanceof ApiError && error.status === 409
+      message.textContent = state.message = error instanceof ApiError && error.status === 409
         ? 'This PDF cannot be retried in its current state. Refresh the page to see its latest status.' : describeError(error);
-    } finally { button.removeAttribute('disabled'); }
+    } finally { state.busy = false; button.removeAttribute('disabled'); ctx.renderRetry?.(); }
   });
-  return h('div', null, button, message);
+  return h('div', null, eligible ? button : null, message);
 }
 
 function versionLink(version) {

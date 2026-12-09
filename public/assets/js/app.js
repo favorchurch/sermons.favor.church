@@ -793,6 +793,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     return sermonPage({
       sermon, role: state.role, route, tags, tagActions: tags && tagActions(tags), places: state.places, libraryHref: libraryHref(state.locationFilters),
       retryExtraction: versionId => client.retryExtraction(sermon.id, versionId),
+      renderRetry: () => { if (detail?.sermon === sermon && currentRoute().id === sermon.id) render(); },
       tab: route.tab || 'details', q: route.q,
       notes: route.tab === 'notes' ? notesView(route, sermon) : null,
       edit: () => editSermonDialog({
