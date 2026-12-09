@@ -960,6 +960,11 @@ html[data-layout="c"] .search-page .search-options .segmented button { height: 4
 
 .first-run { max-width: 680px; margin: 32px auto; padding: 24px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); }
 .first-run p { line-height: 1.55; }
-.first-run .state-actions { justify-content: flex-start; }
-.first-run-places { padding-left: 24px; overflow-wrap: anywhere; }
-@media (max-width: 640px) { .first-run { margin: 0; padding: 18px; } }
+.first-run h1 { margin: 4px 0 8px; }
+.first-run .state-actions { justify-content: flex-start; margin-top: 20px; }
+.first-run .state-actions + .muted { margin-top: 12px; }
+.first-run-places { padding-left: 0; margin: 12px 0; display: grid; gap: 8px; overflow-wrap: anywhere; list-style: none; }
+.first-run-places li { display: flex; align-items: center; gap: 8px; }
+.first-run-places li .ic { flex: none; }
+.first-run-setup { display: inline-flex; align-items: center; min-height: 44px; margin-top: 4px; text-decoration: underline; }
+@media (max-width: 640px) { .first-run { margin: 16px 0 0; padding: 18px; } }

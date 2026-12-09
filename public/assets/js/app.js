@@ -14,6 +14,7 @@ import { DEFAULT_LOCATION_SORT, NO_FILTERS, NO_LOCATION_ID, emptyFallback, fallb
 import { header, workspaceBar } from './views/shell.js';
 import { hideTip } from './tooltip.js';
 import { libraryPage } from './views/library.js';
+import { lineIcon } from './views/covers.js';
 import { latestFloat } from './views/latest-float.js';
 import { locationHistoryPage } from './views/location-history.js';
 import { locationsCompletePage } from './views/locations-complete.js';
@@ -135,7 +136,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     state.fallback = fallback || emptyFallback();
   }
 
-  async function loadWorkspace() {
+  async function loadWorkspace({ firstRunOnLibrary = false } = {}) {
     state.phase = 'loading';
     detail = null;
     const current = state.workspaces.find(w => w.id === state.workspaceId);
@@ -149,7 +150,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       if (state.workspaceId !== requested) return; // the person switched workspaces while this was loading
       setLibrary(library);
       state.phase = 'ready';
-      if (canEdit(state.role) && !state.places.length && !state.items.length && !getHash() && !firstRunSeen()) {
+      if (canEdit(state.role) && !state.places.length && !state.items.length && (!getHash() || (firstRunOnLibrary && getHash() === LIBRARY_HREF)) && !firstRunSeen()) {
         replaceHash('#/welcome');
       }
       render();
@@ -281,7 +282,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     notes = null;
     placeLookup = null;
     setHash(LIBRARY_HREF);
-    loadWorkspace();
+    loadWorkspace({ firstRunOnLibrary: true });
   }
 
   const newWorkspace = () => newWorkspaceDialog({
@@ -912,12 +913,16 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       h('a', { href: hrefFor({ name: 'settings', section: 'layout' }) }, 'Layout settings'));
   }
 
+  const firstRunKey = () => `sermon-bank-first-run:${state.account?.id}:${state.workspaceId}`;
   function firstRunSeen() {
-    try { return firstRunStorage?.getItem(`sermon-bank-first-run:${state.account?.id}:${state.workspaceId}`) === 'done'; } catch { return false; }
+    try { return firstRunStorage?.getItem(firstRunKey()) === 'done'; } catch { return false; }
+  }
+  function markFirstRunDone() {
+    try { firstRunStorage?.setItem(firstRunKey(), 'done'); } catch { /* still leave the welcome */ }
   }
 
   function finishFirstRun(destination = LIBRARY_HREF) {
-    try { firstRunStorage?.setItem(`sermon-bank-first-run:${state.account?.id}:${state.workspaceId}`, 'done'); } catch { /* still leave the welcome */ }
+    markFirstRunDone();
     visit(destination);
   }
 
@@ -925,23 +930,23 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     const button = (label, action, fn, primary = false) => h('button', {
       type: 'button', class: `btn btn-touch${primary ? ' btn-primary' : ''}`, 'data-first-run-action': action, onclick: fn
     }, label);
-    const go = next => visit(next === 'welcome' ? '#/welcome' : `#/welcome?step=${next}`);
+    const go = next => visit(`#/welcome?step=${next}`);
     let body;
     if (step === 'welcome') {
       body = [h('p', null, 'Set up your workspace to begin.'),
         h('div', { class: 'state-actions' }, button('Get started', 'start', () => go('places'), true), button('Skip for now', 'skip', () => finishFirstRun()))];
     } else if (step === 'places') {
       body = [h('p', null, 'Add each church or location where you preach.'),
-        state.places.length ? h('ul', { class: 'first-run-places', 'aria-label': 'Locations added' }, ...state.places.map(place => h('li', null, place.display_name))) : h('p', { class: 'muted' }, 'No locations added yet.'),
+        state.places.length ? h('ul', { class: 'first-run-places', 'aria-label': 'Locations added' }, ...state.places.map(place => h('li', null, lineIcon('pin', 16), h('span', null, place.display_name)))) : h('p', { class: 'muted' }, 'No locations added yet.'),
         h('div', { class: 'state-actions' }, button('Add location', 'add-location', () => openLocationDialog(), !state.places.length), button('Continue', 'continue', () => go('next'), state.places.length > 0), button('Skip for now', 'skip', () => finishFirstRun()))];
     } else {
       body = [h('p', null, 'Add one now, import a CSV, or go to the Library.'),
         h('div', { class: 'state-actions' }, button('Add one sermon', 'sermon', () => {
-          try { firstRunStorage?.setItem(`sermon-bank-first-run:${state.account?.id}:${state.workspaceId}`, 'done'); } catch {}
+          markFirstRunDone();
           replaceHash(LIBRARY_HREF); render(); openNewSermon();
         }, true),
           button('Import a CSV', 'import', () => finishFirstRun('#/settings/import')),
-          button('Go to Library', 'skip', () => finishFirstRun())),
+          button('Go to Library', 'library', () => finishFirstRun())),
         h('p', { class: 'muted' }, 'Google Docs import is coming soon.')];
     }
     return h('section', { class: 'first-run', 'data-first-run': step },
