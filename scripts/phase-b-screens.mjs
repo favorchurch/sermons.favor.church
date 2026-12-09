@@ -2,6 +2,9 @@
 // PART is "screens" (Phase B feature states from the theme preview on :18769) or "splash" (before from the preview on :18770 at main 852e122, after from staging).
 const fs = await import('node:fs/promises');
 const root = '/Users/rico/.local/state/auto-office/worktrees/ca03a333/T9';
+// Screenshots are evidence for Rico's sign-off and are never committed: they go outside the repository.
+const shots = '/Users/rico/.claude/skills/rico-mode/state/evidence/sermons-phase-b';
+await fs.mkdir(shots, {recursive:true});
 const names = ['nav-all-sermons-selected','place-page-owner','place-tools-modal','place-tools-aliases-expanded','place-tools-merge-expanded','location-merge-preview','all-sermons-list','all-sermons-timeline-tag','tag-editor-default','search-scope-everything','search-scope-places','search-scope-sermons','search-scope-note-text','search-snippet-middle','people-pending-list','people-invite-copy-link','delete-confirm','trash-list','pdf-retry-owner','import-start-owner','import-review-owner','first-run-welcome','first-run-places','first-run-next'];
 const doc = await fs.readFile(`${root}/docs/qa/visual-states.md`, 'utf8');
 const lines = new Map(doc.split('\n').filter(line => line.includes(' = navigate ')).map(line => [line.split(' = ')[0], line.split(' = ')[1]]));
@@ -27,7 +30,7 @@ try {
         if (step.startsWith('navigate ')) await page.goto(`http://127.0.0.1:18769${step.slice(9)}`);
         else if (step.startsWith('wait ')) await page.waitForSelector(step.slice(5), {state:'visible', timeout:15000});
         else if (step.startsWith('click ')) {
-          if (name === 'nav-all-sermons-selected') await page.screenshot({path:`${root}/docs/qa/phase-b/nav-library-before-${width}.png`, clip:navClip});
+          if (name === 'nav-all-sermons-selected') await page.screenshot({path:`${shots}/nav-library-before-${width}.png`, clip:navClip});
           await page.evaluate(selector => document.querySelector(selector)?.scrollIntoView({block:'center'}), step.slice(6));
           await page.click(step.slice(6));
           await page.evaluate(async () => {
@@ -52,16 +55,16 @@ try {
         await Promise.all(dialogAnimations().map(a => a.finished.catch(() => {})));
         await new Promise(resolve => requestAnimationFrame(resolve));
       });
-      await page.screenshot({path:`${root}/docs/qa/phase-b/${name}-${width}.png`, fullPage:!name.startsWith('place-tools-') && name !== 'delete-confirm' && name !== 'location-merge-preview' && name !== 'nav-all-sermons-selected', ...(name === 'nav-all-sermons-selected' ? {clip:navClip} : {})});
+      await page.screenshot({path:`${shots}/${name}-${width}.png`, fullPage:!name.startsWith('place-tools-') && name !== 'delete-confirm' && name !== 'location-merge-preview' && name !== 'nav-all-sermons-selected', ...(name === 'nav-all-sermons-selected' ? {clip:navClip} : {})});
       if (name === 'place-tools-modal') {
         await page.evaluate(() => document.querySelector('[data-place-tools]')?.scrollTo(0, 100000));
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
-        await page.screenshot({path:`${root}/docs/qa/phase-b/${name}-lower-${width}.png`});
+        await page.screenshot({path:`${shots}/${name}-lower-${width}.png`});
       }
       if (name === 'delete-confirm') {
         await page.evaluate(() => document.querySelector('[data-dialog=edit-sermon]')?.scrollTo(0, 0));
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
-        await page.screenshot({path:`${root}/docs/qa/phase-b/delete-confirm-top-${width}.png`});
+        await page.screenshot({path:`${shots}/delete-confirm-top-${width}.png`});
       }
       if (name === 'import-review-owner') {
         // Every row's Confirm permission and Ignore buttons must be on screen and the topmost element at their centre, with no scrolling.
@@ -79,11 +82,11 @@ try {
       if (name === 'all-sermons-list') {
         const open = async () => { await page.evaluate(() => { document.querySelector('.all-compact-filter:not([open]) summary')?.click(); window.scrollTo(0, 0); }); await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve))); };
         await open();
-        await page.screenshot({path:`${root}/docs/qa/phase-b/all-sermons-sort-filter-${width}.png`});
+        await page.screenshot({path:`${shots}/all-sermons-sort-filter-${width}.png`});
         await page.click('[data-all-view=timeline]');
         await page.waitForSelector('.timeline', {state:'visible', timeout:15000});
         await open();
-        await page.screenshot({path:`${root}/docs/qa/phase-b/all-sermons-timeline-sort-filter-${width}.png`});
+        await page.screenshot({path:`${shots}/all-sermons-timeline-sort-filter-${width}.png`});
         await page.evaluate(() => document.querySelector('.all-compact-filter[open] summary')?.click());
         await page.click('[data-all-view=list]');
         await page.waitForSelector('[data-sermon-row]', {state:'visible', timeout:15000});
@@ -117,8 +120,8 @@ try {
         await new Promise(resolve => requestAnimationFrame(resolve));
       }, variant);
       const filename = `logo-splash-${variant}-${width}.png`;
-      await page.screenshot({path:`${root}/docs/qa/phase-b/${filename}`});
-      await fs.copyFile(`${root}/docs/qa/phase-b/${filename}`, `${evidence}/${filename}`);
+      await page.screenshot({path:`${shots}/${filename}`});
+      await fs.copyFile(`${shots}/${filename}`, `${evidence}/${filename}`);
       console.log(`captured ${filename}`);
     }
   }
