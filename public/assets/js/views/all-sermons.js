@@ -8,7 +8,7 @@ import { describeError } from '../api.js';
 import { formatWhenShort, plural } from '../format.js';
 import { canEdit } from '../permissions.js';
 import {
-  GROUPINGS, LIST_SORTS, filterEntries, filterRows, filterSummary, lastPreachedText, listSummary, nextSort, preachedAgainText, tagNames,
+  GROUPINGS, LIST_SORTS, filterEntries, filterRows, filterSummary, groupingNote, lastPreachedText, listSummary, nextSort, preachedAgainText, tagNames,
   timelineSections, timelineSummary, timesPreachedText
 } from '../all-sermons-model.js';
 import { lineIcon } from './covers.js';
@@ -248,7 +248,7 @@ export function allSermonsPage(ctx) {
   const active = new Set(state.tags.map(tag => tag.id));
   const summary = data ? (state.view === 'list' ? listSummary(data, state.tags) : timelineSummary(data, state.tags)) : 'Loading\u2026';
   const note = data && state.view === 'timeline'
-    ? h('p', { class: 'grouping-note', 'data-grouping-note': '', 'data-default': state.grouping === 'default' ? '' : null }, `Grouped by ${data.grouping}.`,
+    ? h('p', { class: 'grouping-note', 'data-grouping-note': '', 'data-default': state.grouping === 'default' ? '' : null }, groupingNote(data),
       state.grouping !== 'default' ? [' ', h('button', { type: 'button', class: 'btn btn-quiet btn-sm btn-touch', 'data-action': 'use-default-grouping', onclick: () => ctx.setGrouping('default') }, 'Use default')] : null)
     : null;
 

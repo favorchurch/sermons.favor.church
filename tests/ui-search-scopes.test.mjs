@@ -122,9 +122,9 @@ const byAttr = (dom, attr, value) => one(dom.root, e => e.getAttribute(attr) ===
 
 // ---------------------------------------------------------------- scope chips
 
-test('the Search page has four scope chips, Places, Sermons, Note text and Everything, and Everything is the default', () => withFixture(async f => {
+test('the Search page has four scope chips, Locations, Sermons, Note text and Everything, and Everything is the default', () => withFixture(async f => {
   const dom = await mountApp(f, 'owner', { hash: '#/search' });
-  assert.deepEqual(chips(dom).map(e => [e.getAttribute('data-scope'), textOf(e).trim()]), [['places', 'Places'], ['sermons', 'Sermons'], ['note_text', 'Note text'], ['everything', 'Everything']]);
+  assert.deepEqual(chips(dom).map(e => [e.getAttribute('data-scope'), textOf(e).trim()]), [['places', 'Locations'], ['sermons', 'Sermons'], ['note_text', 'Note text'], ['everything', 'Everything']]);
   assert.deepEqual(SCOPES.map(([key]) => key), ['places', 'sermons', 'note_text', 'everything']);
   assert.deepEqual(pressed(dom), ['everything']);
   assert.equal(one(dom.root, e => e.getAttribute('role') === 'group' && e.getAttribute('aria-label') === 'Search in').children.length, 4);

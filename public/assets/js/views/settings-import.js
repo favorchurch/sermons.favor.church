@@ -138,7 +138,7 @@ function reviewPanel(ctx, batchId) {
       title: 'Roll back this row?',
       body: [
         `This removes the sermon and preaching created from row ${row.source_row}, but only if nobody has edited or used them since.`,
-        'If they have changed, nothing is deleted and the row is marked as blocked for manual review. A place that already existed is never removed.'
+        'If they have changed, nothing is deleted and the row is marked as blocked for manual review. A location that already existed is never removed.'
       ],
       confirmLabel: 'Roll back', danger: true,
       save: async () => { outcome = await client.rollbackRow(batchId, row.id); },

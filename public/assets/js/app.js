@@ -575,7 +575,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       if (found?.id && found.id !== id) {
         placeLookup = null;
         if (currentRoute().id === id) {
-          toast(`That place was merged. Showing “${found.display_name}”.`);
+          toast(`That location was merged. Showing “${found.display_name}”.`);
           redirect(locationHref(found.id));
         }
       } else if (state.places.some(p => p.id === id)) placeLookup = null;

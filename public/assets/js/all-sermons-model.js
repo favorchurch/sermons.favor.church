@@ -137,7 +137,8 @@ export function timelineSummary(data, tags) {
   return tags.length ? `${count} of sermons with ${tags.length === 1 ? 'the tag' : 'all of the tags'} ${tagNames(tags)}, newest first` : `${count}, newest first`;
 }
 
-export function groupingNote(data, saved) {
+/** The timeline's one-line note. It names the grouping only: no counts, so it never disagrees with a filtered list. */
+export function groupingNote(data) {
   const label = GROUPINGS.find(([key]) => key === data.grouping)?.[1].toLowerCase() ?? data.grouping;
-  return saved === 'default' ? `Grouped by ${label}, the default for ${plural(data.total_preachings, 'preaching')}.` : `Grouped by ${label}, your choice.`;
+  return `Grouped by ${label}.`;
 }

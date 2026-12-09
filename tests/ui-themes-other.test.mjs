@@ -249,7 +249,7 @@ test('A and C add a subtitle and book art to the idle search page and nothing el
       const art = all(page, e => e.hasClass('search-art'));
       if (THEMED.includes(layout)) {
         assert.equal(subtitle.length, 1, layout);
-        assert.equal(textOf(subtitle[0]), 'Find locations, sermons by Scripture passage metadata, or words inside indexed notes.');
+        assert.equal(textOf(subtitle[0]), 'Find locations, sermons by title, Scripture or tag, or words inside your notes.');
         assert.equal(subtitle[0].parent.children[0].tag, 'h1', 'the subtitle follows the page heading');
         assert.equal(art.length, 1, layout);
         const [image] = art;

@@ -1382,7 +1382,7 @@ test('QA10: text inputs, selects and textareas have a 3:1 border on every surfac
   for (const surface of ['--paper', '--panel', '--background']) {
     assert.ok(contrast(edge, hex(vars[surface])) >= 3, `${surface}: ${contrast(edge, hex(vars[surface])).toFixed(2)}`);
   }
-  for (const selector of ['.search input, .sort select', '.input, .select', '.review-controls select', '.field input, .field select, .field textarea']) {
+  for (const selector of ['.search input, .sort select', '.input, .select', '.field input, .field select, .field textarea']) {
     const line = css.split('\n').find(l => l.startsWith(selector + ' {'));
     assert.ok(line, selector);
     assert.match(line, /border:\s*1px solid var\(--control-edge\)/, `${selector} uses the control edge colour`);

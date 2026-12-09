@@ -817,7 +817,7 @@ test('Workspace section shows the workspace, the role, and what each role can do
     const rows = all(dom.root, e => e.tag === 'tr' && e.parent.tag === 'tbody').map(tr => all(tr, e => e.tag === 'th' || e.tag === 'td').map(textOf));
     assert.deepEqual(rows, [
       ['View, search and download', 'Yes', 'Yes', 'Yes', 'Yes'],
-      ['Add and edit sermons, places and PDFs', 'Yes', 'Yes', 'Yes', '—'],
+      ['Add and edit sermons, locations and PDFs', 'Yes', 'Yes', 'Yes', '—'],
       ['Delete sermons and restore them from Trash', 'Yes', 'Yes', 'Yes', '—'],
       ['Invite people and change roles', 'Yes', 'Yes', '—', '—'],
       ['Review imports', 'Yes', 'Yes', 'Yes', '—'],

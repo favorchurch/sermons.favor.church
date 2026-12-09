@@ -391,9 +391,8 @@ test('a date known only to the year or month gets its own heading under a finer 
 test('model: a sermon with preachings but no usable date is not "No preachings yet", and the grouping note says whose choice it is', () => {
   assert.equal(model.lastPreachedText({ times_preached: 1, last_preached_on: null, last_date_precision: null }), 'Date unknown');
   assert.equal(model.lastPreachedText({ times_preached: 0, last_preached_on: null, last_date_precision: null }), 'No preachings yet');
-  assert.match(model.groupingNote({ grouping: 'year', total_preachings: 39 }, 'year'), /^Grouped by year, your choice\./, 'a saved choice equal to the default is still a choice');
-  assert.match(model.groupingNote({ grouping: 'week', total_preachings: 201 }, 'default'), /^Grouped by week, the default for 201 preachings\./);
-  assert.match(model.groupingNote({ grouping: 'month', total_preachings: 201 }, 'month'), /^Grouped by month, your choice\./, 'month saved at 201, where the default is week');
+  assert.equal(model.groupingNote({ grouping: 'year', total_preachings: 39 }), 'Grouped by year.');
+  assert.equal(model.groupingNote({ grouping: 'week', total_preachings: 201 }), 'Grouped by week.', 'no "default for N" wording and no count');
 });
 
 test('model: group labels, sections in the order sent, sort choices and the tag sentence', () => {
