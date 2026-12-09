@@ -149,8 +149,20 @@ test('the splash gives way to the page once the account has loaded: no splash is
   }
 });
 
+test('the splash rules are unscoped and live only in app.css, so the boot HTML and Original both get them', () => {
+  // The boot HTML has no data-layout until main.js runs, and theme selectors must be layout-scoped, so the base rules cannot be in themes/.
+  assert.doesNotMatch(/<html[^>]*>/.exec(read('public/index.html'))[0], /data-layout/, 'the boot HTML has no layout yet');
+  const css = read('public/assets/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const box = rules(css).find(r => selectorsOf(r).includes('.splash'));
+  assert.ok(box, 'app.css styles the boot splash');
+  assert.doesNotMatch(box.selector, /data-layout/, 'the box rule has no layout scope');
+  for (const themeFile of ['browse.css', 'layout.css', 'other.css']) {
+    assert.doesNotMatch(read('public/assets/themes/' + themeFile).replace(/\/\*[\s\S]*?\*\//g, ''), /splash/, themeFile + ' does not style the splash');
+  }
+});
+
 test('the splash box is one fixed box centred on the viewport, takes no pointer events and uses no colour of its own', () => {
-  const css = read('public/assets/themes/browse.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = read('public/assets/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
   const box = rules(css).find(r => selectorsOf(r).includes('.splash'));
   assert.ok(box, 'one rule styles the boot splash');
   assert.ok(selectorsOf(box).includes('.state-splash'), 'the library loading state uses the same rule');
@@ -166,7 +178,7 @@ test('the splash box is one fixed box centred on the viewport, takes no pointer 
 });
 
 test('the splash motion is declared only under prefers-reduced-motion: no-preference, and the reduce block turns it off', () => {
-  const css = read('public/assets/themes/browse.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = read('public/assets/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
   const animated = rules(css).filter(r => selectorsOf(r).includes('.splash-logo') && /animation\s*:/.test(r.body));
   assert.ok(animated.length >= 1, 'the logo animates');
   for (const r of animated) {

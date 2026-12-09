@@ -224,6 +224,32 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
    --browse-skeleton is scoped to layouts A and C, so its value is repeated here for Original. */
 .skeleton-card { height: 250px; border-radius: var(--radius); background: #cbd8c7; animation: skelPulse 1.5s ease-in-out infinite; }
 
+/* Loading splash (T10). The boot HTML's .splash and the library loading state's .state-splash are one fixed box with the
+   logo centred on the viewport, so nothing in the flow moves when the app replaces the boot screen. These rules are not
+   layout-scoped on purpose: the boot HTML has no data-layout until main.js runs, and Original has no layout rules. The box
+   takes no pointer events. The logo is the app icon, and its colours are the icon's own. */
+.splash, .state-splash {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  max-width: none;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.splash-logo { display: block; width: 64px; height: 64px; }
+@media (prefers-reduced-motion: no-preference) {
+  .splash-logo { animation: splashPulse 2.4s ease-in-out infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash-logo { animation: none; }
+}
+@keyframes splashPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.05); }
+}
+
 /* Dialogs and forms */
 .dialog { --dialog-pad: 24px; width: min(600px, calc(100vw - 24px)); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); border: 0; border-radius: 18px; padding: var(--dialog-pad); box-shadow: 0 25px 90px #101e1844; color: var(--ink); background: #fff; overflow-y: auto; scroll-padding-bottom: 120px; animation: dialogIn .2s ease-out; }
 .dialog::backdrop { background: #16251bb3; backdrop-filter: blur(3px); }

@@ -1407,7 +1407,9 @@ test('QA5/QA8/QA9: phones keep 2-col location covers, compact icon top bar, stac
 
 test('QA13: phones render compact icon-only top bar and Library/Location history keep actions reachable', async () => {
   const css = read(join(publicDir, 'assets/app.css'));
-  const phone = css.slice(css.lastIndexOf('@media (max-width: 720px)'), css.indexOf('@media (prefers-reduced-motion'));
+  // The phone block runs to the next reduced-motion block after it. The splash's own reduced-motion rule sits earlier in app.css (T10).
+  const phoneStart = css.lastIndexOf('@media (max-width: 720px)');
+  const phone = css.slice(phoneStart, css.indexOf('@media (prefers-reduced-motion', phoneStart));
   assert.match(phone, /\.main-nav \.nav-icon-link\s*\{\s*width:\s*44px;\s*height:\s*44px;/, 'compact icon buttons are 44px touch targets in the mobile top bar');
   assert.match(phone, /\.header-inner\s*\{[^}]*flex-wrap:\s*wrap;/, 'the Original header wraps to a second row instead of widening the page');
   assert.doesNotMatch(phone, /\.who\s*\{[^}]*display:\s*inline/, 'the who label stays hidden on phones');
