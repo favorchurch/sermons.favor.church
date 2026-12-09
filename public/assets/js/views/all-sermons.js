@@ -44,7 +44,7 @@ function sortHeader(label, key, ctx) {
   const on = current === key;
   return h('th', { scope: 'col', 'aria-sort': on ? (ctx.state.dir === 'asc' ? 'ascending' : 'descending') : null },
     h('button', {
-      type: 'button', class: 'th-sort', 'data-sort': key, onclick: () => ctx.setSort(nextSort({ sort: current, dir: ctx.state.dir }, key))
+      type: 'button', class: 'th-sort', 'data-sort': key, 'data-focus-key': 'sort-' + key, onclick: () => ctx.setSort(nextSort({ sort: current, dir: ctx.state.dir }, key))
     }, label, on ? h('span', { class: 'sort-mark', 'aria-hidden': 'true' }, ctx.state.dir === 'asc' ? ' \u2191' : ' \u2193') : null));
 }
 

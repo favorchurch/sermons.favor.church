@@ -553,4 +553,9 @@ test('allSermonsView, allSermonsSort and allSermonsGrouping: the account holds o
   assert.equal(prefs.get('allSermonsView'), undefined);
   assert.equal(prefs.get('allSermonsSort'), undefined);
   assert.equal(prefs.get('allSermonsGrouping'), 'week');
+  // Every choice the page offers survives the device store.
+  for (const [key, values] of [['allSermonsView', ['list', 'timeline']], ['allSermonsGrouping', ['default', 'year', 'month', 'week']],
+    ['allSermonsSort', ['last_preached', 'title', 'scripture', 'times_preached', 'created'].flatMap(sort => [sort + ':asc', sort + ':desc'])]]) {
+    for (const value of values) assert.equal(createPrefs({ storage: memoryStorage({ values: { [key]: value } }), api: fakeApi() }).get(key), value, key + ' ' + value);
+  }
 }));

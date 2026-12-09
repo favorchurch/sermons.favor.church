@@ -138,7 +138,8 @@ test('the list is one row per sermon with title, scripture, times preached, loca
   assert.equal(flat(beta), 'Beta Grace Romans 5:20 2× 2 times Harbor Chapel grace Jun 1, 2025');
   assert.deepEqual(all(beta, e => e.hasAttribute('data-tag-chip')).map(e => e.getAttribute('data-tag-chip')), ['grace'], 'the hidden tag never shows');
   const delta = rows(dom)[3];
-  assert.match(textOf(delta), /No preachings yet/);
+  assert.match(textOf(delta), /Date unknown/, 'one preaching, no usable date: not "No preachings yet"');
+  assert.doesNotMatch(textOf(delta), /No preachings yet/);
   assert.equal(all(rows(dom)[2], e => e.hasAttribute('data-tag-chip')).length, 2, 'an accepted tag shows beside a manual one');
   assert.ok(!all(dom.root, e => e.hasClass('pill-warn')).length, 'no archived pill while archived sermons are left out');
 }));
@@ -166,6 +167,16 @@ test('sort: each column and the Sort control order the rows, a second choice rev
   await order('last_preached', () => header('last_preached').dispatch('click'), [1, 2, 3, 4], 'oldest first puts the undated sermon last too');
   assert.equal(byAttr(dom, 'id', 'all-sermons-sort').value, 'last_preached');
   assert.equal((await account(f, 'owner')).prefs.allSermonsSort, 'last_preached:asc', 'the sort is saved to the account');
+  // The controls show what is applied, after a header click and after the Sort select (they are rebuilt on every change).
+  await order('title', () => header('title').dispatch('click'), [1, 2, 4, 3], 'Title again');
+  const selected = () => byAttr(dom, 'id', 'all-sermons-sort');
+  assert.equal(selected().value, 'title', 'the select follows a header click');
+  assert.match(byAttr(dom, 'data-action', 'sort-direction').getAttribute('aria-label'), /^Sorted title, ascending\./);
+  await order('title', () => header('title').dispatch('click'), [3, 4, 2, 1], 'Title reversed');
+  assert.match(byAttr(dom, 'data-action', 'sort-direction').getAttribute('aria-label'), /^Sorted title, descending\./, 'the button names the direction that is applied');
+  assert.equal(one(dom.root, e => e.tag === 'th' && e.hasAttribute('aria-sort')).getAttribute('aria-sort'), 'descending');
+  await order('scripture', () => chooseSort(dom, 'scripture'), [1, 3, 2, 4], 'Scripture from the select');
+  assert.equal(selected().value, 'scripture', 'the select shows the choice after it re-renders');
 }));
 
 test('a saved sort and view come back on the next load', () => withFixture(async f => {
@@ -281,11 +292,19 @@ test('archived sermons follow the Include archived switch, with and without a ta
   seed(f);
   const dom = await mountApp(f, 'owner');
   await ready(dom, 4);
+  assert.ok(!byAttr(dom, 'id', 'include-archived').hasAttribute('checked'), 'off on first load');
   const toggle = byAttr(dom, 'id', 'include-archived');
   toggle.checked = true;
   toggle.dispatch('change');
   await ready(dom, 5);
   assert.match(lastCall(dom, 'all-sermons?'), /archived=include/);
+  assert.ok(byAttr(dom, 'id', 'include-archived').hasAttribute('checked'), 'the rebuilt switch shows on');
+  // The same switch as the Library's: going there and back keeps it on and the Library lists the archived sermon too.
+  dom.go('#/library');
+  await until(() => all(dom.root, e => e.getAttribute('id') === 'include-archived').length === 1 && byAttr(dom, 'id', 'include-archived').hasAttribute('checked'), 'the Library shows the same switch on');
+  dom.go('#/all-sermons');
+  await ready(dom, 5);
+  assert.ok(byAttr(dom, 'id', 'include-archived').hasAttribute('checked'));
   assert.deepEqual(rowTitles(dom), TITLES([3, 2, 1, 5, 4]));
   assert.equal(all(dom.root, e => e.hasClass('pill-warn')).length, 1, 'the archived sermon is marked');
   assert.equal(summary(dom), '5 sermons · 6 preachings'.replace('6', '7'));
@@ -358,6 +377,14 @@ test('a date known only to the year or month gets its own heading under a finer 
   await until(() => headings(dom).includes('Week 5, 2026'), 'week headings');
   assert.deepEqual(headings(dom).slice(0, 4), ['Week 5, 2026', 'Week 22, 2025', 'Week 10, 2025', 'Week 1, 2024']);
 }));
+
+test('model: a sermon with preachings but no usable date is not "No preachings yet", and the grouping note says whose choice it is', () => {
+  assert.equal(model.lastPreachedText({ times_preached: 1, last_preached_on: null, last_date_precision: null }), 'Date unknown');
+  assert.equal(model.lastPreachedText({ times_preached: 0, last_preached_on: null, last_date_precision: null }), 'No preachings yet');
+  assert.match(model.groupingNote({ grouping: 'year', total_preachings: 39 }, 'year'), /^Grouped by year, your choice\./, 'a saved choice equal to the default is still a choice');
+  assert.match(model.groupingNote({ grouping: 'week', total_preachings: 201 }, 'default'), /^Grouped by week, the default for 201 preachings\./);
+  assert.match(model.groupingNote({ grouping: 'month', total_preachings: 201 }, 'month'), /^Grouped by month, your choice\./, 'month saved at 201, where the default is week');
+});
 
 test('model: group labels, sections in the order sent, sort choices and the tag sentence', () => {
   assert.equal(model.groupLabel('2025', 'year'), '2025');
@@ -504,17 +531,43 @@ test('a failed load shows an error with Try again, and a cut list says how many 
   assert.match(textOf(one(dom.root, e => e.hasAttribute('data-truncated'))), /Showing the first 5,000 sermons\. Choose a tag to narrow the list\./);
 }));
 
-test('switching workspace drops the tag filter and the answer', () => withFixture(async f => {
+test('a sort header keeps keyboard focus through the reload it causes, and Clear tags moves focus to the tag bar', () => withFixture(async f => {
   seed(f);
+  const dom = await mountApp(f, 'owner');
+  await ready(dom, 4);
+  const header = byAttr(dom, 'data-sort', 'title');
+  header.focus();
+  header.dispatch('click');
+  await until(() => lastCall(dom, 'all-sermons?')?.includes('sort=title') && rowTitles(dom).join() === TITLES([1, 2, 4, 3]).join(), 'sorted by title');
+  assert.equal(dom.document.activeElement?.getAttribute('data-focus-key'), 'sort-title', 'focus is back on the header that was pressed, not on the page heading');
+
+  chipsNamed(dom, 'grace')[0].dispatch('click');
+  await ready(dom, 2);
+  byAttr(dom, 'data-action', 'clear-tags').dispatch('click');
+  await ready(dom, 4);
+  assert.equal(dom.document.activeElement?.getAttribute('id'), 'all-sermons-tags');
+}));
+
+test('switching workspace drops the tag filter and the answer, and Include archived goes off', () => withFixture(async f => {
+  seed(f);
+  f.db.execute('INSERT INTO workspace_memberships(workspace_id,account_id,role,accepted_at) VALUES (?,?,?,CURRENT_TIMESTAMP)', [ids.w2, ids.owner, 'owner']);
   const dom = await mountApp(f, 'owner');
   await ready(dom, 4);
   chipsNamed(dom, 'grace')[0].dispatch('click');
   await ready(dom, 2);
-  dom.app.state.allSermons.tags = [];
-  dom.go('#/library');
+  const archived = byAttr(dom, 'id', 'include-archived');
+  archived.checked = true;
+  archived.dispatch('change');
+  await ready(dom, 3);
+  const before = dom.calls.length;
+  one(dom.header, e => e.tag === 'button' && textOf(e).startsWith('Private Beta')).dispatch('click');
   dom.go('#/all-sermons');
-  await ready(dom, 4);
-  assert.deepEqual(activeTags(dom), []);
+  await until(() => dom.calls.slice(before).some(call => call.includes('all-sermons?') && call.includes(ids.w2)), 'the other workspace is asked');
+  const asked = dom.calls.slice(before).filter(call => call.includes('all-sermons?') && call.includes(ids.w2));
+  assert.ok(asked.every(call => !call.includes('tag_id') && !call.includes('archived=include')), 'neither the tag nor Include archived follows the person to another workspace');
+  await until(() => rows(dom).length === 1 && activeTags(dom).length === 0, 'the other workspace shows its own sermon, unfiltered');
+  assert.ok(!byAttr(dom, 'id', 'include-archived').hasAttribute('checked'), 'the switch shows off');
+  assert.deepEqual(rowTitles(dom), ['Beta Secret Sermon']);
 }));
 
 test('phone and keyboard rules in the style sheets: 16px sort select, no hidden sort headers to Tab to, full-size arrow, inner focus ring', () => {

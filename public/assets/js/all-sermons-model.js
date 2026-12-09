@@ -82,7 +82,10 @@ export function timelineSections(entries, grouping) {
   return sections;
 }
 
-export const lastPreachedText = row => (row.last_preached_on ? formatWhenShort(row.last_preached_on, row.last_date_precision) : 'No preachings yet');
+/** A sermon with preachings but no usable date says so; "No preachings yet" is only for one that has none. */
+export const lastPreachedText = row => (row.last_preached_on
+  ? formatWhenShort(row.last_preached_on, row.last_date_precision)
+  : (row.times_preached > 0 ? 'Date unknown' : 'No preachings yet'));
 export const timesPreachedText = row => `${row.times_preached}\u00d7`;
 export const preachedAgainText = entry => (entry.repreach ? `Preached again #${entry.preaching_number}` : null);
 

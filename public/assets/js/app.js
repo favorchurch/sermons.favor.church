@@ -584,6 +584,8 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   function loadAllSermons() {
     const { view, sort, dir, grouping, tags } = state.allSermons;
     const run = allSermons = { key: allSermonsKey(), phase: 'loading' };
+    // A sort header is rebuilt with the results, so focus on one goes to the heading unless it is put back when the answer lands.
+    const focusKey = document.activeElement?.getAttribute?.('data-focus-key');
     const archived = state.includeArchived;
     const request = view === 'list' ? client.loadAllSermons({ sort, dir, archived, tags }) : client.loadTimeline({ grouping, archived, tags });
     request.then(
@@ -594,6 +596,9 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       if (allSermons !== run || currentRoute().name !== 'all-sermons') return;
       announce(run.phase === 'ready' ? (view === 'list' ? listSummary(run.data, tags) : timelineSummary(run.data, tags)) : describeError(run.error));
       render();
+      // Only when focus fell back to the heading or the page: a control the person moved to meanwhile keeps it.
+      const now = document.activeElement;
+      if (focusKey?.startsWith('sort-') && (!now || now === document.body || now.getAttribute('id') === 'page-title')) root.querySelector(`[data-focus-key="${focusKey}"]`)?.focus();
     });
   }
 
