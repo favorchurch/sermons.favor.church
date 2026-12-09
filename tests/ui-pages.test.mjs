@@ -564,7 +564,7 @@ test('search groups by location and separates Sermon metadata from Found in note
     assert.match(textOf(notes[0]), /Alpha Hope Sermon/);
     assert.match(textOf(notes[0]), /Original Alpha/);
     assert.match(textOf(notes[0]), /Google Doc/);
-    assert.match(textOf(notes[0]), /2 matches/);
+    assert.match(textOf(notes[0]), /2\u00a0matches/, 'a count keeps its words together');
     const marks = all(notes[0], e => e.tag === 'mark').map(textOf);
     assert.ok(marks.length >= 1 && marks.every(m => /John 3:16|Jn 3:16/.test(m)), `marks: ${marks}`);
     assert.match(textOf(one(notes[0], e => e.hasClass('excerpt'))), /God so loved the world/);
@@ -578,7 +578,7 @@ test('search groups by location and separates Sermon metadata from Found in note
     assert.match(noteLink, /from=search/);
     assert.match(noteLink, /sq=John\+3%3A16/);
     // Location + date list is shown on the hit.
-    assert.match(textOf(one(harbor, e => e.hasClass('occurrence-list'))), /Harbor Chapel.*Mar 9, 2025/);
+    assert.match(textOf(one(harbor, e => e.hasClass('occurrence-list'))), /Harbor Chapel.*Mar\u00a09,\u00a02025/);
   });
 });
 
@@ -736,7 +736,7 @@ test('Find in notes lists matched, not in notes and not searchable versions', as
     const byLabel = Object.fromEntries(all(dom.root, e => e.hasClass('version-result')).map(li => [textOf(one(li, e => e.tag === 'strong')), li]));
     assert.equal(byLabel['Original Alpha'].getAttribute('data-status'), 'matched');
     assert.match(textOf(byLabel['Original Alpha']), /Found in notes/);
-    assert.match(textOf(byLabel['Original Alpha']), /2 matches/);
+    assert.match(textOf(byLabel['Original Alpha']), /2\u00a0matches/);
     assert.ok(all(byLabel['Original Alpha'], e => e.tag === 'mark').length >= 1);
     assert.equal(byLabel['Indexed miss'].getAttribute('data-status'), 'not_in_notes');
     assert.match(textOf(byLabel['Indexed miss']), /notes do not contain it/);
@@ -2025,7 +2025,7 @@ test('search lists every location and date of a sermon, newest first, under each
     const text = textOf(list);
     assert.match(text, /Harbor Chapel/);
     assert.match(text, /Annex Hall/, 'every location the sermon was preached at is listed');
-    assert.ok(/Jun(e)? 1, 2025/.test(text) && /Mar(ch)? 9, 2025/.test(text) && /Feb(ruary)? 2, 2024/.test(text), 'every date is listed');
-    assert.ok(text.search(/Jun(e)? 1, 2025/) < text.search(/Mar(ch)? 9, 2025/), 'newest first within a location');
+    assert.ok(/Jun(e)?\u00a01,\u00a02025/.test(text) && /Mar(ch)?\u00a09,\u00a02025/.test(text) && /Feb(ruary)?\u00a02,\u00a02024/.test(text), 'every date is listed, each on one line');
+    assert.ok(text.search(/Jun(e)?\u00a01,\u00a02025/) < text.search(/Mar(ch)?\u00a09,\u00a02025/), 'newest first within a location');
   });
 });

@@ -37,6 +37,9 @@ const errorBox = (error, retry) => h('div', { class: 'inline-error', role: 'aler
   h('p', null, `Search could not run. ${describeError(error)}`),
   retry ? h('button', { type: 'button', class: 'btn', onclick: retry }, 'Try again') : null);
 
+/** A count or date that must stay on one line: a wrapped line breaks between items, never inside "1 match" or "Sep 20, 2026". */
+const nowrap = text => String(text).replace(/ /g, '\u00a0');
+
 function searchReturnFor(route) {
   return { q: route.q, scope: route.scope, archived: route.archived };
 }
@@ -50,7 +53,7 @@ function occurrencesList(sermonId, occasions, route, toNotes) {
       const href = toNotes
         ? notesHref(sermonId, route.q, { loc: entry.placeId, from: 'search', searchReturn })
         : sermonHref(sermonId, { loc: entry.placeId, from: 'search', searchReturn });
-      const dateStr = entry.occasions.map(o => formatWhenShort(o.preached_on, o.date_precision)).join(', ');
+      const dateStr = entry.occasions.map(o => nowrap(formatWhenShort(o.preached_on, o.date_precision))).join(', ');
       return h('li', { class: 'occurrence-item' },
         lineIcon('pin', 14),
         // Link and dates are one run of text, so a wrapped line can only end with the separator, never start with it.
@@ -88,7 +91,7 @@ function resultItem({ sermonId, sermon, notes }, placeId, route) {
         // One run of text beside the pill, so a wrapped line can only end with a separator, never start with one.
         h('span', { class: 'result-meta-text' },
           h('strong', null, hit.version_label),
-          h('span', { class: 'muted' }, `\u00a0· ${SOURCE_LABELS[hit.source_type] || 'Source'}\u00a0· ${plural(hit.match_count, 'match', 'matches')}\u00a0· `),
+          h('span', { class: 'muted' }, `\u00a0· ${SOURCE_LABELS[hit.source_type] || 'Source'}\u00a0· ${nowrap(plural(hit.match_count, 'match', 'matches'))}\u00a0· `),
           h('a', { href: notesHref(sermonId, route.q, { loc: placeId, from: 'search', searchReturn }), 'data-notes-link': '' }, 'Open in notes'))),
       hit.excerpt ? excerptNode(hit.excerpt) : null
     ]),
@@ -230,7 +233,7 @@ function versionList(data, announce) {
           h('strong', null, version.label),
           h('span', { class: `pill pill-${tone}` }, label)),
         h('p', { class: 'muted' }, SOURCE_LABELS[version.source_type] || 'Source',
-          version.status === 'matched' ? `\u00a0· ${plural(version.match_count, 'match', 'matches')}` : ''),
+          version.status === 'matched' ? `\u00a0· ${nowrap(plural(version.match_count, 'match', 'matches'))}` : ''),
         version.status === 'not_in_notes' ? h('p', null, 'This version is searchable, and the notes do not contain it.') : null,
         version.status === 'not_searchable' ? h('p', null, noteReason(version.reason)) : null,
         version.status === 'matched'

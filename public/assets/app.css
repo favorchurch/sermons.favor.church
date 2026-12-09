@@ -600,14 +600,23 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 }
 @media (max-width: 1500px) {
   .import-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .import-table, .import-table tbody, .import-table tr, .import-table th, .import-table td { display: block; width: 100%; }
-  .import-table tr { padding: 10px 12px; border-bottom: 1px solid var(--line); }
-  .import-table th, .import-table td { border: 0; padding: 3px 0; text-align: left; }
-  .import-table td::before { content: attr(data-label) ': '; font-weight: 700; color: var(--muted); }
-  .import-table td:empty::before { content: none; }
-  .import-table th[data-label='Row']::before { content: 'Row: '; color: var(--muted); }
-  .import-table td.flags-empty { display: none; }
-  .import-table td[data-label='Location'] { overflow-x: auto; }
+  .import-table, .import-table tbody { display: block; width: 100%; }
+  /* The selectors are as strong as the layout themes' own cell rules, so the inherited cell borders and padding do not come back. */
+  .sermon-table.import-table td, .sermon-table.import-table th, html[data-layout] .settings .sermon-table.import-table td, html[data-layout] .settings .sermon-table.import-table th { display: block; width: auto; min-width: 0; border: 0; padding: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .import-table tbody { display: grid; gap: 10px; padding: 10px; }
+  /* A compact grid: Row, Sermon, Date, Location, Match and Status share lines, Flags and Actions take a full line. */
+  .sermon-table.import-table tr, html[data-layout] .settings .sermon-table.import-table tr { position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 16px; width: auto; padding: 12px 56px 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+  .import-table td::before, .import-table th::before { content: attr(data-label); display: block; font-size: 12px; font-weight: 700; color: var(--muted); }
+  .import-table th[data-label='Row']::before { content: 'Row'; color: var(--muted); }
+  .sermon-table.import-table td:empty, .sermon-table.import-table td.flags-empty, html[data-layout] .settings .sermon-table.import-table td:empty, html[data-layout] .settings .sermon-table.import-table td.flags-empty { display: none; }
+  /* Flags and Actions come last, each on its own line, so Match and Status share a line. */
+  .import-table td[data-label='Flags'], .import-table td[data-label='Actions'] { grid-column: 1 / -1; }
+  .import-table td[data-label='Flags'] { order: 1; }
+  .import-table td[data-label='Actions'] { order: 2; }
+  .import-table td[data-label='Actions'] { padding-top: 4px; }
+  /* The checkbox sits in the card's top right corner. Its "Select" label stays for screen readers only, and the checkbox has its own name. */
+  .import-table td[data-label='Select'] { position: absolute; top: 2px; right: 4px; }
+  .import-table td[data-label='Select']::before { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 @media (min-width: 721px) and (max-width: 1500px) {
   .import-table .row-actions { flex-direction: row; flex-wrap: wrap; }
@@ -870,9 +879,11 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 /* Tags on the sermon detail: a tag is a solid pill with a remove button, a suggestion an outlined pill with Add and Hide. Every button is 44px. */
 .tag-editor-body { display: grid; gap: 12px; }
 .tag-edit-list, .tag-suggest-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+/* Each suggestion is a pair (Add, Hide) with a tight gap inside and a wider gap between pairs, so Hide reads as belonging to the Add before it. */
+.tag-suggest-list { gap: 12px 24px; }
 .tag-pill, .tag-suggest { display: inline-flex; align-items: stretch; max-width: 100%; min-height: 44px; font-size: 14px; line-height: 1.25; }
 .tag-pill { border: 1px solid var(--line); border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); }
-.tag-suggest { gap: 6px; }
+.tag-suggest { gap: 2px; }
 .tag-pill-name { display: inline-flex; align-items: center; min-width: 0; overflow-wrap: anywhere; }
 .tag-pill > .tag-pill-name { padding: 0 4px 0 14px; }
 .tag-pill.is-read-only > .tag-pill-name { padding: 0 14px; }

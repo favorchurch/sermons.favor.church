@@ -30,6 +30,11 @@ test('P3: All Sermons has no native sort select at any width, only the Sort and 
   assert.doesNotMatch(css, /\.all-compact-filter \{ display: none; \}/);
 });
 
+test('S3: a suggestion is a tight Add and Hide pair with a wider gap between pairs', () => {
+  assert.match(css, /\.tag-suggest-list \{ gap: 12px 24px; \}/);
+  assert.match(css, /\.tag-suggest \{ gap: 2px; \}/);
+});
+
 test('P6: a suggested tag and its Hide button are 44px targets', () => {
   assert.match(css, /\.tag-suggest-hide \{ padding: 0 12px;/);
   assert.match(css, /\.tag-pill-button, \.tag-suggest-add, \.tag-suggest-hide \{[^}]*min-width: 44px; min-height: 44px;/);
@@ -38,11 +43,13 @@ test('P6: a suggested tag and its Hide button are 44px targets', () => {
 test('P7: a search card separator is attached to the item before it, so a wrapped line never starts with a dot', () => {
   assert.match(searchView, new RegExp('`' + NBSP + '· \\${dateStr}`'), 'the occurrence date');
   assert.ok(searchView.includes("join('" + NBSP + "· ')"), 'the sermon details and the location sub-line');
+  assert.ok(searchView.includes("const nowrap = text => String(text).replace(/ /g, '" + NBSP + "')"), 'S4: counts and dates keep their words together');
+  assert.ok(searchView.includes("nowrap(formatWhenShort(") && searchView.includes("nowrap(plural(hit.match_count") && searchView.includes("nowrap(plural(version.match_count"), 'S4: the date, the match count on a card and the match count on a version');
   assert.match(searchView, /class: 'occurrence-text'/, 'the location and its dates are one run of text');
   assert.match(searchView, /class: 'result-meta-text'/, 'the version label and its details are one run of text');
   assert.match(css, /\.result-meta-text \{ flex: 1 1 14em; min-width: 0; \}/);
   assert.match(css, /\.occurrence-item \{ display: grid; grid-template-columns: auto minmax\(0, 1fr\);/);
-  assert.ok(searchView.includes('`' + NBSP + '· ${SOURCE_LABELS[hit.source_type] || \'Source\'}' + NBSP + '· ${plural(hit.match_count, \'match\', \'matches\')}' + NBSP + '· `'), 'the notes match line');
+  assert.ok(searchView.includes('`' + NBSP + '· ${SOURCE_LABELS[hit.source_type] || \'Source\'}' + NBSP + '· ${nowrap(plural(hit.match_count, \'match\', \'matches\'))}' + NBSP + '· `'), 'the notes match line');
   assert.doesNotMatch(searchView, /` · /, 'no separator that starts after a breaking space');
   assert.doesNotMatch(searchView, /join\(' · '\)/);
 });

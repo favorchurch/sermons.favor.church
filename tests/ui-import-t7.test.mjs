@@ -101,7 +101,7 @@ test('phone review layout has labelled rows, readable pills and two-column summa
   const css = readFileSync(new URL('../public/assets/app.css', import.meta.url), 'utf8');
   assert.match(css, /\.import-summary \{ grid-template-columns: repeat\(2/);
   assert.match(css, /\.import-summary \[data-count='total'\] \{ grid-column: 1 \/ -1/);
-  assert.match(css, /th\[data-label='Row'\]::before \{ content: 'Row: '/);
+  assert.match(css, /th\[data-label='Row'\]::before \{ content: 'Row'/);
   assert.match(css, /td\.flags-empty \{ display: none/);
   assert.match(css, /#import-prompt \{[^}]*field-sizing: content/);
   assert.match(css, /td\[data-label='Sermon'\] \{ min-width: 16ch/);
@@ -114,7 +114,14 @@ test('phone review layout has labelled rows, readable pills and two-column summa
   // The Actions column is never off screen: below 1501px every row is a card (no sideways scroll), above it the table fits.
   assert.doesNotMatch(css, /import-scroll/, 'no scrolling table that hides the Actions column');
   assert.match(css, /@media \(min-width: 1501px\) \{\n  \.import-table thead th \{ white-space: nowrap; \}/, 'the 240px Actions column belongs to the wide table only');
-  assert.match(css, /@media \(max-width: 1500px\) \{\n  \.import-table thead \{[^}]*\}\n  \.import-table, \.import-table tbody, \.import-table tr, \.import-table th, \.import-table td \{ display: block; width: 100%; \}/, 'rows stack as cards up to 1500px');
+  assert.match(css, /@media \(max-width: 1500px\) \{\n  \.import-table thead \{[^}]*\}\n  \.import-table, \.import-table tbody \{ display: block; width: 100%; \}/, 'rows stack as cards up to 1500px');
+  // S1: a compact card, not one ruled line per field. The cell rules are as strong as the layout themes' own.
+  assert.match(css, /html\[data-layout\] \.settings \.sermon-table\.import-table td, html\[data-layout\] \.settings \.sermon-table\.import-table th \{ display: block; width: auto; min-width: 0; border: 0; padding: 0;/, 'no inherited cell border or padding');
+  assert.match(css, /html\[data-layout\] \.settings \.sermon-table\.import-table tr \{[^}]*grid-template-columns: repeat\(auto-fit, minmax\(180px, 1fr\)\);[^}]*border: 1px solid var\(--line\); border-radius: 10px;/, 'a card is a grid');
+  assert.match(css, /\.import-table tbody \{ display: grid; gap: 10px; padding: 10px; \}/, 'cards are inset from the panel border');
+  assert.match(css, /td\[data-label='Flags'\], \.import-table td\[data-label='Actions'\] \{ grid-column: 1 \/ -1; \}/, 'Actions take their own line');
+  assert.match(css, /\.sermon-table\.import-table td:empty, \.sermon-table\.import-table td\.flags-empty, html\[data-layout\] \.settings \.sermon-table\.import-table td:empty, html\[data-layout\] \.settings \.sermon-table\.import-table td\.flags-empty \{ display: none; \}/, 'an empty checkbox or flags cell takes no room');
+  assert.match(css, /td\[data-label='Select'\]::before \{ position: absolute; width: 1px; height: 1px;[^}]*clip: rect\(0 0 0 0\)/, 'the Select label is for screen readers only');
   assert.match(css, /@media \(min-width: 721px\) and \(max-width: 1500px\) \{\n  \.import-table \.row-actions \{ flex-direction: row; flex-wrap: wrap; \}/, 'card actions sit side by side on a tablet or small laptop');
   // The filter is one row at every width, and its selector is stronger than the shared .segmented wrap rule.
   assert.match(css, /html\[data-layout\] \.segmented\.import-filter \{ display: flex; flex-wrap: nowrap; max-width: 100%; overflow-x: auto;/, 'the filter is one scrolling row');

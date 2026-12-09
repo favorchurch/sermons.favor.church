@@ -64,6 +64,16 @@ Every fix has a test (`tests/ui-gates-round2.test.mjs`, `tests/ui-import-t7.test
 - **P9** The search count does not count No location as a location: "5 sermons in 4 locations and 1 with no location", "3 sermons with no location". Test: `tests/ui-pages.test.mjs` (P9).
 - **P10** nav-all-sermons-selected is now a tight crop (rail and page header at 1280, top bar and workspace row at 390), and nav-library-before is the same crop one tap earlier, so the selected icon moving from Library to All Sermons is visible.
 
+## Orchestrator final gates, round 3
+
+Tests: `tests/ui-import-t7.test.mjs`, `tests/ui-gates-round2.test.mjs`, `tests/ui-pages.test.mjs`. No `src/**` file changed. Mutations (the S1 grid, the S1 specificity, the S3 gap, the S4 date and the S4 plural fixes each reverted) each fail a test.
+
+- **S1** Import review cards from 721 to 1500 px are a compact grid: Row, Sermon, Date and Location share a line, Match and Status the next, then Flags (only when there are flags) and Actions each on a full line, with the checkbox in the card's top right corner. The inherited cell border and padding were won by a theme rule (`html[data-layout] .settings .sermon-table :is(th, td)` in other.css), so the card cells use a selector that beats it. The "Select" label is visually hidden and the checkbox keeps its own accessible name. An empty checkbox cell (row 5) and an empty Flags cell take no room. The cards sit inside the panel with a 10 px inset and their own border. A card is about 210 px tall at 1280 (it was 472 px) and the whole page is 1688 px tall (it was 2576 px). [import-review-owner-1280.png](import-review-owner-1280.png), [import-review-owner-390.png](import-review-owner-390.png) (the phone keeps one column, with the same labels and no dividers). The capture log still shows 7 of 7 action buttons reachable and 0 px of sideways overflow.
+- **S2** captions.md says "without sideways scrolling". screens.md already said "sideways scroll" for that check.
+- **S3** Each tag suggestion is a pair with a 2 px gap inside and a 24 px gap between pairs (12 px between lines). [tag-editor-default-1280.png](tag-editor-default-1280.png), [tag-editor-default-390.png](tag-editor-default-390.png).
+- **S4** On Search cards, "1 match", "2 matches" and every date ("Sep 20, 2026") use non-breaking spaces, so a wrapped line breaks between items and never inside one. The change is in the Search view, not in the shared `plural()`, so other screens and their tests are unchanged.
+- **S5** docs/ui.md Import Review no longer says "attested".
+
 ## Loading splash captures
 
 Before is the theme preview at main `852e122`; after is staging. Frames: before, after (peak), after-rest and after-reduced at 1280 and 390 px, copied to `~/.claude/skills/rico-mode/state/evidence/sermons-logo-splash/`. Captions are in captions.md.
@@ -74,4 +84,4 @@ One round, three read-only lenses. Fixed with tests: the popover closed after ev
 
 ## Checks
 
-`pnpm run types`, `pnpm run typecheck` and `pnpm run test:unit` (1027 tests, 0 failures). No `lint` or `build` script exists in package.json.
+`pnpm run types`, `pnpm run typecheck` and `pnpm run test:unit` (1028 tests, 0 failures). No `lint` or `build` script exists in package.json.
