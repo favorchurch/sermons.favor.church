@@ -6,7 +6,7 @@ Every state the visual review needs for the location-first UI, in Office state-s
 
 ## How these were verified
 
-301 states, run against the theme preview at 1280x800 and 390x844 (the sermon merge, merged-address and location-history states were also captured at 1440x900):
+335 states, run against the theme preview (the 34 added by T5 are described under Search page scopes, snippets and quick-filter jump) at 1280x800 and 390x844 (the sermon merge, merged-address and location-history states were also captured at 1440x900):
 
 ```sh
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
@@ -389,6 +389,42 @@ tag-editor-no-tags = navigate /?preview=default&preview_layout=a&state=tag-edito
 tag-editor-viewer = navigate /?preview=viewer&preview_layout=a&state=tag-editor-viewer#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-tag-editor=view] -> expect [data-tag-editor=view] [data-tag-name=grace]
 tag-editor-viewer-original = navigate /?preview=viewer&preview_layout=original&state=tag-editor-viewer-original#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-tag-editor=view] -> expect [data-tag-editor=view] [data-tag-name=grace]
 tag-editor-editor = navigate /?preview=editor&preview_layout=a&state=tag-editor-editor#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-tag-editor=edit] [data-tag-form] ;; click [data-suggestion=Enough] [data-action=accept-tag] -> expect [data-tag-editor=edit] [data-tag-name=Enough]
+
+# Search page scopes, snippets and quick-filter jump (T5)
+search-scope-chips = navigate /?preview=default&preview_layout=a&state=search-scope-chips#/search?scope=everything ;; wait [data-scope=everything] -> expect [data-scope=everything][aria-pressed=true]
+search-scope-chips-layout-c = navigate /?preview=default&preview_layout=c&state=search-scope-chips-layout-c#/search?scope=everything ;; wait [data-scope=everything] -> expect [data-scope=everything][aria-pressed=true]
+search-scope-chips-original = navigate /?preview=default&preview_layout=original&state=search-scope-chips-original#/search?scope=everything ;; wait [data-scope=everything] -> expect [data-scope=everything][aria-pressed=true]
+search-scope-click-places = navigate /?preview=fresh&preview_layout=a&state=search-scope-click-places#/search?q=riverbend&scope=everything ;; wait [data-search-location] ;; click [data-scope=places] ;; wait [data-scope=places][aria-pressed=true] -> expect [data-search-location]
+search-scope-click-sermons = navigate /?preview=fresh&preview_layout=a&state=search-scope-click-sermons#/search?q=grace&scope=everything ;; wait [data-search-location] ;; click [data-scope=sermons] ;; wait [data-scope=sermons][aria-pressed=true] -> expect [data-result-kind=sermon]
+search-scope-click-note-text = navigate /?preview=fresh&preview_layout=a&state=search-scope-click-note-text#/search?q=grace&scope=everything ;; wait [data-search-location] ;; click [data-scope=note_text] ;; wait [data-scope=note_text][aria-pressed=true] -> expect [data-has-notes]
+search-scope-places = navigate /?preview=default&preview_layout=a&state=search-scope-places#/search?q=riverbend&scope=places ;; wait [data-search-location] -> expect [data-scope=places][aria-pressed=true]
+search-scope-places-no-match = navigate /?preview=default&preview_layout=a&state=search-scope-places-no-match#/search?q=zzzz&scope=places ;; wait [data-state=no-match] -> expect [data-state=no-match]
+search-scope-sermons = navigate /?preview=default&preview_layout=a&state=search-scope-sermons#/search?q=grace&scope=sermons ;; wait [data-result-kind=sermon] -> expect [data-scope=sermons][aria-pressed=true]
+search-scope-sermons-reference = navigate /?preview=default&preview_layout=a&state=search-scope-sermons-reference#/search?q=John%204&scope=sermons ;; wait [data-has-metadata] -> expect [data-has-metadata]
+search-scope-note-text = navigate /?preview=default&preview_layout=a&state=search-scope-note-text#/search?q=grace&scope=note_text ;; wait [data-has-notes] -> expect [data-scope=note_text][aria-pressed=true]
+search-scope-note-text-no-match = navigate /?preview=default&preview_layout=a&state=search-scope-note-text-no-match#/search?q=zzzz&scope=note_text ;; wait [data-state=no-match] -> expect [data-state=no-match]
+search-scope-everything = navigate /?preview=default&preview_layout=a&state=search-scope-everything#/search?q=grace&scope=everything ;; wait [data-has-notes] -> expect [data-scope=everything][aria-pressed=true]
+search-scope-legacy-bible = navigate /?preview=default&preview_layout=a&state=search-scope-legacy-bible#/search?q=John%203%3A16&scope=bible ;; wait [data-result-kind=sermon] -> expect [data-scope=sermons][aria-pressed=true]
+search-scope-legacy-notes = navigate /?preview=default&preview_layout=a&state=search-scope-legacy-notes#/search?q=grace&scope=notes ;; wait [data-has-notes] -> expect [data-scope=note_text][aria-pressed=true]
+search-snippet-start = navigate /?preview=default&preview_layout=a&state=search-snippet-start#/search?q=grace%20is%20sufficient&scope=note_text ;; wait mark -> expect .excerpt mark
+search-snippet-middle = navigate /?preview=default&preview_layout=a&state=search-snippet-middle#/search?q=grace%20is%20enough&scope=note_text ;; wait mark -> expect .excerpt mark
+search-snippet-end = navigate /?preview=default&preview_layout=a&state=search-snippet-end#/search?q=enough%20for%20today&scope=note_text ;; wait mark -> expect .excerpt mark
+search-snippet-markup = navigate /?preview=default&preview_layout=a&state=search-snippet-markup#/search?q=grace%20is%20enough&scope=note_text ;; wait mark -> expect [data-has-notes]
+search-snippet-layout-c = navigate /?preview=default&preview_layout=c&state=search-snippet-layout-c#/search?q=grace%20is%20enough&scope=note_text ;; wait mark -> expect .excerpt mark
+search-snippet-original = navigate /?preview=default&preview_layout=original&state=search-snippet-original#/search?q=grace%20is%20enough&scope=note_text ;; wait mark -> expect .excerpt mark
+search-scope-viewer = navigate /?preview=viewer&preview_layout=a&state=search-scope-viewer#/search?q=grace%20is%20enough&scope=note_text ;; wait mark -> expect [data-scope=note_text][aria-pressed=true]
+search-scope-editor = navigate /?preview=editor&preview_layout=a&state=search-scope-editor#/search?q=grace&scope=places ;; wait [data-view=search] -> expect [data-scope=places][aria-pressed=true]
+quick-filter-all-sermons = navigate /?preview=default&preview_layout=a&state=quick-filter-all-sermons#/all-sermons ;; wait #all-sermons-search -> expect [data-search-mode=sermons][aria-pressed=true]
+quick-filter-all-sermons-typed = navigate /?preview=default&preview_layout=a&state=quick-filter-all-sermons-typed#/all-sermons ;; wait #all-sermons-search ;; type #all-sermons-search grace -> expect #all-sermons-summary
+quick-filter-all-sermons-timeline = navigate /?preview=default&preview_layout=a&state=quick-filter-all-sermons-timeline#/all-sermons ;; wait [data-all-view=timeline] ;; click [data-all-view=timeline] ;; type #all-sermons-search lakeside -> expect #all-sermons-summary
+quick-filter-all-sermons-no-match = navigate /?preview=default&preview_layout=a&state=quick-filter-all-sermons-no-match#/all-sermons ;; wait #all-sermons-search ;; type #all-sermons-search zzzz -> expect [data-action=search-everything]
+quick-filter-all-sermons-jump = navigate /?preview=default&preview_layout=a&state=quick-filter-all-sermons-jump#/all-sermons ;; wait #all-sermons-search ;; type #all-sermons-search grace ;; click [data-search-mode=everything] ;; wait [data-view=search] -> expect [data-scope=everything][aria-pressed=true]
+quick-filter-all-sermons-no-match-jump = navigate /?preview=default&preview_layout=a&state=quick-filter-all-sermons-no-match-jump#/all-sermons ;; wait #all-sermons-search ;; type #all-sermons-search zzzz ;; click [data-action=search-everything] ;; wait [data-view=search] -> expect [data-state=no-match]
+quick-filter-all-sermons-layout-c = navigate /?preview=default&preview_layout=c&state=quick-filter-all-sermons-layout-c#/all-sermons ;; wait #all-sermons-search ;; type #all-sermons-search grace -> expect #all-sermons-summary
+quick-filter-all-sermons-original = navigate /?preview=default&preview_layout=original&state=quick-filter-all-sermons-original#/all-sermons ;; wait #all-sermons-search ;; type #all-sermons-search grace -> expect #all-sermons-summary
+quick-filter-library-jump = navigate /?preview=default&preview_layout=a&state=quick-filter-library-jump#/library ;; wait #location-search ;; type #location-search riverbend ;; click [data-search-mode=everything] ;; wait [data-view=search] -> expect [data-scope=everything][aria-pressed=true]
+quick-filter-all-sermons-viewer = navigate /?preview=viewer&preview_layout=a&state=quick-filter-all-sermons-viewer#/all-sermons ;; wait #all-sermons-search ;; type #all-sermons-search grace -> expect #all-sermons-summary
+quick-filter-all-sermons-editor = navigate /?preview=editor&preview_layout=a&state=quick-filter-all-sermons-editor#/all-sermons ;; wait #all-sermons-search ;; type #all-sermons-search zzzz -> expect [data-action=search-everything]
 ```
 
 ## What each state shows
@@ -591,6 +627,28 @@ Sermon 1 (Grace Enough for Today) opens at `#/sermons/b1000000-0000-4000-8000-00
 | `search-passage-metadata` | Search for "John 4": Mercy at the Well is one card with the "Sermon passage" pill and "Its notes were not read for this result"; a sermon that also matched in its notes shows its Found in notes part on the same card. |
 | `search-to-detail` | A Riverbend Chapel result opened from search: sermon detail with the breadcrumb Search > Riverbend Chapel > Sermon details. |
 | `search-detail-return` | Search, open a result, then the Search breadcrumb: back on the search page with the query "grace", the Everything scope and the grouped results kept. |
+
+### Search page scopes, snippets and quick-filter jump (T5)
+
+Run on 2026-12-09 at 1280x800 and 390x844 (68 runs) with a throwaway Chrome DevTools-protocol driver (not Office's own parser) against the theme preview: every `wait` and `expect` selector became visible, every click and type matched one element, and no run scrolled sideways. The chips and the All Sermons filter were also run at 800x900, and the captures were read as images in layouts A, C and Original and for Owner, Editor and Viewer. The states that click a chip use `preview=fresh` (a click saves the scope to the account), and the idle chip states carry `scope=everything` in the address, so no state depends on a scope an earlier state saved. The Guest edition of Grace Enough for Today now has indexed notes (`PREVIEW_GUEST_NOTES` in `scripts/theme-preview-data.mjs`): "grace is enough" is found in the middle of a long text, once inside `<em>` tags with an `&` after it, so the snippet states show the characters as text.
+
+| State | What it shows |
+| --- | --- |
+| `search-scope-chips`, `-layout-c`, `-original` | The idle Search page: four 44px chips, Places, Sermons, Note text and Everything (pressed), in layouts A, C and Original. At 390px the four fit on one row (Original wraps at 320px). |
+| `search-scope-click-places`, `-sermons`, `-note-text` | Searching "riverbend" or "grace" in Everything, then pressing a chip: the page searches again for that scope, the chip is pressed and only that scope's part is listed. |
+| `search-scope-places`, `-no-match` | Places for "riverbend": Riverbend Chapel with city, country, "3 sermons · 5 preachings" and Open location, no sermon cards and no "(0)". "zzzz": "No matching locations." |
+| `search-scope-sermons`, `-reference` | Sermons for "grace": sermon cards under each location with what each matched on. "John 4": Mercy at the Well by its passage (Sermon passage, "Its notes were not read"). |
+| `search-scope-note-text`, `-no-match` | Note text for "grace": Found in notes cards with snippets and highlighted matches, no sermon-metadata part. "zzzz": the no-match line about indexed notes. |
+| `search-scope-everything` | Everything for "grace": locations, sermons and notes together. |
+| `search-scope-legacy-bible`, `-legacy-notes` | The old addresses `scope=bible` and `scope=notes` open on the Sermons and Note text chips (the address is replaced). |
+| `search-snippet-start`, `-middle`, `-end` | A highlighted match at the start of a snippet ("Grace is sufficient…"), in the middle of one (a long note, with "…" before it) and at the end ("enough for today"). |
+| `search-snippet-markup`, `-layout-c`, `-original` | The Guest edition snippet: `<em>`, `</em>` and `&` appear as typed text, only "grace is enough" is highlighted. Same in layouts C and Original. |
+| `search-scope-viewer`, `-editor` | The Viewer's and the Editor's Search page: the same chips and results, and no write control. |
+| `quick-filter-all-sermons`, `-typed`, `-timeline` | The All Sermons box and its Sermons / Everything toggle (icon-only inside the box at 390px). Typing "grace" narrows the list and the page summary reads "Showing 5 of 10 sermons matching “grace”". "lakeside" in the Timeline narrows the preachings. |
+| `quick-filter-all-sermons-no-match` | "zzzz": "No sermons match your filter" with **Search everything for 'zzzz'** and **Clear filter**. |
+| `quick-filter-all-sermons-jump`, `-no-match-jump` | **Everything** after typing "grace", and the Search everything button after "zzzz", open the Search page in Everything with the words in its box. |
+| `quick-filter-library-jump` | The Library's own toggle after typing "riverbend" opens the Search page in Everything with the words kept. |
+| `quick-filter-all-sermons-layout-c`, `-original`, `-viewer`, `-editor` | The quick filter in layouts C and Original, and for a Viewer and an Editor (the no-match view has no Add sermon for anyone). |
 
 ### Navigation and layouts
 

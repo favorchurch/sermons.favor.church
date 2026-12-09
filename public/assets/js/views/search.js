@@ -23,7 +23,7 @@ const OPEN_BOOKS_ART = "data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/200
 
 /** Excerpt text with matches wrapped in <mark>. Text goes in as text nodes only. */
 export function excerptNode(excerpt) {
-  return h('p', { class: 'excerpt' }, ...highlightParts(excerpt?.text, excerpt?.highlights)
+  return h('p', { class: 'excerpt', 'data-cut-start': excerpt?.text_offset > 0 ? '' : null }, ...highlightParts(excerpt?.text, excerpt?.highlights)
     .map(part => part.mark ? h('mark', null, part.text) : part.text));
 }
 

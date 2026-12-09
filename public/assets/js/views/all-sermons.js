@@ -100,7 +100,7 @@ function timelineView(data, ctx, active, scriptureOf) {
 }
 
 /** The controls above the results: List and Timeline, the list's sort or the timeline's grouping, and Include archived. */
-function toolbar(ctx, data) {
+function toolbar(ctx, data, filterBar) {
   const { state } = ctx;
   const viewSwitch = h('div', { class: 'segmented all-view-switch', role: 'group', 'aria-label': 'All Sermons view' },
     ...VIEWS.map(([view, label, icon]) => h('button', {
@@ -130,7 +130,7 @@ function toolbar(ctx, data) {
         type: 'button', 'data-grouping': grouping, 'aria-pressed': String(applied === grouping), onclick: () => ctx.setGrouping(grouping)
       }, label)));
   }
-  return h('div', { class: 'all-toolbar' }, viewSwitch, order,
+  return h('div', { class: 'all-toolbar' }, filterBar, viewSwitch, order,
     archivedSwitch({ checked: ctx.includeArchived, onChange: on => ctx.setIncludeArchived(on) }));
 }
 
@@ -214,8 +214,8 @@ function quickFilter(ctx, refresh) {
     modeButton('everything', 'Everything', 'book', () => ctx.searchEverything(input.value)));
   return {
     input,
-    bar: h('div', { class: 'filter-bar' }, h('div', { class: 'filter-left' },
-      h('div', { class: 'search-input-wrap filter-search' }, h('label', { class: 'sr-only', for: 'all-sermons-search' }, FILTER_LABEL), lineIcon('search', 16), input, mode)))
+    bar: h('div', { class: 'filter-left' },
+      h('div', { class: 'search-input-wrap filter-search' }, h('label', { class: 'sr-only', for: 'all-sermons-search' }, FILTER_LABEL), lineIcon('search', 16), input, mode))
   };
 }
 
@@ -236,15 +236,16 @@ export function allSermonsPage(ctx) {
 
   // Typing redraws only what is below the box, so the box keeps its focus and caret.
   const body = h('div', { id: 'all-sermons-results' });
+  const summaryLine = h('p', { class: 'page-summary', id: 'all-sermons-summary' }, summary);
   const filter = quickFilter(ctx, refresh);
+  // With a filter on, the page summary says what is left of what loaded. With nothing left the empty state says it, so the summary stays.
   function refresh(typing = false) {
     const query = cleanQuery(filter.input.value);
     const narrow = data ? narrowed(ctx, data, query) : null;
-    const count = data && query && narrow.total > 0
-      ? h('p', { class: 'result-count', id: 'all-sermons-count' }, filterSummary(narrow.shown, narrow.total, query, state.view))
-      : null;
-    body.replaceChildren(...[count, results(ctx, active, query, narrow)].filter(Boolean));
-    if (typing && count) ctx.announce?.(count.textContent); // not on a redraw: a tag or sort change is announced by its own control
+    const filtered = data && query && narrow.shown > 0;
+    summaryLine.textContent = filtered ? filterSummary(narrow.shown, narrow.total, query, state.view) : summary;
+    body.replaceChildren(results(ctx, active, query, narrow));
+    if (typing && filtered) ctx.announce?.(summaryLine.textContent); // not on a redraw: a tag or sort change is announced by its own control
   }
   refresh();
   return h('div', { class: `browse-page all-sermons all-sermons-${state.view}`, 'data-view': 'all-sermons', 'data-mode': state.view },
@@ -253,9 +254,8 @@ export function allSermonsPage(ctx) {
         h('span', { class: 'heading-icon', 'aria-hidden': 'true' }, lineIcon('allSermons', 24)),
         h('div', { class: 'page-head-copy' },
           h('h1', { class: 'page-title', id: 'page-title', tabindex: '-1' }, 'All Sermons'),
-          h('p', { class: 'page-summary', id: 'all-sermons-summary' }, summary)))),
-    filter.bar,
-    toolbar(ctx, data),
+          summaryLine))),
+    toolbar(ctx, data, filter.bar),
     tagBar(ctx),
     note,
     body);

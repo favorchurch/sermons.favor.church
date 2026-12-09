@@ -268,9 +268,12 @@ test('highlight offsets at the start, middle and end of a snippet land on the ma
     if (where === 'middle') { assert.ok(first.start > 20 && first.end < server.text.length - 20, 'text before and after'); assert.equal(shown[0].mark, false); assert.equal(shown.at(-1).mark, false); }
     if (where === 'end') { assert.equal(first.end, server.text.length); assert.equal(shown.at(-1).mark, true, 'the snippet closes on the match'); assert.equal(shown.at(-1).text, 'grace'); }
   }
-  // The middle snippet is a window into a longer text.
+  // A snippet that starts partway through the notes is marked (the page draws an ellipsis from it); one that starts at the top is not.
   const middle = await serverExcerpt(f, 'grace is enough', 'Gamma Middle');
   assert.ok(middle.text_offset > 0);
+  assert.equal(excerptOf(itemFor(dom, 'Gamma Middle')).hasAttribute('data-cut-start'), true);
+  assert.equal(excerptOf(itemFor(dom, 'Beta Start')).hasAttribute('data-cut-start'), false);
+  assert.equal(excerptOf(itemFor(dom, 'Delta End')).hasAttribute('data-cut-start'), (await serverExcerpt(f, 'grace', 'Delta End')).text_offset > 0);
 }));
 
 test('a snippet with markup characters stays text: no element, no entity, the characters shown as typed', () => withFixture(async f => {
@@ -371,7 +374,7 @@ test('the All Sermons quick filter narrows the list as you type, sends nothing, 
   const titles = () => sermonRows(dom).map(row => textOf(one(row, e => e.hasClass('row-title-link'))).trim()).sort();
   type(box, 'beta');
   assert.deepEqual(titles(), ['Beta Start']);
-  assert.equal(textOf(one(dom.root, e => e.getAttribute('id') === 'all-sermons-count')), 'Showing 1 of 5 sermons matching “beta”');
+  assert.equal(textOf(byAttr(dom, 'id', 'all-sermons-summary')), 'Showing 1 of 5 sermons matching “beta”', 'the page summary says what is left');
   assert.equal(dom.document.activeElement, box, 'typing keeps focus in the box');
   assert.equal(box, byAttr(dom, 'id', 'all-sermons-search'), 'the box is not replaced while typing');
   type(box, 'psalm');
@@ -388,7 +391,8 @@ test('the All Sermons quick filter narrows the list as you type, sends nothing, 
   assert.deepEqual(titles(), [], 'a word that is on another sermon does not match');
   type(box, '');
   assert.equal(titles().length, 5);
-  assert.equal(all(dom.root, e => e.getAttribute('id') === 'all-sermons-count').length, 0, 'no count line without a filter');
+  assert.equal(textOf(byAttr(dom, 'id', 'all-sermons-summary')), '5 sermons · 5 preachings', 'the summary is back to the whole list');
+  assert.equal(all(dom.root, e => e.getAttribute('id') === 'all-sermons-count').length, 0, 'there is no separate count line');
   assert.equal(dom.calls.length, calls, 'filtering reads what is loaded and sends no request');
 }));
 
@@ -407,7 +411,7 @@ test('the filter is kept through a sort, a tag and a view change, and works in t
   byAttr(dom, 'data-all-view', 'timeline').dispatch('click');
   await until(() => all(dom.root, e => e.hasClass('timeline-entry')).length === 1, 'timeline narrowed');
   assert.equal(byAttr(dom, 'id', 'all-sermons-search').value, 'beta');
-  assert.equal(textOf(one(dom.root, e => e.getAttribute('id') === 'all-sermons-count')), 'Showing 1 of 5 preachings matching “beta”');
+  assert.equal(textOf(byAttr(dom, 'id', 'all-sermons-summary')), 'Showing 1 of 5 preachings matching “beta”');
   type(byAttr(dom, 'id', 'all-sermons-search'), 'zzzz');
   assert.match(textOf(one(dom.root, e => e.hasClass('state-empty') || e.hasClass('state'))), /No preachings match your filter/);
   byAttr(dom, 'data-action', 'clear-filter').dispatch('click');
@@ -442,4 +446,13 @@ test('the filter models match whole words in any order, fold accents and read th
   assert.equal(filterEntries(entries, 'easter').length, 1);
   assert.equal(filterEntries(entries, 'guest hope').length, 1);
   assert.equal(filterEntries(entries, 'romans', id => (id === 's2' ? 'Romans 8' : '')).length, 1, 'scripture comes from the sermon');
+});
+
+test('style sheets: a snippet drops the leading space of a cut and draws its ellipsis from the attribute, the chips are 44px', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../public/assets/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.excerpt \{[^}]*white-space: pre-line/);
+  assert.match(css, /\.excerpt\[data-cut-start\]::before \{ content: '…'; \}/);
+  assert.match(css, /\.search-page \.search-options \.segmented button,[^{]*\{ height: 44px; min-height: 44px; \}/);
+  assert.match(css, /\.all-toolbar \.filter-left \{ flex: 1 1 340px; max-width: 460px;/);
 });
