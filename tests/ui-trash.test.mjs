@@ -227,25 +227,27 @@ test('delete: a Viewer has no Edit, no Delete, no Trash, and the server refuses 
 
 const trashRows = dom => all(dom.root, e => e.hasAttribute('data-trash-item'));
 
-test('trash: lists deleted sermons newest first with series, Scripture, preachings and the deletion date, and an empty Trash says so', async () => {
+test('trash: lists deleted sermons newest first with Scripture, preachings, places, the deletion date and who deleted them, and an empty Trash says so', async () => {
   await withFixture(async f => {
     const empty = await mountApp(f, 'owner', { hash: '#/settings/trash' });
     await until(() => all(empty.root, e => e.hasAttribute('data-trash-empty')).length === 1, 'empty Trash');
     assert.match(textOf(empty.root), /Trash is empty/);
 
     addSermon(f, SERMON2_IN_W1, 'Older Deleted');
-    f.db.execute("UPDATE sermons SET deleted_at = '2026-11-01 08:00:00', series_name = 'Harbor Series' WHERE id = ?", [SERMON2_IN_W1]);
-    f.db.execute("UPDATE sermons SET deleted_at = '2026-12-02 18:10:00', archived_at = '2026-10-01 00:00:00' WHERE id = ?", [ids.sermon1]);
+    // Deleted through the API so the audit row that names who deleted it exists. The first was deleted by an Editor.
+    assert.equal((await f.call('DELETE', f.w('/sermons/' + SERMON2_IN_W1), 'owner')).status, 200);
+    assert.equal((await f.call('DELETE', f.w('/sermons/' + ids.sermon1), 'editor')).status, 200);
+    f.db.execute("UPDATE sermons SET deleted_at = '2026-11-01 08:00:00' WHERE id = ?", [SERMON2_IN_W1]);
+    f.db.execute("UPDATE sermons SET deleted_at = '2026-12-02 18:10:00' WHERE id = ?", [ids.sermon1]);
     f.db.execute("UPDATE sermons SET deleted_at = '2026-12-05 09:00:00' WHERE id = ?", [ids.sermon2]); // deleted, but in the other workspace
     const dom = await mountApp(f, 'owner', { hash: '#/settings/trash' });
     await until(() => trashRows(dom).length === 2, 'two rows');
     assert.deepEqual(trashRows(dom).map(r => r.getAttribute('data-trash-item')), [ids.sermon1, SERMON2_IN_W1], 'newest deletion first');
     const [first, second] = trashRows(dom);
     assert.match(textOf(first), /Alpha Hope Sermon/);
-    assert.match(textOf(first), /Archived/);
-    assert.match(textOf(first), /John 3:16 · 1 preaching · Deleted Dec 2, 2026/);
-    assert.match(textOf(second), /Harbor Series · Psalm 23 · 0 preachings · Deleted Nov 1, 2026/);
-    assert.ok(!/Archived/.test(textOf(second)), 'only the archived sermon carries the pill');
+    assert.match(textOf(first), /John 3:16 · 1 preaching · Harbor Chapel · Deleted Dec 2, 2026 by editor/);
+    assert.match(textOf(second), /Psalm 23 · 0 preachings · Deleted Nov 1, 2026 by owner/);
+    assert.ok(!/Harbor Chapel/.test(textOf(second)), 'a sermon with no preaching lists no place');
     assert.equal(all(dom.root, e => e.getAttribute('aria-label') === 'Restore Older Deleted').length, 1, 'each Restore names its sermon');
     assert.ok(!textOf(dom.root).includes('Beta Secret Sermon'), 'another workspace is never listed');
     // The nav offers Trash to editors too.
@@ -261,6 +263,7 @@ test('trash: Restore returns the sermon to the Library with its tags, preachings
     const dom = await mountApp(f, 'owner', { hash: '#/settings/trash' });
     await until(() => trashRows(dom).length === 1, 'row');
     assert.deepEqual(libraryTitles(dom), ['Second Sermon'], 'not in the Library while in Trash');
+    assert.match(textOf(trashRows(dom)[0]), /Deleted Dec 2, 2026Restore$/, 'no audit row, so no "by" and never "by undefined"');
     byAction(trashRows(dom)[0], 'restore')[0].dispatch('click');
     await until(() => all(dom.root, e => e.hasAttribute('data-trash-empty')).length === 1, 'Trash is empty again');
     assert.match(textOf(dom.toast), /Restored “Alpha Hope Sermon” to the Library\.$/);
@@ -276,14 +279,14 @@ test('trash: Restore returns the sermon to the Library with its tags, preachings
   });
 });
 
-test('trash: an archived sermon is restored still archived and says so', async () => {
+test('trash: an archived sermon is restored still archived', async () => {
   await withFixture(async f => {
     f.db.execute("UPDATE sermons SET deleted_at = '2026-12-02 18:10:00', archived_at = '2026-10-01 00:00:00' WHERE id = ?", [ids.sermon1]);
     const dom = await mountApp(f, 'owner', { hash: '#/settings/trash' });
     await until(() => trashRows(dom).length === 1, 'row');
     byAction(trashRows(dom)[0], 'restore')[0].dispatch('click');
     await until(() => trashRows(dom).length === 0, 'restored');
-    assert.match(textOf(dom.toast), /It is still archived/);
+    assert.match(textOf(dom.toast), /Restored “Alpha Hope Sermon” to the Library\.$/);
     assert.notEqual(f.db.query('SELECT archived_at FROM sermons WHERE id = ?', [ids.sermon1])[0].archived_at, null);
   });
 });

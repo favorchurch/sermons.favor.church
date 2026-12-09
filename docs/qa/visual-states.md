@@ -945,7 +945,7 @@ Run on 2026-12-09 at 1280x800 and 390x844 (76 runs) with a throwaway Chrome DevT
 | `people-resend-link`, `people-resend-pending`, `people-resend-limit` | Resend replaces the shown link and code and counts the send. While pending the buttons are off and the row says "Sending…". At the limit the row shows the 429 message and keeps the last link. |
 | `people-revoke-confirm`, `people-revoke-done` | Revoke invitation? with Cancel focused, then the row gone and "Invitation revoked." |
 | `people-editor`, `people-viewer` | An Editor or Viewer opening the address sees "People & Access is not available to your role", no list and no controls. |
-| `trash-list`, `-layout-c`, `-original` | Settings, Trash: three deleted sermons, newest deletion first, with series, Scripture, preaching count, the deletion date, an Archived pill and Restore (44px). |
+| `trash-list`, `-layout-c`, `-original` | Settings, Trash: three deleted sermons, newest deletion first, with Scripture, preaching count, places, the deletion date, "by Preview Owner" and Restore (44px). |
 | `trash-empty`, `trash-editor`, `trash-viewer` | The empty Trash, an Editor's Trash (the same list), and a Viewer who sees "Trash is not available to your role". |
 | `trash-restore-done`, `trash-restore-error` | Restore: the toast and the row gone, or the plain error under the row with Restore usable again. |
 | `delete-group-closed`, `delete-group-open` | The Edit sermon window with the collapsed "Delete this sermon" group at the bottom, then expanded with the red Delete sermon button. |

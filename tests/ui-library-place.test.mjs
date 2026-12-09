@@ -284,7 +284,7 @@ test('aliases: pressing Remove twice sends one request, so the second press cann
   remove.dispatch('click');
   await until(() => aliasRows(dialog).length === 0, 'removed');
   await settle();
-  assert.equal(calls.filter(c => c.startsWith('DELETE ')).length, 1, 'one DELETE');
+  assert.equal(calls.filter(c => c.startsWith('POST ') && c.endsWith('/aliases/remove')).length, 1, 'one remove request');
   assert.ok(textOf(dom.toast).includes('removed'), 'told it was removed, not that it failed');
   assert.ok(aliasError(dialog).hasAttribute('hidden'), 'no error shown');
 }));
