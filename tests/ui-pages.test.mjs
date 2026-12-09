@@ -7,6 +7,7 @@ import { handleRequest } from '../src/auth/app.ts';
 import { sha256, SESSION_COOKIE, canManageMember as serverCanManage, canInvite as serverCanInvite } from '../src/auth/security.ts';
 import { indexVersion } from '../src/search/index.ts';
 import { fixture, ids, origin, ROLES } from './helpers/library-fixture.mjs';
+import { PREVIEW_GUEST_NOTES } from '../scripts/theme-preview-data.mjs';
 
 const root = new URL('../', import.meta.url).pathname;
 const J = path => `${root}public/assets/js/${path}`;
@@ -377,7 +378,7 @@ test('new error messages are fixed text, and a PDF is pre-checked locally', () =
   assert.match(describeError(new ApiError(413, 'too_large')), /size limit/);
   assert.match(describeError(new ApiError(409, 'pdf_already_uploaded')), /already has a file/);
   assert.match(describeError(new ApiError(400, 'invalid_request', 'q')), /Check the search/);
-  assert.match(describeError(new ApiError(400, 'invalid_request', 'target_place_id')), /place to merge into/);
+  assert.match(describeError(new ApiError(400, 'invalid_request', 'target_place_id')), /location to merge into/);
   assert.ok(!describeError(new ApiError(409, '<script>')).includes('<'));
   assert.equal(pdfProblem(null), 'Choose a PDF file first.');
   assert.equal(pdfProblem({ name: 'a.pdf', type: 'application/pdf', size: 10 }), null);
@@ -497,7 +498,9 @@ test('the Search nav link opens the search page and submits normalized queries',
   await withLibrary(async f => {
     const dom = await mountApp(f, 'viewer');
     const searchNav = one(dom.header, e => e.tag === 'a' && e.getAttribute('href') === '#/search');
+    dom.document.documentElement = { getAttribute: () => 'a' };
     dom.go(searchNav.getAttribute('href'));
+    assert.equal(textOf(one(dom.root, e => e.hasClass('search-sub'))), 'Find locations, sermons by title, Scripture or tag, or words inside your notes.');
     const form = one(dom.root, e => e.tag === 'form');
     const input = one(form, e => e.getAttribute('id') === 'search-q');
     input.value = '  John   3:16 ';
@@ -524,6 +527,8 @@ test('search groups by location and separates Sermon metadata from Found in note
     const noLoc = locationGroup(dom.root, 'none');
     assert.match(textOf(harbor), /Harbor Chapel/);
     assert.match(textOf(noLoc), /No location/);
+    assert.equal(all(noLoc, e => e.tag === 'a' && textOf(e) === 'Open location').length, 0, 'the No location group has no Open location link');
+    assert.equal(all(harbor, e => e.tag === 'a' && textOf(e) === 'Open location').length, 1, 'real locations keep their link');
 
     const passages = sermonItems(dom.root);
     const notes = noteItems(dom.root);
@@ -576,7 +581,7 @@ test('scopes: each chip sends its own scope to GET /search and shows only its pa
     assert.match(textOf(dom.root), /Found in notes/);
     assert.ok(!textOf(dom.root).includes('Sermon metadata'));
     const chips = () => all(dom.root, e => e.getAttribute('data-scope')).map(e => [e.getAttribute('data-scope'), textOf(e), e.getAttribute('aria-pressed')]);
-    assert.deepEqual(chips(), [['places', 'Places', 'false'], ['sermons', 'Sermons', 'false'], ['note_text', 'Note text', 'true'], ['everything', 'Everything', 'false']]);
+    assert.deepEqual(chips(), [['places', 'Locations', 'false'], ['sermons', 'Sermons', 'false'], ['note_text', 'Note text', 'true'], ['everything', 'Everything', 'false']]);
     const searches = () => dom.calls.filter(c => c.includes('/search?'));
     const quickCalls = () => dom.calls.filter(c => c.includes('/search/quick?')).length;
     assert.equal(searches().length, 1);
@@ -691,6 +696,11 @@ test('searching again with the same text runs the search again', async () => {
     one(dom.root, e => e.tag === 'form').dispatch('submit'); // same address
     await until(() => count() === 2 && quickCount() === 2, 'second request for both stages');
   });
+});
+
+test('the sign-off search fixture uses plain prose while keeping a match', () => {
+  assert.match(PREVIEW_GUEST_NOTES, /grace is enough/);
+  assert.doesNotMatch(PREVIEW_GUEST_NOTES, /[<>]/);
 });
 
 test('search results never inject note text as markup', async () => {
@@ -1188,7 +1198,7 @@ test('import review: attest needs confirmation, approve is separate, ignore and 
     assert.equal(byAction(first, 'approve').length, 0, 'cannot approve before attesting');
     byAction(first, 'attest')[0].dispatch('click');
     let dialog = openDialog(dom);
-    assert.match(textOf(dialog), /you confirm that you have permission to import/);
+    assert.match(textOf(dialog), /Confirm that you have permission to import/);
     assert.match(textOf(dialog), /Nothing is created yet/);
     assert.equal(textOf(dom.document.activeElement), 'Cancel');
     assert.equal(rowStatus(f, 5), 'unreviewed', 'opening the dialog changes nothing');
@@ -1200,11 +1210,11 @@ test('import review: attest needs confirmation, approve is separate, ignore and 
     one(dialog, e => e.tag === 'form').dispatch('submit');
     await until(() => rowStatus(f, 5) === 'attested' && noDialog(dom), 'attested');
     await until(() => byAction(importRow(dom, 5), 'approve').length === 1, 'approve offered');
-    assert.match(textOf(importRow(dom, 5)), /Attested/);
+    assert.match(textOf(importRow(dom, 5)), /Permission confirmed/);
     assert.equal(f.db.query("SELECT COUNT(*) AS n FROM sermons WHERE title='A New Beginning, Again'")[0].n, 0, 'attesting alone creates nothing');
-    assert.match(textOf(one(dom.root, e => e.getAttribute('data-count') === 'attested')), /Attested: 1/);
+    assert.match(textOf(one(dom.root, e => e.getAttribute('data-count') === 'attested')), /Permission confirmed: 1/);
     assert.equal(dom.document.activeElement, one(dom.root, e => e.hasClass('review-status')), 'focus moves to the status line');
-    assert.match(textOf(dom.root), /1 row attested/);
+    assert.match(textOf(dom.root), /Permission confirmed for 1 row/);
 
     byAction(importRow(dom, 5), 'approve')[0].dispatch('click');
     await until(() => rowStatus(f, 5) === 'approved', 'approved');
@@ -1273,12 +1283,12 @@ test('import review: bulk attest and approve, filters, and unreadable rows', asy
       box.checked = true;
       box.dispatch('change');
     }
-    assert.match(textOf(bulkAttest()), /Attest selected \(2\)/);
+    assert.match(textOf(bulkAttest()), /Confirm permission \(2\)/);
     assert.match(textOf(dom.root), /2 rows selected/);
     assert.ok(!bulkAttest().hasAttribute('disabled'));
     bulkAttest().dispatch('click');
     const dialog = openDialog(dom);
-    assert.match(textOf(dialog), /Attest 2 rows\?/);
+    assert.match(textOf(dialog), /Confirm permission for 2 rows\?/);
     one(dialog, e => e.tag === 'form').dispatch('submit');
     await until(() => parsedRows.slice(0, 2).every(n => rowStatus(f, n) === 'attested') && noDialog(dom), 'two attested');
     assert.equal(rowStatus(f, parsedRows[2]), 'unreviewed');
@@ -1289,7 +1299,7 @@ test('import review: bulk attest and approve, filters, and unreadable rows', asy
     const all1 = one(header, e => e.tag === 'input');
     all1.checked = true;
     all1.dispatch('change');
-    assert.match(textOf(bulkAttest()), /Attest selected \(1\)/, 'only the unreviewed row can still be attested');
+    assert.match(textOf(bulkAttest()), /Confirm permission \(1\)/, 'only the unreviewed row can still be attested');
     assert.match(textOf(byAction(dom.root, 'approve-selected')[0]), /Approve selected \(2\)/);
     byAction(dom.root, 'approve-selected')[0].dispatch('click');
     await until(() => parsedRows.slice(0, 2).every(n => rowStatus(f, n) === 'approved'), 'two approved');
@@ -1297,16 +1307,15 @@ test('import review: bulk attest and approve, filters, and unreadable rows', asy
     await until(() => /Approved: 2/.test(textOf(one(dom.root, e => e.getAttribute('data-count') === 'approved'))), 'summary updated');
 
     // Filters
-    const filter = one(dom.root, e => e.getAttribute('id') === 'import-filter');
-    filter.value = 'approved';
-    filter.dispatch('change');
+    const filter = value => one(dom.root, e => e.getAttribute('data-import-filter') === value);
+    filter('approved').dispatch('click');
+    assert.equal(filter('approved').getAttribute('aria-pressed'), 'true');
+    assert.equal(filter('all').getAttribute('aria-pressed'), 'false');
     assert.equal(all(dom.root, e => e.tag === 'tr' && e.parent.tag === 'tbody').length, 2);
     assert.match(textOf(dom.root), /2 rows match this filter/);
-    filter.value = 'invalid';
-    filter.dispatch('change');
+    filter('invalid').dispatch('click');
     assert.equal(all(dom.root, e => e.tag === 'tr' && e.parent.tag === 'tbody').length, 1);
-    filter.value = 'ignored';
-    filter.dispatch('change');
+    filter('ignored').dispatch('click');
     assert.match(textOf(dom.root), /No rows to show/);
   });
 });
@@ -1655,13 +1664,13 @@ test('import review: selection never reaches rows that are filtered out or on an
     const pick = number => { const box = one(importRow(dom, number), e => e.tag === 'input'); box.checked = true; box.dispatch('change'); };
     pick(parsedRows[0]); pick(parsedRows[1]);
     assert.match(textOf(dom.root), /2 rows selected/);
-    const filter = one(dom.root, e => e.getAttribute('id') === 'import-filter');
-    filter.value = 'approved';
-    filter.dispatch('change');
+    const filter = value => one(dom.root, e => e.getAttribute('data-import-filter') === value);
+    filter('approved').dispatch('click');
+    assert.equal(filter('approved').getAttribute('aria-pressed'), 'true');
+    assert.equal(filter('all').getAttribute('aria-pressed'), 'false');
     assert.match(textOf(dom.root), /0 rows selected/, 'changing the filter clears the selection');
     assert.ok(byAction(dom.root, 'attest-selected')[0].hasAttribute('disabled'));
-    filter.value = 'all';
-    filter.dispatch('change');
+    filter('all').dispatch('click');
     assert.equal(rowStatus(f, parsedRows[0]), 'unreviewed');
     assert.ok(all(dom.root, e => e.tag === 'input' && e.getAttribute('data-row')).every(box => !box.checked), 'no box is ticked after the change');
   });
@@ -1683,7 +1692,7 @@ test('import review: attesting one row keeps the other selections, and a bulk ap
     one(openDialog(dom), e => e.tag === 'form').dispatch('submit');
     await until(() => rowStatus(f, rows[0]) === 'attested' && rowStatus(f, rows[1]) === 'attested' && noDialog(dom), 'all attested');
     // The page re-renders after the server answers and clears the selection: wait for that before selecting again.
-    await until(() => /Attested: 3/.test(textOf(one(dom.root, e => e.getAttribute('data-count') === 'attested'))), 'the summary shows all three attested');
+    await until(() => /Permission confirmed: 3/.test(textOf(one(dom.root, e => e.getAttribute('data-count') === 'attested'))), 'the summary shows all three attested');
     for (const number of rows) pick(number);
     f.db.execute("UPDATE import_review_rows SET status='ignored' WHERE source_row=?", [rows[1]]);
     byAction(dom.root, 'approve-selected')[0].dispatch('click');

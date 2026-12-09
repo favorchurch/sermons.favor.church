@@ -44,9 +44,11 @@ test('template link is workspace scoped and copy button copies the visible promp
   assert.equal(link.getAttribute('href'), `/api/workspaces/${workspaceId}/imports/template`);
   assert.ok(link.hasAttribute('download'));
   const prompt = one(node, e => e.getAttribute('id') === 'import-prompt');
-  assert.equal(prompt.getAttribute('rows'), '14');
+  assert.equal(prompt.getAttribute('rows'), '8');
   assert.match(textOf(node), /workspace's pastors/);
   assert.match(textOf(node), /Existing sermons are matched automatically/);
+  assert.match(textOf(node), /Each row needs a title and a place\. Date can be blank\./);
+  assert.equal(textOf(one(node, e => e.getAttribute('data-action') === 'stage')), 'Upload for review');
   assert.match(prompt.value, /title, date and place columns are required.*date may be blank/);
   one(node, e => e.getAttribute('data-action') === 'copy-import-prompt').dispatch('click');
   await tick();
@@ -72,7 +74,7 @@ test('review shows each match count and each row label and reason', async () => 
   }
   assert.equal(all(node, e => e.hasClass('tile')).length, 5);
   assert.equal(all(node, e => e.getAttribute('data-count') === 'parsed' || e.getAttribute('data-count') === 'invalid').length, 0);
-  assert.match(textOf(one(node, e => e.hasClass('import-counts'))), /Flagged: 0.*Attested: 0.*Approved: 0/);
+  assert.match(textOf(one(node, e => e.hasClass('import-counts'))), /Flagged: 0.*Permission confirmed: 0.*Approved: 0/);
   assert.match(textOf(one(node, e => e.hasClass('import-legend'))), /New:.*Matched:.*Duplicate:.*Error:/);
   assert.equal(all(node, e => e.hasClass('flags-empty')).length, 4);
   assert.match(textOf(node), /New place/);
@@ -101,5 +103,27 @@ test('phone review layout has labelled rows, readable pills and two-column summa
   assert.match(css, /\.import-summary \[data-count='total'\] \{ grid-column: 1 \/ -1/);
   assert.match(css, /th\[data-label='Row'\]::before \{ content: 'Row: '/);
   assert.match(css, /td\.flags-empty \{ display: none/);
-  assert.match(css, /#import-prompt \{[^}]*overflow-wrap: anywhere/);
+  assert.match(css, /#import-prompt \{[^}]*field-sizing: content/);
+  assert.match(css, /td\[data-label='Sermon'\] \{ min-width: 16ch/);
+  assert.match(css, /td\[data-label='Actions'\]\) \{ width: 240px; min-width: 240px; white-space: nowrap/);
+  assert.match(css, /\.import-table \.check \{ min-width: 44px; min-height: 44px/);
+  assert.match(css, /\.check input \{ width: 24px; height: 24px/);
+});
+
+test('review filter is an accessible segmented control and selects rows without a native select', async () => {
+  const { node } = page('owner', 'batch');
+  await tick();
+  const group = one(node, e => e.getAttribute('aria-label') === 'Show rows');
+  assert.equal(group.getAttribute('role'), 'group');
+  assert.equal(all(group, e => e.tag === 'select').length, 0);
+  const allRows = one(group, e => e.getAttribute('data-import-filter') === 'all');
+  const errors = one(group, e => e.getAttribute('data-import-filter') === 'invalid');
+  assert.equal(allRows.getAttribute('aria-pressed'), 'true');
+  const checkboxes = all(node, e => e.tag === 'input' && e.getAttribute('type') === 'checkbox');
+  assert.equal(checkboxes.length, 4, 'header and three selectable rows');
+  assert.ok(checkboxes.every(box => box.parent.tag === 'label' && box.parent.hasClass('check')));
+  errors.dispatch('click');
+  assert.equal(errors.getAttribute('aria-pressed'), 'true');
+  assert.equal(allRows.getAttribute('aria-pressed'), 'false');
+  assert.equal(all(node, e => e.tag === 'tr' && e.parent.tag === 'tbody').length, 1);
 });

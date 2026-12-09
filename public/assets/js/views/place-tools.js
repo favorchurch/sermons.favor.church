@@ -10,7 +10,7 @@ const MAX_ALIAS = 120;
 /** An alias as the server reads it: one line, whitespace collapsed, at most 120 characters. Returns { alias } or { error }. */
 export function cleanAlias(value) {
   const alias = String(value ?? '').replace(/\s+/g, ' ').trim();
-  if (!alias) return { error: 'Enter another name for this place.' };
+  if (!alias) return { error: 'Enter another name for this location.' };
   if (alias.length > MAX_ALIAS) return { error: `Keep it to ${MAX_ALIAS} characters or fewer.` };
   return { alias };
 }
@@ -52,7 +52,7 @@ export function aliasTool({ place, addAlias, removeAlias }) {
   };
   const draw = () => {
     if (!aliases.length) { list.replaceChildren(h('p', { class: 'muted', 'data-alias-empty': '' }, 'No other names yet.')); return; }
-    list.replaceChildren(h('ul', { class: 'alias-list', 'aria-label': 'Other names for this place' },
+    list.replaceChildren(h('ul', { class: 'alias-list', 'aria-label': 'Other names for this location' },
       ...aliases.map(alias => {
         const remove = h('button', {
           type: 'button', class: 'btn btn-sm btn-touch', 'data-action': 'remove-alias', 'data-alias': alias, 'aria-label': `Remove alias ${alias}`,
@@ -102,10 +102,10 @@ export function aliasTool({ place, addAlias, removeAlias }) {
   });
   draw();
   return [
-    h('p', { class: 'hint' }, 'Imports that use one of these names land on this place. Names you add or remove here are saved right away.'),
+    h('p', { class: 'hint' }, 'Imports that use one of these names land on this location. Names you add or remove here are saved right away.'),
     list,
     h('div', { class: 'alias-form' },
-      h('label', { class: 'sr-only', for: 'place-alias-input' }, 'Add another name for this place'),
+      h('label', { class: 'sr-only', for: 'place-alias-input' }, 'Add another name for this location'),
       h('div', { class: 'alias-form-row' }, input, submit),
       error)
   ];

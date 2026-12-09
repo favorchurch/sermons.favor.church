@@ -15,7 +15,7 @@ title,date,place,city,country,scripture,series,link
 Include sermons preached by this workspace's pastors, with one row per preaching. Existing sermons are matched automatically. The title, date and place columns are required; title and place values are required, but date may be blank. Use YYYY-MM-DD for dates. Leave unknown optional values blank. Separate multiple scripture references with semicolons. Use only HTTPS links. Do not invent titles, dates, places, or other details. Return CSV only, quoting cells where needed.`;
 
 function importHelp(ctx) {
-  const prompt = h('textarea', { id: 'import-prompt', rows: '14', readonly: '' }, IMPORT_PROMPT);
+  const prompt = h('textarea', { id: 'import-prompt', rows: '8', readonly: '' }, IMPORT_PROMPT);
   const message = h('p', { role: 'status', class: 'hint' });
   const copy = h('button', { type: 'button', class: 'btn', 'data-action': 'copy-import-prompt', onclick: async () => {
     try { await navigator.clipboard.writeText(IMPORT_PROMPT); message.textContent = 'Prompt copied.'; }
@@ -23,7 +23,7 @@ function importHelp(ctx) {
   } }, 'Copy prompt');
   return [
     h('h3', null, 'Prepare your CSV'),
-    h('p', { class: 'import-guidance' }, "Add sermons preached by this workspace's pastors that you have permission to use, with one row per preaching. Existing sermons are matched automatically. The title, date and place columns are required; title and place values are required, and date may be blank."),
+    h('p', { class: 'import-guidance' }, "Add sermons preached by this workspace's pastors that you have permission to use, with one row per preaching. Existing sermons are matched automatically. Each row needs a title and a place. Date can be blank."),
     h('a', { class: 'btn', href: `/api/workspaces/${encodeURIComponent(ctx.state.workspaceId)}/imports/template`, download: '' }, 'Download CSV template'),
     h('div', { class: 'field' }, h('label', { for: 'import-prompt' }, 'Prompt for an AI assistant'), prompt),
     copy, message];
@@ -32,7 +32,7 @@ function importHelp(ctx) {
 function uploadCard(ctx) {
   const input = h('input', { id: 'import-file', type: 'file', accept: '.csv,text/csv' });
   const message = h('div', { class: 'upload-message' });
-  const button = h('button', { type: 'button', class: 'btn btn-primary', 'data-action': 'stage' }, 'Stage file');
+  const button = h('button', { type: 'button', class: 'btn btn-primary', 'data-action': 'stage' }, 'Upload for review');
   const show = (text, tone) => mount(message, text && notice(text, tone));
   button.addEventListener('click', async () => {
     const file = input.files?.[0];
@@ -65,7 +65,7 @@ function summaryList(summary) {
   return h('div', { class: 'import-summary-block' },
     h('dl', { class: 'import-summary' }, ...SUMMARY.map(([key, label]) =>
       h('div', { class: 'tile', 'data-count': key }, h('dd', null, String(summary?.[key] ?? 0)), h('dt', null, label)))),
-    h('p', { class: 'import-counts' }, ...[['flagged', 'Flagged'], ['attested', 'Attested'], ['approved', 'Approved']].map(([key, label], i) =>
+    h('p', { class: 'import-counts' }, ...[['flagged', 'Flagged'], ['attested', 'Permission confirmed'], ['approved', 'Approved']].map(([key, label], i) =>
       h('span', { 'data-count': key }, `${i ? ' · ' : ''}${label}: ${summary?.[key] ?? 0}`))),
     h('p', { class: 'hint import-legend' }, 'New: creates a sermon · Matched: adds a preaching · Duplicate: already preached on that date · Error: needs correction'));
 }
@@ -91,9 +91,9 @@ function reviewPanel(ctx, batchId) {
     const tooMany = attest.length > MAX_ATTEST;
     mount(bar,
       h('span', { class: 'muted' }, `${plural(view.selected.size, 'row')} selected`),
-      h('button', { type: 'button', class: 'btn', 'data-action': 'attest-selected', disabled: view.busy || !attest.length || tooMany, onclick: () => attestDialog(attest) }, `Attest selected (${attest.length})`),
+      h('button', { type: 'button', class: 'btn', 'data-action': 'attest-selected', disabled: view.busy || !attest.length || tooMany, onclick: () => attestDialog(attest) }, `Confirm permission (${attest.length})`),
       h('button', { type: 'button', class: 'btn', 'data-action': 'approve-selected', disabled: view.busy || !approve.length, onclick: () => approveMany(approve) }, `Approve selected (${approve.length})`),
-      tooMany ? h('span', { class: 'hint' }, `Select at most ${MAX_ATTEST} rows to attest at once.`) : null);
+      tooMany ? h('span', { class: 'hint' }, `Select at most ${MAX_ATTEST} rows to confirm permission at once.`) : null);
   }
 
   function drawSummary() { summaryBox.replaceChildren(summaryList(summary)); }
@@ -122,14 +122,14 @@ function reviewPanel(ctx, batchId) {
   }
 
   const attestDialog = ids => confirmDialog({
-    title: `Attest ${plural(ids.length, 'row')}?`,
+    title: `Confirm permission for ${plural(ids.length, 'row')}?`,
     body: [
-      `By attesting, you confirm that you have permission to import ${ids.length === 1 ? 'this sermon record' : 'these sermon records'} into this workspace.`,
+      `Confirm that you have permission to import ${ids.length === 1 ? 'this sermon record' : 'these sermon records'} into this workspace.`,
       'Nothing is created yet. Approving is a separate step, and no owner is assumed from the file.'
     ],
-    confirmLabel: `Attest ${plural(ids.length, 'row')}`,
+    confirmLabel: 'Confirm permission',
     save: () => client.attestRows(batchId, ids),
-    onDone: async () => { ids.forEach(id => view.selected.delete(id)); say(`${plural(ids.length, 'row')} attested.`); await refresh(); status.focus?.(); }
+    onDone: async () => { ids.forEach(id => view.selected.delete(id)); say(`Permission confirmed for ${plural(ids.length, 'row')}.`); await refresh(); status.focus?.(); }
   });
 
   const rollbackDialog = row => {
@@ -161,7 +161,7 @@ function reviewPanel(ctx, batchId) {
     const can = rowActions(row);
     const button = (label, key, onclick, extra = {}) => h('button', { type: 'button', class: 'btn', 'data-action': key, disabled: view.busy, onclick, ...extra }, label);
     return h('div', { class: 'row-actions' },
-      can.attest ? button(row.status === 'unreviewed' ? 'Attest' : 'Review again', 'attest', () => attestDialog([row.id]), { 'aria-label': `${row.status === 'unreviewed' ? 'Attest' : 'Review again'} row ${row.source_row}` }) : null,
+      can.attest ? button(row.status === 'unreviewed' ? 'Confirm permission' : 'Review again', 'attest', () => attestDialog([row.id]), { 'aria-label': `${row.status === 'unreviewed' ? 'Confirm permission' : 'Review again'} row ${row.source_row}` }) : null,
       can.approve ? button('Approve', 'approve', () => run(() => client.approveRow(batchId, row.id), `Row ${row.source_row} approved.`), { 'aria-label': `Approve row ${row.source_row}` }) : null,
       can.ignore ? button('Ignore', 'ignore', () => run(() => client.ignoreRow(batchId, row.id), `Row ${row.source_row} ignored.`), { 'aria-label': `Ignore row ${row.source_row}` }) : null,
       can.rollback ? button(row.status === 'rollback_conflict' ? 'Try rollback again' : 'Roll back', 'rollback', () => rollbackDialog(row), { 'aria-label': `Roll back row ${row.source_row}` }) : null);
@@ -178,7 +178,7 @@ function reviewPanel(ctx, batchId) {
       checkboxes.set(row.id, select);
     }
     return h('tr', { 'data-status': row.status },
-      h('td', { 'data-label': 'Select' }, select),
+      h('td', { 'data-label': 'Select' }, select ? h('label', { class: 'check' }, select) : null),
       h('th', { scope: 'row', 'data-label': 'Row' }, String(row.source_row)),
       h('td', { 'data-label': 'Sermon' }, row.proposed_title || h('span', { class: 'muted' }, 'No title')),
       h('td', { 'data-label': 'Date' }, row.proposed_date ? formatDay(row.proposed_date) : h('span', { class: 'muted' }, 'No date')),
@@ -216,7 +216,7 @@ function reviewPanel(ctx, batchId) {
         ? h('div', { class: 'table-wrap' }, h('table', { class: 'sermon-table import-table' },
           h('caption', { class: 'sr-only' }, 'Rows staged for review'),
           h('thead', null, h('tr', null,
-            h('th', { scope: 'col' }, allBox),
+            h('th', { scope: 'col' }, h('label', { class: 'check' }, allBox)),
             ...['Row', 'Sermon', 'Date', 'Place', 'Match', 'Flags', 'Status', 'Actions'].map(label => h('th', { scope: 'col' }, label)))),
           h('tbody', null, ...body)))
         : h('p', { class: 'muted' }, 'No rows to show.'),
@@ -226,8 +226,15 @@ function reviewPanel(ctx, batchId) {
         h('button', { type: 'button', class: 'btn', 'data-action': 'next', disabled: page.page >= page.pages - 1, onclick: () => { view.page += 1; view.selected.clear(); drawTable(); drawBar(); focusPager('next'); } }, 'Next')) : null);
   }
 
-  const filter = h('select', { id: 'import-filter', onchange: event => { view.filter = event.target.value; view.page = 0; view.selected.clear(); drawTable(); drawBar(); } },
-    ...FILTERS.map(([value, label]) => h('option', { value }, label)));
+  const filterButtons = FILTERS.map(([value, label]) => h('button', {
+    type: 'button', 'data-import-filter': value, 'aria-pressed': String(value === view.filter),
+    onclick: () => {
+      view.filter = value; view.page = 0; view.selected.clear();
+      for (const button of filterButtons) button.setAttribute('aria-pressed', String(button.getAttribute('data-import-filter') === value));
+      drawTable(); drawBar();
+    }
+  }, label));
+  const filter = h('div', { class: 'segmented import-filter', role: 'group', 'aria-label': 'Show rows' }, ...filterButtons);
 
   const { node } = panel({
     label: 'the import review',
@@ -235,7 +242,7 @@ function reviewPanel(ctx, batchId) {
     render: () => h('div', { class: 'review' },
       summaryBox,
       h('div', { class: 'review-controls' },
-        h('div', { class: 'field' }, h('label', { for: 'import-filter' }, 'Show'), filter),
+        filter,
         bar),
       status, tableBox)
   });
@@ -245,7 +252,7 @@ function reviewPanel(ctx, batchId) {
 export function importSection(ctx) {
   const { route } = ctx;
   return sectionBox('import-title', 'Import Review',
-    'Review staged rows before adding them to the workspace. Attest that you have permission to import them, then approve the rows you want.',
+    'Review staged rows before adding them to the workspace. Confirm that you have permission to import them, then approve the rows you want.',
     disclosure({ name: 'import-upload', title: 'Prepare or stage another CSV', open: !route.batch, children: [uploadCard(ctx)] }),
     route.batch ? reviewPanel(ctx, route.batch) : h('p', { class: 'muted' }, 'No file is open. Stage a CSV above to start a review.'));
 }

@@ -8,6 +8,7 @@ import {
   DEEP_PENDING, NO_MATCH, groupOccasionsByPlace, highlightParts, matchedOn, noteReason, shapeSearch, truncated, VERSION_STATUS
 } from '../search-model.js';
 import { SOURCE_LABELS, formatWhenShort, plural } from '../format.js';
+import { NO_LOCATION_ID } from '../locations-model.js';
 import { lineIcon } from './covers.js';
 
 /** The box's placeholder: what the chosen scope looks in. */
@@ -119,7 +120,7 @@ export function searchPage(ctx) {
     : idleCopy(isThemed, route.scope);
   return h('section', { class: 'search-page', 'data-view': 'search', 'data-search-key': JSON.stringify([route.q, route.scope, route.archived]), 'aria-labelledby': 'page-title' },
     h('h1', { id: 'page-title', tabindex: '-1' }, 'Search'),
-    isThemed ? h('p', { class: 'search-sub' }, 'Find locations, sermons by Scripture passage metadata, or words inside indexed notes.') : null,
+    isThemed ? h('p', { class: 'search-sub' }, 'Find locations, sermons by title, Scripture or tag, or words inside your notes.') : null,
     form,
     h('div', { class: 'search-results', id: 'search-results' }, body));
 }
@@ -153,7 +154,7 @@ function locationGroupSection(group, route) {
       h('div', { class: 'search-group-title' },
         h('h2', { id: headingId }, group.placeName, hitCount > 0 ? [' ', h('span', { class: 'count' }, `(${hitCount})`)] : null),
         subParts.length ? h('p', { class: 'muted' }, subParts.join(' · ')) : null),
-      h('a', { class: 'btn btn-sm', href: locationHref(group.placeId) }, 'Open location')),
+      group.placeId === NO_LOCATION_ID ? null : h('a', { class: 'btn btn-sm', href: locationHref(group.placeId) }, 'Open location')),
     hitCount === 0
       ? h('p', { class: 'muted search-group-empty' },
         group.eventCount === 0 ? 'No sermons preached here yet.'

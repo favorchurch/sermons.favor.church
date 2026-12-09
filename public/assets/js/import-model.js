@@ -16,7 +16,7 @@ export const flagLabel = flag => FLAG_LABELS[flag] || String(flag).replace(/_/g,
 
 export const STATUS_LABELS = {
   unreviewed: ['Needs review', 'neutral'],
-  attested: ['Attested', 'warn'],
+  attested: ['Permission confirmed', 'warn'],
   ignored: ['Ignored', 'neutral'],
   approved: ['Approved', 'good'],
   rolled_back: ['Rolled back', 'neutral'],
@@ -47,7 +47,7 @@ export function rowActions(row) {
 export const FILTERS = [
   ['all', 'All rows'],
   ['unreviewed', 'Needs review'],
-  ['attested', 'Attested'],
+  ['attested', 'Permission confirmed'],
   ['flagged', 'Flagged'],
   ['invalid', 'Could not be read'],
   ['approved', 'Approved'],

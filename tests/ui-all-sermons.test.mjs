@@ -324,7 +324,14 @@ test('archived sermons follow the Include archived switch, with and without a ta
 
 // ---------------------------------------------------------------- the timeline
 
-test('the timeline has one entry per preaching, newest first, grouped by the default grouping, with "preached again #N"', () => withFixture(async f => {
+test('repeat preaching labels use English ordinal endings including teens', () => {
+  for (const [number, suffix] of [[2, 'nd'], [3, 'rd'], [5, 'th'], [11, 'th'], [12, 'th'], [13, 'th'], [21, 'st'], [22, 'nd'], [23, 'rd'], [111, 'th']]) {
+    assert.equal(model.preachedAgainText({ repreach: true, preaching_number: number }), `${number}${suffix} time preached`);
+  }
+  assert.equal(model.preachedAgainText({ repreach: false, preaching_number: 1 }), null);
+});
+
+test('the timeline has one entry per preaching, newest first, grouped by the default grouping, with repeat ordinals', () => withFixture(async f => {
   seed(f);
   const dom = await mountApp(f, 'owner');
   await ready(dom, 4);
@@ -333,10 +340,10 @@ test('the timeline has one entry per preaching, newest first, grouped by the def
   assert.equal(summary(dom), '6 preachings, newest first');
   assert.deepEqual(headings(dom), ['2026', '2025', '2024', '2022', 'Date unknown']);
   const text = entries(dom).map(entryText);
-  assert.match(text[0], /^Feb 1, 2026 · Harbor Chapel Gamma Trust Psalm 23 · Preached again #2 trust$/);
-  assert.match(text[1], /^Jun 1, 2025 · Harbor Chapel Beta Grace Romans 5:20 · Preached again #2 grace$/);
+  assert.match(text[0], /^Feb 1, 2026 · Harbor Chapel Gamma Trust Psalm 23 · 2nd time preached trust$/);
+  assert.match(text[1], /^Jun 1, 2025 · Harbor Chapel Beta Grace Romans 5:20 · 2nd time preached grace$/);
   assert.match(text[2], /^Mar 9, 2025 · Harbor Chapel Alpha Hope Sermon John 3:16 · Original Alpha grace trust$/);
-  assert.doesNotMatch(text[2], /Preached again/, 'the first preaching is not marked');
+  assert.doesNotMatch(text[2], /time preached/, 'the first preaching is not marked');
   assert.match(text[3], /^Jan 7, 2024 · Harbor Chapel Beta Grace Romans 5:20 grace$/);
   assert.match(text[4], /^2022 · Harbor Chapel Gamma Trust Psalm 23 trust$/, 'a year-only date shows the year');
   assert.match(text[5], /^Date unknown · Harbor Chapel Delta Mercy mercy$/, 'an undated preaching comes last');
@@ -354,7 +361,7 @@ test('the timeline honours the tag filter without renumbering, and archived foll
   chipsNamed(dom, 'grace')[0].dispatch('click');
   await ready(dom, 3);
   assert.equal(summary(dom), '3 preachings of sermons with the tag grace, newest first');
-  assert.match(entryText(entries(dom)[0]), /Beta Grace .*Preached again #2/, 'filtering does not renumber');
+  assert.match(entryText(entries(dom)[0]), /Beta Grace .*2nd time preached/, 'filtering does not renumber');
   assert.match(lastCall(dom, 'timeline'), new RegExp('tag_id=' + T(1)));
   const toggle = byAttr(dom, 'id', 'include-archived');
   toggle.checked = true;
@@ -424,7 +431,7 @@ test('the default grouping follows the total: 39 by year, 40 and 200 by month, 2
     await clickTimeline(dom);
     await ready(dom, total);
     assert.deepEqual(pressedGrouping(dom), [grouping], `${total} preachings`);
-    assert.match(textOf(one(dom.root, e => e.hasAttribute('data-grouping-note'))), new RegExp(`^Grouped by ${grouping}, the default for ${total} preachings\\.`));
+    assert.match(textOf(one(dom.root, e => e.hasAttribute('data-grouping-note'))), new RegExp(`^Grouped by ${grouping}\\.`));
     assert.match(lastCall(dom, 'timeline'), /grouping=default/);
     assert.equal(all(dom.root, e => e.getAttribute('data-action') === 'use-default-grouping').length, 0, 'nothing to reset while following the default');
     await dom.app.idle();
@@ -446,7 +453,7 @@ test('a saved grouping overrides the default, comes back on the next load, and U
   await until(() => pressedGrouping(dom).join() === 'week', 'the choice applies');
   await ready(dom, 39);
   assert.match(lastCall(dom, 'timeline'), /grouping=week/);
-  assert.match(textOf(one(dom.root, e => e.hasAttribute('data-grouping-note'))), /^Grouped by week, your choice\./);
+  assert.match(textOf(one(dom.root, e => e.hasAttribute('data-grouping-note'))), /^Grouped by week\./);
   assert.ok(!one(dom.root, e => e.hasAttribute('data-grouping-note')).hasAttribute('data-default'), 'a saved choice is always shown');
   assert.ok(byAttr(dom, 'data-action', 'use-default-grouping').hasClass('btn-touch'), 'Use default is a 44px target');
   await dom.app.idle();

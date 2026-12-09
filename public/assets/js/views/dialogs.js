@@ -192,7 +192,7 @@ function deleteTool({ client, sermon, getForm, close, isClosed, onDeleted, onBus
     await onDeleted({ closed });
   }
   return [
-    h('p', { class: 'hint' }, 'Deleting moves this sermon to Trash. You can restore it from Settings, Trash.'),
+    h('p', { class: 'hint' }, 'You can restore this sermon from Settings, Trash.'),
     ask, confirmBox
   ];
 }
@@ -697,7 +697,7 @@ export function locationDialog({ client, place = null, onSaved, onPartial, tools
         detailsGroup,
         disclosure({ name: 'aliases', title: 'Also known as', children: aliasTool({ place, addAlias: tools.addAlias, removeAlias: tools.removeAlias }) }),
         disclosure({
-          name: 'merge', title: 'Merge into another place',
+          name: 'merge', title: 'Merge into another location',
           children: mergeTool({
             client, place, others: tools.others || [],
             isSaving: () => form.getAttribute('aria-busy') === 'true',
@@ -813,7 +813,7 @@ function impactBox(impact, place, targetPlace) {
  * needs a preview for the chosen target first, and changing the choice drops it. `onMerged` gets the surviving place's id.
  */
 function mergeTool({ client, place, others, onMerged, isSaving = () => false, onBusy = () => {} }) {
-  if (!others.length) return [h('p', { class: 'hint' }, 'There is no other place to merge into yet.')];
+  if (!others.length) return [h('p', { class: 'hint' }, 'There is no other location to merge into yet.')];
   const target = field({
     label: 'Merge into', name: 'target_place_id',
     hint: 'Choose the location to keep. The one you are merging away is deleted.',

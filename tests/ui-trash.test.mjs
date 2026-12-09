@@ -243,6 +243,8 @@ test('trash: lists deleted sermons newest first with series, Scripture, preachin
     const [first, second] = trashRows(dom);
     assert.match(textOf(first), /Alpha Hope Sermon/);
     assert.match(textOf(first), /Archived/);
+    const archivedPill = one(first, e => e.tag === 'span' && textOf(e) === 'Archived', 'archived label');
+    assert.equal(archivedPill.getAttribute('class'), 'pill', 'the archived label uses the neutral pill');
     assert.match(textOf(first), /John 3:16 · 1 preaching · Deleted Dec 2, 2026/);
     assert.match(textOf(second), /Harbor Series · Psalm 23 · 0 preachings · Deleted Nov 1, 2026/);
     assert.ok(!/Archived/.test(textOf(second)), 'only the archived sermon carries the pill');

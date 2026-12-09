@@ -113,7 +113,12 @@ export const lastPreachedText = row => (row.last_preached_on
   ? formatWhenShort(row.last_preached_on, row.last_date_precision)
   : (row.times_preached > 0 ? 'Date unknown' : 'No preachings yet'));
 export const timesPreachedText = row => `${row.times_preached}\u00d7`;
-export const preachedAgainText = entry => (entry.repreach ? `Preached again #${entry.preaching_number}` : null);
+export const preachedAgainText = entry => {
+  if (!entry.repreach) return null;
+  const n = entry.preaching_number;
+  const suffix = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th');
+  return `${n}${suffix} time preached`;
+};
 
 /** "prayer" or "prayer and trust" or "prayer, trust and hope": the tags a filter names. */
 export function tagNames(tags) {

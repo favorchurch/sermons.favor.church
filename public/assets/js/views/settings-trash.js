@@ -44,7 +44,7 @@ function trashRow(sermon, ctx, reload) {
   ].filter(Boolean);
   return h('li', { class: 'trash-row', 'data-trash-item': sermon.id },
     h('div', { class: 'trash-main' },
-      h('p', { class: 'trash-title' }, sermon.title, sermon.archived_at ? h('span', { class: 'pill pill-warn' }, 'Archived') : null),
+      h('p', { class: 'trash-title' }, sermon.title, sermon.archived_at ? h('span', { class: 'pill' }, 'Archived') : null),
       h('p', { class: 'muted trash-meta' }, details.join(' · '))),
     h('div', { class: 'row-actions' }, restore),
     error);

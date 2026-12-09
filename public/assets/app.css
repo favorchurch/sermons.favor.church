@@ -563,7 +563,7 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 .upload-card { min-width: 0; }
 .upload-card .field { width: 100%; }
 .upload-card .import-guidance { max-width: 70ch; }
-#import-prompt { width: 100%; overflow-wrap: anywhere; }
+#import-prompt { width: 100%; overflow-wrap: anywhere; field-sizing: content; }
 .review { display: grid; gap: 14px; min-width: 0; }
 .import-summary-block { display: grid; gap: 10px; }
 .import-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
@@ -572,7 +572,9 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 .tile dd { font-family: var(--serif); font-size: 28px; line-height: 1.1; color: var(--accent-strong); }
 .tile dt { font-size: 12px; color: var(--muted); font-weight: 650; }
 .review-controls { display: flex; gap: 12px 18px; align-items: end; flex-wrap: wrap; }
-.review-controls select { height: 42px; border: 1px solid var(--control-edge); border-radius: 9px; padding: 0 12px; background: #fff; }
+.import-filter { display: flex; flex-wrap: wrap; max-width: 100%; }
+.import-filter button { min-height: 44px; }
+.import-filter button:focus-visible { outline-offset: -3px; }
 .bulk-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .review-status:empty { display: none; }
 .review-status { background: var(--accent-soft); border: 1px solid #d3e2d2; border-radius: 10px; padding: 10px 14px; }
@@ -581,6 +583,13 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 .import-table td, .import-table th { font-size: 13.5px; }
 .import-table :is(th[data-label='Row'], td[data-label='Date'], td[data-label='Place']) { white-space: nowrap; overflow-wrap: normal; }
 .import-table td[data-label='Place'] { min-width: 10ch; }
+.import-table .check { min-width: 44px; min-height: 44px; justify-content: center; cursor: pointer; }
+@media (min-width: 721px) {
+  .import-table thead th { white-space: nowrap; }
+  .import-table td[data-label='Sermon'] { min-width: 16ch; }
+  .import-table :is(th:last-child, td[data-label='Actions']) { width: 240px; min-width: 240px; white-space: nowrap; overflow-wrap: normal; }
+  .import-table .row-actions { flex-wrap: nowrap; }
+}
 .pager { display: flex; gap: 12px; align-items: center; justify-content: center; margin-top: 12px; }
 /* Centred values are the desktop table. At phone width the shared stacked rule (max-width: 720px) left-aligns them under their labels. */
 @media (min-width: 721px) {
@@ -968,3 +977,28 @@ html[data-layout="c"] .search-page .search-options .segmented button { height: 4
 .first-run-places li .ic { flex: none; }
 .first-run-setup { display: inline-flex; align-items: center; min-height: 44px; margin-top: 4px; text-decoration: underline; }
 @media (max-width: 640px) { .first-run { margin: 16px 0 0; padding: 18px; } }
+
+/* All Sermons: keep the two views compact and the phone filters together. */
+.all-view-switch button { width: 44px; justify-content: center; }
+.all-desktop-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.all-compact-filter { display: none; }
+@media (max-width: 640px) {
+  .all-toolbar .filter-left { display: flex; flex-wrap: wrap; gap: 8px; }
+  .all-sermons .filter-search .input { padding-right: 12px; }
+  .all-sermons .filter-left > .search-mode { position: static; width: 100%; }
+  .all-sermons .filter-left > .search-mode button { flex: 1; min-height: 44px; }
+  .all-sermons .filter-left > .search-mode .mode-label { display: inline; }
+  .all-desktop-controls { display: none; }
+  .all-compact-filter { display: block; position: relative; }
+  .all-compact-filter summary { list-style: none; cursor: pointer; }
+  .all-compact-filter summary::-webkit-details-marker { display: none; }
+  .all-compact-panel { position: absolute; z-index: 20; top: calc(100% + 4px); right: 0; width: min(300px, calc(100vw - 32px)); padding: 12px; display: grid; gap: 8px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 14px 40px #1d2f2218; }
+  .compact-sort-options { display: grid; gap: 4px; }
+  .compact-sort-options .btn { justify-content: flex-start; }
+  .compact-sort-options .btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-strong); }
+}
+
+@media (max-width: 640px) {
+  html[data-layout="a"] .all-toolbar > .all-view-switch, html[data-layout="c"] .all-toolbar > .all-view-switch, .all-toolbar > .all-view-switch { flex: none; }
+  html[data-layout="a"] .all-sermons .filter-search .input, html[data-layout="c"] .all-sermons .filter-search .input { padding-right: 12px; }
+}

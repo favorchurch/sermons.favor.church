@@ -640,7 +640,7 @@ Every state runs at 1280x800 and 390x844 with no sideways scroll. States that ch
 | `all-sermons-timeline-year` | Timeline, grouped by year (the default for this workspace): year headings on a left rail, one entry per preaching, the Year button selected and a note saying the grouping is the default. |
 | `all-sermons-timeline-month` | Month grouping selected: month headings. |
 | `all-sermons-timeline-week` | Week grouping selected: week headings. |
-| `all-sermons-timeline-repeat` | An entry for a repeat preaching shows "Preached again #N". |
+| `all-sermons-timeline-repeat` | An entry for a repeat preaching shows its ordinal, such as "5th time preached". |
 | `all-sermons-timeline-use-default` | After choosing Week, "Use default" appears and puts grouping back to Year. |
 | `all-sermons-timeline-tag` | A tag chosen in the list, then Timeline: the active chip stays and only entries of tagged sermons show, numbered as in the whole history. |
 | `all-sermons-timeline-layout-c` | The timeline in the top-bar layout. |
@@ -954,7 +954,7 @@ Run on 2026-12-09 at 1280x800 and 390x844 (76 runs) with a throwaway Chrome DevT
 | --- | --- |
 | `people-pending-list`, `-layout-c`, `-original` | Settings, People & Access: the Members table, then "Pending invitations", one card per invitation with its role and email-status pills, who invited, how many times it was sent, when, the expiry, Resend and Revoke (44px). |
 | `people-email-statuses` | The four statuses side by side: Email sent, Email not sent (off and suppressed) and Email failed (red). Only a failure is red. |
-| `people-expired-invitation` | The expired invitation: an Expired pill and "Resend to start a new 7 days." |
+| `people-expired-invitation` | The expired invitation: an Expired pill and "Resend to give them 7 more days." |
 | `people-invite-dialog`, `people-invite-bad-email` | Invite someone: email and role, and the message on the email field for "nonsense". |
 | `people-invite-copy-link`, `-layout-c`, `-original` | A new invitation with email off: the row shows "Email not sent", a notice, the read-only link and one-time code each with a Copy button, and focus is on Copy link. The toast says no email was sent. |
 | `people-invite-limit`, `people-invite-save-error` | The 429 message ("limit of 20 invitations a day") and a server error, both inside the invite window with the buttons kept. |

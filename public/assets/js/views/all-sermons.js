@@ -8,7 +8,7 @@ import { describeError } from '../api.js';
 import { formatWhenShort, plural } from '../format.js';
 import { canEdit } from '../permissions.js';
 import {
-  GROUPINGS, LIST_SORTS, filterEntries, filterRows, filterSummary, groupingNote, lastPreachedText, listSummary, nextSort, preachedAgainText, tagNames,
+  GROUPINGS, LIST_SORTS, filterEntries, filterRows, filterSummary, lastPreachedText, listSummary, nextSort, preachedAgainText, tagNames,
   timelineSections, timelineSummary, timesPreachedText
 } from '../all-sermons-model.js';
 import { lineIcon } from './covers.js';
@@ -106,7 +106,7 @@ function toolbar(ctx, data, filterBar) {
     ...VIEWS.map(([view, label, icon]) => h('button', {
       type: 'button', 'data-all-view': view, 'aria-pressed': String(state.view === view), 'aria-label': label, title: label,
       onclick: () => ctx.setView(view)
-    }, lineIcon(icon, 18), h('span', { class: 'view-label' }, label))));
+    }, lineIcon(icon, 20))));
 
   let order;
   if (state.view === 'list') {
@@ -130,8 +130,26 @@ function toolbar(ctx, data, filterBar) {
         type: 'button', 'data-grouping': grouping, 'aria-pressed': String(applied === grouping), onclick: () => ctx.setGrouping(grouping)
       }, label)));
   }
-  return h('div', { class: 'all-toolbar' }, filterBar, viewSwitch, order,
-    archivedSwitch({ checked: ctx.includeArchived, onChange: on => ctx.setIncludeArchived(on) }));
+  const compactSort = state.view === 'list'
+    ? h('div', { class: 'compact-sort-options', role: 'group', 'aria-label': 'Sort sermons' },
+      ...LIST_SORTS.map(([value, label]) => h('button', {
+        type: 'button', class: 'btn', 'data-compact-sort': value, 'aria-label': `Sort by ${label}`, 'aria-pressed': String(state.sort === value),
+        onclick: () => ctx.setSort(nextSort({ sort: '', dir: '' }, value))
+      }, label)))
+    : h('div', { class: 'compact-sort-options', role: 'group', 'aria-label': 'Group preachings by' },
+      ...GROUPINGS.map(([value, label]) => h('button', {
+        type: 'button', class: 'btn', 'data-compact-grouping': value,
+        'aria-pressed': String((data?.grouping ?? state.grouping) === value), onclick: () => ctx.setGrouping(value)
+      }, label)));
+  const compact = h('details', { class: 'all-compact-filter' },
+    h('summary', { class: 'btn', 'data-action': 'sort-filter' }, 'Sort and filter'),
+    h('div', { class: 'all-compact-panel' }, compactSort,
+      h('button', { type: 'button', class: 'btn', 'data-compact-direction': '', onclick: () => ctx.setSort({ sort: state.sort, dir: state.dir === 'desc' ? 'asc' : 'desc' }) },
+        state.dir === 'desc' ? 'Newest / descending first' : 'Oldest / ascending first'),
+      archivedSwitch({ id: 'all-compact-archived', checked: ctx.includeArchived, onChange: on => ctx.setIncludeArchived(on) })));
+  return h('div', { class: 'all-toolbar' }, filterBar, viewSwitch,
+    h('div', { class: 'all-desktop-controls' }, order, archivedSwitch({ checked: ctx.includeArchived, onChange: on => ctx.setIncludeArchived(on) })), compact);
+
 }
 
 /** The tags being filtered on, each with a way to take it off. With none, a line that says how to start. */
@@ -215,7 +233,7 @@ function quickFilter(ctx, refresh) {
   return {
     input,
     bar: h('div', { class: 'filter-left' },
-      h('div', { class: 'search-input-wrap filter-search' }, h('label', { class: 'sr-only', for: 'all-sermons-search' }, FILTER_LABEL), lineIcon('search', 16), input, mode))
+      h('div', { class: 'search-input-wrap filter-search' }, h('label', { class: 'sr-only', for: 'all-sermons-search' }, FILTER_LABEL), lineIcon('search', 16), input), mode)
   };
 }
 
@@ -230,7 +248,7 @@ export function allSermonsPage(ctx) {
   const active = new Set(state.tags.map(tag => tag.id));
   const summary = data ? (state.view === 'list' ? listSummary(data, state.tags) : timelineSummary(data, state.tags)) : 'Loading\u2026';
   const note = data && state.view === 'timeline'
-    ? h('p', { class: 'grouping-note', 'data-grouping-note': '', 'data-default': state.grouping === 'default' ? '' : null }, groupingNote(data, state.grouping),
+    ? h('p', { class: 'grouping-note', 'data-grouping-note': '', 'data-default': state.grouping === 'default' ? '' : null }, `Grouped by ${data.grouping}.`,
       state.grouping !== 'default' ? [' ', h('button', { type: 'button', class: 'btn btn-quiet btn-sm btn-touch', 'data-action': 'use-default-grouping', onclick: () => ctx.setGrouping('default') }, 'Use default')] : null)
     : null;
 
