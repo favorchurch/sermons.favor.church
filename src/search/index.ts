@@ -41,7 +41,7 @@ const changed = (result: D1Result | undefined): number => result?.meta?.changes 
  * revoked between check and write stores nothing. Marks the version `indexed`.
  */
 export async function indexVersion(db: D1Database, input: {
-  workspaceId: string; versionId: string; text: string; actorId?: string | null;
+  workspaceId: string; versionId: string; text: string; actorId?: string | null; claimUpdatedAt?: string | null;
 }): Promise<{ characters: number; references: number }> {
   const { workspaceId, versionId } = input;
   const version = await db.prepare(`SELECT 1 AS found FROM sermon_versions v WHERE v.workspace_id = ? AND v.id = ?`)
@@ -62,20 +62,24 @@ export async function indexVersion(db: D1Database, input: {
     text_start: ref.start, text_end: ref.end
   }));
 
+  const claimGuard = input.claimUpdatedAt !== undefined
+    ? ` AND EXISTS (SELECT 1 FROM sermon_versions claim WHERE claim.workspace_id = ? AND claim.id = ? AND claim.indexing_state = 'queued' AND claim.updated_at IS ?)`
+    : '';
+  const claimArgs = input.claimUpdatedAt !== undefined ? [workspaceId, versionId, input.claimUpdatedAt] : [];
   const results = await db.batch([
-    db.prepare(`DELETE FROM note_texts WHERE workspace_id = ? AND version_id = ?`).bind(workspaceId, versionId),
+    db.prepare(`DELETE FROM note_texts WHERE workspace_id = ? AND version_id = ?${claimGuard}`).bind(workspaceId, versionId, ...claimArgs),
     db.prepare(`INSERT INTO note_texts(workspace_id, sermon_id, version_id, body, consent_at)
       SELECT v.workspace_id, v.sermon_id, v.id, ?, v.index_consent_at FROM sermon_versions v
-      WHERE v.workspace_id = ? AND v.id = ? AND ${CONSENTED}`).bind(body, workspaceId, versionId),
+      WHERE v.workspace_id = ? AND v.id = ? AND ${CONSENTED}${claimGuard}`).bind(body, workspaceId, versionId, ...claimArgs),
     db.prepare(`INSERT INTO note_reference_tokens(workspace_id, version_id, book, chapter, verse_start, verse_end, text_start, text_end, consent_at)
       SELECT t.workspace_id, t.version_id, json_extract(j.value, '$.book'), json_extract(j.value, '$.chapter'),
         json_extract(j.value, '$.verse_start'), json_extract(j.value, '$.verse_end'),
         json_extract(j.value, '$.text_start'), json_extract(j.value, '$.text_end'), t.consent_at
-      FROM note_texts t, json_each(?) j WHERE t.workspace_id = ? AND t.version_id = ?`)
-      .bind(JSON.stringify(references), workspaceId, versionId),
-    db.prepare(`UPDATE sermon_versions SET indexing_state = 'indexed', updated_at = CURRENT_TIMESTAMP
-      WHERE workspace_id = ? AND id = ? AND EXISTS (SELECT 1 FROM note_texts t WHERE t.workspace_id = ? AND t.version_id = ?)`)
-      .bind(workspaceId, versionId, workspaceId, versionId),
+      FROM note_texts t, json_each(?) j WHERE t.workspace_id = ? AND t.version_id = ?${claimGuard}`)
+      .bind(JSON.stringify(references), workspaceId, versionId, ...claimArgs),
+    db.prepare(`UPDATE sermon_versions SET indexing_state = 'indexed', updated_at = ${input.claimUpdatedAt !== undefined ? 'updated_at' : 'CURRENT_TIMESTAMP'}
+      WHERE workspace_id = ? AND id = ? AND EXISTS (SELECT 1 FROM note_texts t WHERE t.workspace_id = ? AND t.version_id = ?)${claimGuard}`)
+      .bind(workspaceId, versionId, workspaceId, versionId, ...claimArgs),
     db.prepare(`INSERT INTO audit_events(id, workspace_id, actor_account_id, action, target_type, target_id, details_json)
       SELECT ?, ?, ?, 'version.index', 'sermon_version', ?, ? WHERE changes() = 1`)
       .bind(crypto.randomUUID(), workspaceId, input.actorId ?? null, versionId,
@@ -280,10 +284,11 @@ const foldTerms = (text: string): string[] => foldLoose(text).split(/\s+/).filte
  * Sermons whose own metadata matches, for the fast first stage of search. Text matching is the
  * library filter's: every whitespace-separated term must appear (case and diacritics folded) in the
  * title, series, Scripture references or tags. A reference query also includes sermons whose passage
- * overlaps it (matched_on 'passage'). Never reads note text.
+ * overlaps it (matched_on 'passage'). Never reads note text. `options.passages` is an unlimited
+ * `searchPassages` result the caller already holds, which saves running it twice.
  */
 export async function searchSermonMetadata(
-  db: D1Database, workspaceId: string, text: string, query: SearchQuery, options: { includeArchived?: boolean; limit: number }
+  db: D1Database, workspaceId: string, text: string, query: SearchQuery, options: { includeArchived?: boolean; limit: number; passages?: PassageHit[] }
 ): Promise<QuickHit[]> {
   const terms = foldTerms(text);
   const [rows, passages] = await Promise.all([
@@ -294,7 +299,7 @@ export async function searchSermonMetadata(
       ORDER BY s.created_at DESC, s.id DESC`)
       .bind(workspaceId).all<{ id: string; title: string; series_name: string | null; tags_json: string; archived_at: string | null; refs_json: string }>(),
     query.kind === 'reference'
-      ? searchPassages(db, workspaceId, query.reference, { includeArchived: options.includeArchived, limit: Infinity })
+      ? options.passages ?? searchPassages(db, workspaceId, query.reference, { includeArchived: options.includeArchived, limit: Infinity })
       : Promise.resolve([])
   ]);
   const overlapping = new Map(passages.map(hit => [hit.sermon_id, hit.passage]));

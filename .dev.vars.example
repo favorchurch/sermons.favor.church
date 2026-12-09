@@ -4,3 +4,7 @@ PUBLIC_ORIGIN=https://sermons.example.org
 GOOGLE_CLIENT_ID=replace-with-google-web-oauth-client-id
 GOOGLE_CLIENT_SECRET=replace-with-google-client-secret
 PILOT_OWNER_EMAILS=approved-pastor@example.org
+# Invitation email. "off" sends nothing, "staff_only" sends only to @favor.church, "on" sends to anyone.
+# Local runs have no INVITE_EMAIL binding, so a mode other than off reports delivery "failed".
+INVITE_EMAIL_MODE=off
+INVITE_EMAIL_FROM=invites@favor.church

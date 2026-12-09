@@ -21,6 +21,7 @@ class FakeElement {
     const e = { type, target: this, preventDefault() {}, ...event };
     for (const handler of this.listeners[type] || []) handler(e);
   }
+  dispatchEvent(event) { this.dispatch(event.type, event); return true; }
   adopt(node) {
     if (node.parent) node.parent.children.splice(node.parent.children.indexOf(node), 1);
     node.parent = this;

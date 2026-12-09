@@ -14,7 +14,7 @@ Each section states the decision, links the ticket that settled it, and says wha
 |---|---|---|---|---|
 | Places-first Library (directory of places, place history, Add preaching) | Yes | | | |
 | One sermon, many locations; sermon merge with alias redirect and unmerge (P2, PR #53, migration 0011) | Yes | | | |
-| Place create, edit, thumbnail, merge into another place | Yes (on the Locations page) | | | Where it lives after /locations redirects is open (see Open questions) |
+| Place create, edit, thumbnail, merge into another place | Yes (on the Locations page) | | | Move tools to the Library place page (Phase B) |
 | Whole location card opens the place | | Yes (#62) | | |
 | Locations search toggle (locations vs everything), uploader restyle, location autocomplete with church icon in Add preaching, layout icon out of the nav, "Locations" nav item replaced by "All Sermons" | | | Yes | |
 | All Sermons list and timeline | | | Nav item only | List, timeline, grouping switch |
@@ -22,7 +22,7 @@ Each section states the decision, links the ticket that settled it, and says wha
 | One Search page with scope chips | | | | Yes (today: Everything, Bible verses, Inside notes) |
 | Assistant invites | Code invite, roles, revoke | | | Email, pending list, resend, assistant delete |
 | Google Docs | Stored link only | | | Picker, text read, refresh, access-lost state |
-| PDF upload + full-text search | Yes (text PDFs, Owner consent, revoke) | | | Retry for a failed extraction, OCR |
+| PDF upload + full-text search | Yes (text PDFs, Owner consent, revoke) | | | Retry button for failed extraction (Phase B), OCR |
 | Bulk import | Owner-only review of one fixed CSV shape | | | Template, matching, assistant import, guidance, AI prompt |
 | First run | | | | Yes |
 | Old /locations redirects | | | | Yes |
@@ -36,7 +36,7 @@ Decision (Rico 2026-12-07, recorded on [#54](https://github.com/favorchurch/serm
 The build owes:
 - Keep the current Library (Covers, Quick rows, Table; continent, country, city filters; unique sermon count first).
 - Add location stays in the Library header and empty state.
-- Build note, not a ticket decision: #64 redirects `/locations/<id>` "to the matching place in the Library", so the Library needs a place page at that address. Whether that page also takes over place management (edit, thumbnail, aliases, merge) is an open question for Rico (see Open questions).
+- Rico decided on 2026-12-07 (Q1): place management (edit name, thumbnail, aliases and merge) moves onto each place page in the Library, with no separate admin screen. The UI is Phase B.
 - Navigation becomes **Library, All Sermons, Search, Settings**. Layout choice stays in Settings.
 
 ## 2. All Sermons: list and timeline
@@ -54,7 +54,7 @@ Decision [#55](https://github.com/favorchurch/sermons.favor.church/issues/55):
 - **Both sources, the owner has the final say.** The app suggests keywords from the sermon's notes text, title and scripture. The owner or an assistant accepts, hides or adds tags. Only accepted and manual tags show on rows.
 - Suggestions are short reusable theme words and prefer tags the workspace already uses (normalized, deduplicated). Rico: "Use some NLP to programatically get this or suggest this." Method is a build choice, cheapest first (keyphrase/TF-IDF before an LLM pass).
 - Clicking a tag filters All Sermons. Several tags combine. Active tags show as chips at the top.
-- Editors: owner and assistants.
+- Editors: owner and assistants. Rico decided on 2026-12-07 (PQ2): merging copies the merged-away sermon's accepted and manual tags to the kept sermon.
 
 ## 4. Search scopes
 
@@ -73,6 +73,7 @@ Decision [#60](https://github.com/favorchurch/sermons.favor.church/issues/60):
 The build owes:
 - Email sending (provider is a build choice) and the accept link that replaces the one-time code. Build note: keep the code path as a fallback until email delivery is verified.
 - An assistant is an Editor or Admin member. Authorization matrix change from [PRD.md](../PRD.md#authorization-matrix-server-enforced): "Delete sermon" is allowed for Owner, Admin and Editor. Build note: there is no sermon delete route today (`src/api/sermons.ts` has archive and restore). The `deleted_at` column exists (`0001_initial.sql`) but only merges set it. Delete adds a route that sets it, with a confirm. Permanent erase and workspace deletion stay Owner-only.
+- Rico decided on 2026-12-07 (PQ1): soft-deleted sermons are restorable from a Trash view by the Owner and assistants. The Trash view is Phase B.
 - Existing limits stay: 7-day expiry, 20 invites per workspace per 24 hours. Build note: Resend counts against the limit.
 
 ## 6. Google Docs
@@ -88,7 +89,7 @@ The build owes: Picker and file-scoped OAuth, text fetch and indexing into the e
 
 Pilot-required (map [#54](https://github.com/favorchurch/sermons.favor.church/issues/54)). Already works end to end per [#58](https://github.com/favorchurch/sermons.favor.church/issues/58): upload (10 MiB, text PDFs), Owner consent, full-text search, revoke.
 
-The build owes: the restyled uploader (in flight in f24f7905). The audit lists a gap, no retry for a failed or interrupted extraction (today a pastor must create a new version). No ticket decided to build it, so it is an open question for Rico (see Open questions). OCR for scanned PDFs stays deferred per [PRD.md](../PRD.md).
+The build owes: the restyled uploader (in flight in f24f7905). Rico decided on 2026-12-07 (Q2) that the pilot includes Retry for a failed or interrupted PDF extraction: the backend is in this run and the button is Phase B. OCR for scanned PDFs stays deferred per [PRD.md](../PRD.md).
 
 ## 8. Bulk import
 
@@ -118,13 +119,13 @@ The build owes both forms, because the browser never sends the part after `#` to
 
 ## 11. Notes on a preaching
 
-Build note for the easy Add preaching flow (migration 0012, `src/sources/notes.ts`). A preaching holds several notes, each one of five kinds: `pdf`, `docx`, `text` (pasted), `google_doc` (link) and `drive` (file id).
+Build note for the easy Add preaching flow (migration 0017, `src/sources/notes.ts`). A preaching holds several notes, each one of five kinds: `pdf`, `docx`, `text` (pasted), `google_doc` (link) and `drive` (file id).
 - **Append only.** `POST /events/:eventId/notes` always adds a note. No route replaces or edits one. `DELETE /events/:eventId/notes/:noteId` removes a single note and is for Editors and above. Viewers read (`GET .../notes`, `GET .../notes/:noteId/file`). A non-member gets 404, like every other workspace route. A preaching holds at most 25 notes.
 - **Body picks the kind.** `application/pdf` or the .docx media type is a file (10 MiB cap, media type and magic bytes checked, optional `?label=`). `text/plain` is pasted text (400,000 characters). `application/json` carries `{kind: "google_doc" | "drive", label?, url?, google_document_id?, source_url?}`.
 - **Storage.** Files go to the existing private bucket, once per content hash, and a delete removes the file only when no other note or version refers to it. A .docx is read in the Worker (zip + XML, no new dependency) and its text is held in the bucket next to the note. Pasted text is held there too. Responses never carry storage keys.
 - **Google kinds are links only.** They are accepted only when the vars `GOOGLE_DOCS_NOTES` / `GOOGLE_DRIVE_NOTES` are `"true"`. Both are unset by default, so the API answers 409 `google_notes_not_set_up` ("Google notes are not set up") and stores nothing. No OAuth client, scope or secret is involved. The Picker and text reads in section 6 are separate work.
 - **Retry safety.** A client sends one `Idempotency-Key` header (8-128 of `A-Za-z0-9_-`) per pending note and keeps it across retries. If that note was already stored on the preaching, the retry writes, audits and enqueues nothing and answers 201 with the original note and `idempotent-replayed: true`, even when the preaching is full. Reusing a key for a different note is 409 `idempotency_key_reused`. A key ends with its note (delete frees it). The Add preaching client must generate the key when a note is queued and resend it on Retry (`public/assets/js/data.js`, `views/dialogs.js`, outside this task's scope).
-- **Migration 0012** copies each existing preaching's PDF reference (its version's stored PDF) into a note and leaves `sermon_versions.r2_object_key` in place.
+- **Migration 0017** copies each existing preaching's PDF reference (its version's stored PDF) into a note and leaves `sermon_versions.r2_object_key` in place.
 - **Hand-off.** Every note create and delete calls `enqueueNoteJob` (`src/sources/note-jobs.ts`), a no-op until the indexing queue exists. Notes are not indexed or searchable yet.
 
 ## Out of scope for the pilot
@@ -132,12 +133,6 @@ Build note for the easy Add preaching flow (migration 0012, `src/sources/notes.t
 - Dashboard analytics (sermons per year, most re-preached, places visited). Rico: "After the pilot."
 - OCR for scanned PDFs (deferred in [PRD.md](../PRD.md)).
 - A non-Google sign-in method. PRD FR-01 proposed an email magic link. #60 was decided on the premise that sign-in stays Google-only, so this spec leaves it out of the pilot. Rico can reverse that.
-
-## Open questions for Rico
-
-These are not decided by any ticket. The build does not start them until Rico answers.
-- **Q1. Place management in the Library.** Move place edit, thumbnail, aliases and merge from the Locations page into the Library place page, so `/locations` can redirect with nothing lost?
-- **Q2. PDF extraction retry.** Build a Retry for a failed or interrupted PDF extraction in the pilot, or keep "upload a new version"?
 
 ## Build choices left open by the tickets
 
