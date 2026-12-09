@@ -64,7 +64,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   loadViewPrefs();
   let client = null;
   let detail = null;
-  let search = null; // { key, scope, quick, deep } for the search page; each stage is { phase, data?, error? }
+  let search = null; // { key, quick, deep } for the search page; each stage is { phase, data?, error? }
   let notes = null; // the same, for a sermon's Find in notes tab
   let tagEditor = null; // { sermon, phase, data?, draft, error, busy } for the Tags section of the open sermon (editors only)
   let allSermons = null; // { key, phase, data?, error? } for the All Sermons page; the key names every choice the answer depends on
@@ -370,7 +370,8 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   function runStage(run, stage, route) {
     const entry = { phase: 'loading' };
     run[stage] = entry;
-    const request = stage === 'quick' ? client.quickSearch : client.search;
+    // The quick pass is always Everything's: every scope's own answer comes from GET /search with that scope.
+    const request = stage === 'quick' ? client.quickSearch : (q, options) => client.search(q, { ...options, scope: route.scope });
     request(route.q, { archived: route.archived }).then(
       data => { entry.phase = 'ready'; entry.data = data; },
       error => { entry.phase = 'failed'; entry.error = error; }
@@ -384,22 +385,20 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   }
 
   function announceSearch(run, route) {
-    const shaped = shapeSearch({ scope: route.scope, quick: run.quick, deep: run.deep, q: route.q });
-    if (!shaped.needsReference) announce(shaped.summary);
-    else if (!run.announcedNotice) { run.announcedNotice = true; announce(shaped.notice); }
+    announce(shapeSearch({ scope: route.scope, quick: run.quick, deep: run.deep, q: route.q }).summary);
   }
 
   function searchView(route) {
     document.title = 'Search · Sermon Bank';
     let run = null;
     if (route.q) {
-      const key = JSON.stringify([state.workspaceId, route.q, route.archived]);
-      if (search?.key !== key) { search = { key, scope: route.scope, quick: null, deep: null }; announce('Searching…'); }
+      // The scope is part of the key: each scope asks the server for its own answer, so choosing a chip always sends that scope.
+      const key = JSON.stringify([state.workspaceId, route.q, route.scope, route.archived]);
+      if (search?.key !== key) { search = { key, quick: null, deep: null }; announce('Searching…'); }
       run = search;
       const needs = stagesFor(route.scope);
       if (needs.deep && !run.deep) runStage(run, 'deep', route);
       if (needs.quick && !run.quick) runStage(run, 'quick', route);
-      if (run.scope !== route.scope) { run.scope = route.scope; if (run.quick || run.deep) announceSearch(run, route); }
     }
     const retry = stage => () => { if (run) run[stage] = null; render(); };
     return searchPage({

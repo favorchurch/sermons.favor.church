@@ -130,7 +130,8 @@ export function createLibraryClient(api, workspaceId) {
       ? api.post(`${base}/sermons/${id}/tags/${suggestion.id}/hide`)
       : api.post(`${base}/sermons/${id}/tag-suggestions/hide`, { name: suggestion.name })),
 
-    search: (q, { archived = false } = {}) => api.get(`${base}/search?${new URLSearchParams({ q, include_archived: archived ? 'true' : 'false', limit: '50' })}`),
+    // scope is one of places, sermons, note_text or everything: the server reads only what that scope needs.
+    search: (q, { archived = false, scope = 'everything' } = {}) => api.get(`${base}/search?${new URLSearchParams({ q, scope, include_archived: archived ? 'true' : 'false', limit: '50' })}`),
     quickSearch: (q, { archived = false } = {}) => api.get(`${base}/search/quick?${new URLSearchParams({ q, include_archived: archived ? 'true' : 'false', limit: '50' })}`),
     findInNotes: (sermonId, q) => api.get(`${base}/sermons/${sermonId}/find-in-notes?${new URLSearchParams({ q })}`),
 

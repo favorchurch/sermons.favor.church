@@ -296,7 +296,7 @@ test('the two-stage search renders the same groups and results in every layout, 
         marks: all(page, e => e.tag === 'mark').map(textOf)
       };
       assert.ok(seen[layout].items.length > 0 && seen[layout].marks.length > 0, 'results and highlighted matches rendered');
-      assert.deepEqual(seen[layout].scopes.map(([key]) => key), ['everything', 'bible', 'notes']);
+      assert.deepEqual(seen[layout].scopes.map(([key]) => key), ['places', 'sermons', 'note_text', 'everything']);
     } finally { f.db.close(); }
   }
   assert.deepEqual(seen.a, seen.original);
