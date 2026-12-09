@@ -11,30 +11,51 @@ import { isThemed, lineIcon, miniBookCover } from './covers.js';
 import { tagEditorSection } from './tag-editor.js';
 import { ApiError, describeError } from '../api.js';
 
+function queuedIsStale(updatedAt) {
+  const stamp = /^(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)/.exec(updatedAt || '');
+  if (!stamp) return false;
+  const time = Date.parse(`${stamp[1]}T${stamp[2]}Z`);
+  return Number.isFinite(time) && time < Math.floor(Date.now() / 1000) * 1000 - 15 * 60 * 1000;
+}
+
+const failureMessage = reason => ({
+  storage: 'The file could not be read from storage.',
+  no_text: 'No text was found in this PDF.',
+  unreadable: 'This PDF could not be read.',
+  text_too_large: 'The text in this PDF is too large to read.'
+}[reason] || 'The PDF could not be read.');
+
 function retryControl(version, ctx, statusNode) {
   if (!canEdit(ctx.role) || version.source_type !== 'pdf' || !ctx.retryExtraction) return null;
-  const state = version.retryUi || (version.retryUi = { busy: false, message: '' });
-  const eligible = ['failed', 'not_indexed', 'queued'].includes(version.indexing_state);
+  const state = version.retryUi || (version.retryUi = { busy: false, message: '', error: false });
+  const eligible = ['failed', 'not_indexed'].includes(version.indexing_state) || (version.indexing_state === 'queued' && queuedIsStale(version.updated_at));
   if (!eligible && !state.message) return null;
-  const message = h('p', { role: 'status', class: 'hint' }, state.message);
-  const button = h('button', { type: 'button', class: 'btn', 'data-action': 'retry-extraction', 'aria-label': `Retry extraction for ${version.label}` }, 'Retry extraction');
+  const message = h('p', { role: state.error ? 'alert' : 'status', class: state.error ? 'form-error' : 'hint' }, state.message);
+  const say = (text, error = false) => {
+    state.message = message.textContent = text; state.error = error;
+    message.setAttribute('role', error ? 'alert' : 'status');
+    message.setAttribute('class', error ? 'form-error' : 'hint');
+  };
+  const button = h('button', { type: 'button', class: 'btn', 'data-action': 'retry-extraction', 'aria-label': `Try reading ${version.label} again` }, 'Try reading again');
   if (state.busy) button.setAttribute('disabled', '');
   button.addEventListener('click', async () => {
     if (state.busy) return;
     state.busy = true;
     button.setAttribute('disabled', '');
-    message.textContent = state.message = 'Retrying extraction…';
+    say('Reading the PDF…');
     try {
       const result = await ctx.retryExtraction(version.id);
       version.indexing_state = result.state;
       const status = indexingStatus(result.state);
       statusNode.textContent = status.label;
       statusNode.setAttribute('class', `pill pill-${status.tone}`);
-      if (result.state === 'failed') message.textContent = state.message = 'Extraction failed again. Try again or add a new PDF version.';
-      else { message.textContent = state.message = result.state === 'awaiting_consent' ? 'Extraction complete. Owner consent is needed to index the text.' : 'Extraction complete.'; button.remove(); }
+      if (result.state === 'failed') say(failureMessage(result.failure_reason), true);
+      else { say(result.state === 'awaiting_consent' ? 'Text read from the PDF. Owner consent is needed to index the text.' : 'Text read from the PDF.'); button.remove(); }
     } catch (error) {
-      message.textContent = state.message = error instanceof ApiError && error.status === 409
-        ? 'This PDF cannot be retried in its current state. Refresh the page to see its latest status.' : describeError(error);
+      if (error instanceof ApiError && error.status === 409) {
+        say('Loading the latest PDF status…');
+        if (!ctx.refreshSermon || !(await ctx.refreshSermon(version.id, state))) say('The latest status could not be loaded. Reload the page and try again.', true);
+      } else say(describeError(error), true);
     } finally { state.busy = false; button.removeAttribute('disabled'); ctx.renderRetry?.(); }
   });
   return h('div', null, eligible ? button : null, message);

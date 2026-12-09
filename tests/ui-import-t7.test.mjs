@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { FakeDocument, all, one, textOf } from './helpers/fake-dom.mjs';
 import { settingsPage } from '../public/assets/js/views/settings.js';
 
@@ -43,6 +44,10 @@ test('template link is workspace scoped and copy button copies the visible promp
   assert.equal(link.getAttribute('href'), `/api/workspaces/${workspaceId}/imports/template`);
   assert.ok(link.hasAttribute('download'));
   const prompt = one(node, e => e.getAttribute('id') === 'import-prompt');
+  assert.equal(prompt.getAttribute('rows'), '14');
+  assert.match(textOf(node), /workspace's pastors/);
+  assert.match(textOf(node), /Existing sermons are matched automatically/);
+  assert.match(prompt.value, /title, date and place columns are required.*date may be blank/);
   one(node, e => e.getAttribute('data-action') === 'copy-import-prompt').dispatch('click');
   await tick();
   assert.equal(copied, prompt.value);
@@ -63,9 +68,38 @@ test('review shows each match count and each row label and reason', async () => 
     assert.equal(textOf(tile.children[0]), '1');
     const label = one(node, e => e.getAttribute('data-match') === match);
     assert.equal(textOf(label), match[0].toUpperCase() + match.slice(1));
+    assert.ok(label.hasClass(match === 'duplicate' ? 'pill-warn' : match === 'error' ? 'pill-danger' : 'pill-neutral'));
   }
+  assert.equal(all(node, e => e.hasClass('tile')).length, 5);
+  assert.equal(all(node, e => e.getAttribute('data-count') === 'parsed' || e.getAttribute('data-count') === 'invalid').length, 0);
+  assert.match(textOf(one(node, e => e.hasClass('import-counts'))), /Flagged: 0.*Attested: 0.*Approved: 0/);
+  assert.match(textOf(one(node, e => e.hasClass('import-legend'))), /New:.*Matched:.*Duplicate:.*Error:/);
+  assert.equal(all(node, e => e.hasClass('flags-empty')).length, 4);
   assert.match(textOf(node), /New place/);
   assert.match(textOf(node), /Existing sermon at this place/);
   assert.match(textOf(node), /Already preached on this date/);
   assert.match(textOf(node), /Title required/);
+});
+
+test('preparation is open for a new import and collapses for an existing review', async () => {
+  for (const [batch, open] of [[null, true], ['batch', false]]) {
+    const { node } = page('owner', batch);
+    await tick();
+    const toggle = one(node, e => e.getAttribute('data-tool-toggle') === 'import-upload');
+    const body = one(node, e => e.getAttribute('id') === toggle.getAttribute('aria-controls'));
+    assert.equal(toggle.getAttribute('aria-expanded'), String(open));
+    assert.equal(body.hasAttribute('hidden'), !open);
+    toggle.dispatch('click');
+    assert.equal(toggle.getAttribute('aria-expanded'), String(!open));
+    assert.equal(body.hasAttribute('hidden'), open);
+  }
+});
+
+test('phone review layout has labelled rows, readable pills and two-column summary', () => {
+  const css = readFileSync(new URL('../public/assets/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.import-summary \{ grid-template-columns: repeat\(2/);
+  assert.match(css, /\.import-summary \[data-count='total'\] \{ grid-column: 1 \/ -1/);
+  assert.match(css, /th\[data-label='Row'\]::before \{ content: 'Row: '/);
+  assert.match(css, /td\.flags-empty \{ display: none/);
+  assert.match(css, /#import-prompt \{[^}]*overflow-wrap: anywhere/);
 });

@@ -788,6 +788,7 @@ test('a hidden section is refused in the UI and never calls its API', async () =
     assert.ok(!editor.calls.some(c => c.includes('/members')), 'no members request');
     const viewer = await mountApp(f, 'viewer', { hash: '#/settings/import?batch=' + ids.sermon1 });
     await settle();
+    assert.match(textOf(viewer.root), /Ask an Owner or Admin if you need access/);
     assert.ok(!viewer.calls.some(c => c.includes('/imports')));
     // The server still refuses even if someone calls it directly.
     assert.equal((await f.call('GET', f.w(`/imports/${ids.sermon1}/summary`), 'viewer')).status, 403);
@@ -1158,7 +1159,7 @@ test('import review: upload, summary counts and a row table with flags', async (
     const batch = f.db.query('SELECT id FROM import_review_batches')[0].id;
     assert.equal(dom.hash(), `#/settings/import?batch=${batch}`, 'the batch is in the address, so a reload reopens it');
     const counts = Object.fromEntries(all(dom.root, e => e.hasClass('tile')).map(t => [t.getAttribute('data-count'), textOf(t.children[0])]));
-    assert.deepEqual(counts, { total: '4', new: '3', matched: '0', duplicate: '0', error: '1', parsed: '3', invalid: '1', flagged: '4', attested: '0', approved: '0' });
+    assert.deepEqual(counts, { total: '4', new: '3', matched: '0', duplicate: '0', error: '1' });
     assert.equal(all(dom.root, e => e.tag === 'tr' && e.parent.tag === 'tbody').length, 4);
     assert.match(textOf(dom.root), /4 rows/);
     const first = importRow(dom, 5);
@@ -1201,7 +1202,7 @@ test('import review: attest needs confirmation, approve is separate, ignore and 
     await until(() => byAction(importRow(dom, 5), 'approve').length === 1, 'approve offered');
     assert.match(textOf(importRow(dom, 5)), /Attested/);
     assert.equal(f.db.query("SELECT COUNT(*) AS n FROM sermons WHERE title='A New Beginning, Again'")[0].n, 0, 'attesting alone creates nothing');
-    assert.equal(textOf(one(dom.root, e => e.hasClass('tile') && e.getAttribute('data-count') === 'attested').children[0]), '1');
+    assert.match(textOf(one(dom.root, e => e.getAttribute('data-count') === 'attested')), /Attested: 1/);
     assert.equal(dom.document.activeElement, one(dom.root, e => e.hasClass('review-status')), 'focus moves to the status line');
     assert.match(textOf(dom.root), /1 row attested/);
 
@@ -1293,7 +1294,7 @@ test('import review: bulk attest and approve, filters, and unreadable rows', asy
     byAction(dom.root, 'approve-selected')[0].dispatch('click');
     await until(() => parsedRows.slice(0, 2).every(n => rowStatus(f, n) === 'approved'), 'two approved');
     assert.equal(rowStatus(f, parsedRows[2]), 'unreviewed');
-    await until(() => textOf(one(dom.root, e => e.hasClass('tile') && e.getAttribute('data-count') === 'approved').children[0]) === '2', 'summary updated');
+    await until(() => /Approved: 2/.test(textOf(one(dom.root, e => e.getAttribute('data-count') === 'approved'))), 'summary updated');
 
     // Filters
     const filter = one(dom.root, e => e.getAttribute('id') === 'import-filter');
@@ -1682,7 +1683,7 @@ test('import review: attesting one row keeps the other selections, and a bulk ap
     one(openDialog(dom), e => e.tag === 'form').dispatch('submit');
     await until(() => rowStatus(f, rows[0]) === 'attested' && rowStatus(f, rows[1]) === 'attested' && noDialog(dom), 'all attested');
     // The page re-renders after the server answers and clears the selection: wait for that before selecting again.
-    await until(() => textOf(one(dom.root, e => e.hasClass('tile') && e.getAttribute('data-count') === 'attested').children[0]) === '3', 'the summary shows all three attested');
+    await until(() => /Attested: 3/.test(textOf(one(dom.root, e => e.getAttribute('data-count') === 'attested'))), 'the summary shows all three attested');
     for (const number of rows) pick(number);
     f.db.execute("UPDATE import_review_rows SET status='ignored' WHERE source_row=?", [rows[1]]);
     byAction(dom.root, 'approve-selected')[0].dispatch('click');

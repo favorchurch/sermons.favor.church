@@ -517,7 +517,9 @@ test('at phone width the abilities caption is a full-width block, not a shrink-t
 const SHARED_LOOK = new Set([
   'panel-body', 'section-actions', 'settings-body', // spacing and min-width only
   'req', // the required-field marker is already the layout's danger red (#9b2c2c)
-  'form-status' // the muted "Saving…" text beside a dialog's buttons
+  'form-status', // the muted "Saving…" text beside a dialog's buttons
+  'import-guidance', // shared measure cap
+  'place-tool', 'sub-heading', 'tool-body', 'tool-chev', 'tool-toggle' // existing shared disclosure styles
 ]);
 
 test('other.css carries a rule for every class the themed pages render that app.css styles', async () => {
