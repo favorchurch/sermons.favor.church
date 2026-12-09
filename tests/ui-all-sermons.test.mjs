@@ -202,6 +202,9 @@ test('a row opens its sermon; its tag button and title link keep their own actio
   row.dispatch('click', { target: one(row, e => e.tag === 'td') });
   assert.deepEqual(dom.pushed, ['#/sermons/' + S(2)]);
   assert.equal(one(row, e => e.hasClass('row-title-link')).getAttribute('href'), '#/sermons/' + S(2));
+  // The sermon page the click opened reads its own tags (T4): let that finish before the document goes.
+  await until(() => all(dom.root, e => e.getAttribute('data-view') === 'sermon-detail').length === 1, 'the sermon page');
+  await dom.app.idle();
 }));
 
 // ---------------------------------------------------------------- tags

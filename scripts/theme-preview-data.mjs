@@ -33,7 +33,11 @@ const SERMONS = [
   ['Named Before You Achieved Anything', 'Unshaken', 'Matthew 3:16-17', '2026-12-06', 'Tagaytay Camp Hall', 'The Father speaks delight before a single miracle is performed.']
 ];
 
-export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace = false, blank = false, many = false, lastWeekend = false, role = 'owner' } = {}) {
+/** Grace Enough for Today with 20 active tags (the most a sermon can have), so the over-limit message can be captured. */
+export const PREVIEW_FULL_TAGS = ['grace', 'sufficiency', 'weakness', 'strength', 'rest', 'trust', 'hope', 'peace', 'faith', 'mercy',
+  'patience', 'humility', 'courage', 'prayer', 'worship', 'gratitude', 'joy', 'service', 'wisdom', 'endurance'];
+
+export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace = false, blank = false, many = false, lastWeekend = false, tagsFull = false, role = 'owner' } = {}) {
   if (!['a', 'c', 'original'].includes(layout)) throw new Error('Unsupported preview layout');
   if (!['owner', 'editor', 'viewer'].includes(role)) throw new Error('Unsupported preview role');
   const owner = PREVIEW_OWNER;
@@ -208,5 +212,17 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
       [workspaceId, sermonId, tagId(workspaceId, name), status, position]));
     db.execute('UPDATE sermons SET tags_json = ? WHERE workspace_id = ? AND id = ?',
       [JSON.stringify(tags.filter(([, status]) => status === 'manual' || status === 'accepted').map(([name]) => name)), workspaceId, sermonId]);
+  }
+  // Stored suggestions on Grace Enough for Today, for the tag editor. They are added after every other tag so the ids above do not move.
+  // "sufficient" is a word of its description (so it is also suggested from the text, now with a tag id) and "peace" above is stored only.
+  // Every role can read them (GET /sermons/:id/tags); a Viewer's page never shows them.
+  db.execute('INSERT INTO sermon_tags(workspace_id,sermon_id,tag_id,status,position) VALUES (?,?,?,?,?)', [workspaces[0].id, uuid(1), tagId(workspaces[0].id, 'sufficient'), 'suggested', 10]);
+  if (tagsFull) {
+    // The first two are already on the sermon, "weakness" is hidden for it and "peace" a stored suggestion: all become active tags.
+    PREVIEW_FULL_TAGS.forEach((name, position) => {
+      const id = tagId(workspaces[0].id, name);
+      db.execute("INSERT INTO sermon_tags(workspace_id,sermon_id,tag_id,status,position) VALUES (?,?,?,'manual',?) ON CONFLICT(workspace_id,sermon_id,tag_id) DO UPDATE SET status = 'manual', position = excluded.position", [workspaces[0].id, uuid(1), id, position]);
+    });
+    db.execute('UPDATE sermons SET tags_json = ? WHERE workspace_id = ? AND id = ?', [JSON.stringify(PREVIEW_FULL_TAGS), workspaces[0].id, uuid(1)]);
   }
 }

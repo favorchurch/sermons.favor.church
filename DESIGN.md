@@ -110,7 +110,7 @@ Flat paper cards on the `--background` ground with a soft green shadow. Hover li
 
 ## Components
 
-Use the shared pieces. Do not build a second version of a chooser, uploader, breadcrumb or filter row.
+Use the shared pieces. Do not build a second version of a chooser, uploader, breadcrumb or filter row. A tag on a sermon is a solid pill (with a × only where the person may remove it) and a suggested tag is an outlined pill with a + and a separate "Hide" word button, so the two are never confused and Hide is never mistaken for the × that removes a tag.
 
 ## Do's and Don'ts
 

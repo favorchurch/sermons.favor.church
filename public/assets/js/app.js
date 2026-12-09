@@ -18,6 +18,7 @@ import { latestFloat } from './views/latest-float.js';
 import { locationHistoryPage } from './views/location-history.js';
 import { locationsCompletePage } from './views/locations-complete.js';
 import { sermonPage } from './views/sermon.js';
+import { cleanTagName, tagErrorText } from './tags-model.js';
 import { searchPage, notesPanel } from './views/search.js';
 import { allSermonsPage } from './views/all-sermons.js';
 import { DEFAULT_SORT, MAX_TAG_FILTERS, VIEW_CHOICES, listSummary, parseSortChoice, sortChoice, timelineSummary } from './all-sermons-model.js';
@@ -65,6 +66,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   let detail = null;
   let search = null; // { key, scope, quick, deep } for the search page; each stage is { phase, data?, error? }
   let notes = null; // the same, for a sermon's Find in notes tab
+  let tagEditor = null; // { sermon, phase, data?, draft, error, busy } for the Tags section of the open sermon (editors only)
   let allSermons = null; // { key, phase, data?, error? } for the All Sermons page; the key names every choice the answer depends on
   let placeLookup = null; // { id, phase } for a place page whose place is not in the loaded list (merged away, new, or gone)
   let lastSignature = null;
@@ -272,6 +274,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     prefs.set({ workspaceId: id, archive: 'active', series: 'all' });
     search = null;
     allSermons = null;
+    tagEditor = null;
     notes = null;
     placeLookup = null;
     setHash(LIBRARY_HREF);
@@ -634,6 +637,128 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     });
   }
 
+  // Tags on the sermon detail. The editor's data (GET /tags of the sermon) belongs to one loaded sermon object: a reload of the
+  // sermon (after an Edit, say) gives a new object, so suggestions are read again for the new title or notes.
+  const onTaggedSermon = te => {
+    const route = currentRoute();
+    return tagEditor === te && route.name === 'sermon' && route.id === te.sermon.id;
+  };
+
+  async function loadTags(te) {
+    try {
+      te.data = await client.listSermonTags(te.sermon.id);
+      te.phase = 'ready';
+      te.error = '';
+    } catch (error) {
+      te.phase = 'failed';
+      te.error = tagErrorText(error);
+    }
+    if (onTaggedSermon(te)) render();
+  }
+
+  /** The editor state for the open sermon, or null for a role that only reads. Starts the first read. */
+  function tagsFor(sermon) {
+    if (!canEdit(state.role)) return null;
+    if (tagEditor?.sermon !== sermon) {
+      const draft = tagEditor?.sermon.id === sermon.id ? tagEditor.draft : '';
+      tagEditor = { sermon, phase: 'loading', data: null, draft, error: '', busy: false };
+      track(loadTags(tagEditor));
+    }
+    return tagEditor;
+  }
+
+  /** The sermon's tag names, kept current on the page and in the Library's cached list after each tag write. */
+  function syncSermonTags(te, tags) {
+    const next = { ...te.sermon, tags: tags.map(tag => tag.name) };
+    if (detail?.id === next.id) detail = { ...detail, sermon: next };
+    te.sermon = next;
+    state.items = state.items.map(item => (item.id === next.id && Array.isArray(item.tags) ? { ...item, tags: next.tags } : item));
+  }
+
+  /**
+   * One tag write, one at a time. The whole list is read again afterwards (suggestions change once a name is decided), so the
+   * page never shows a guess. `focus.ok` and `focus.failed` name the control that gets focus once the page is drawn again.
+   */
+  const writeTags = (te, write) => track(runTagWrite(te, write));
+  async function runTagWrite(te, { request, announced, focus }) {
+    if (tagEditor !== te || te.phase !== 'ready' || te.busy) return;
+    te.busy = true;
+    te.error = '';
+    root.querySelector('[data-tag-editor]')?.setAttribute('aria-busy', 'true');
+    let saved = false;
+    let failure = null;
+    try { await request(); saved = true; } catch (error) { failure = error; te.error = tagErrorText(error); }
+    // The sermon was merged into another while this page was open: every write would be refused, and its tag list now answers
+    // with the survivor's. Load the sermon again, so the page moves to the survivor the way an old address does.
+    if (failure instanceof ApiError && failure.code === 'sermon_merged') {
+      te.busy = false;
+      if (onTaggedSermon(te)) render();
+      track(loadDetail(te.sermon.id, true));
+      return;
+    }
+    try {
+      const data = await client.listSermonTags(te.sermon.id);
+      if (tagEditor === te) { te.data = data; syncSermonTags(te, data.tags); }
+    } catch {
+      // The list on the page is out of date, so it is not offered for more edits until it has been read again.
+      te.phase = 'failed';
+      te.error = saved ? 'Saved, but the list could not be reloaded.' : `${te.error} The list could not be reloaded.`;
+    }
+    te.busy = false;
+    if (saved) announce(announced);
+    if (!onTaggedSermon(te)) return;
+    // Focus follows the write only if it was still in the editor (or nowhere): a person who moved on keeps their place.
+    const now = document.activeElement;
+    const stay = !now || now === document.body || !now.isConnected || Boolean(now.closest?.('[data-tag-editor]'));
+    render();
+    if (!stay) return;
+    const key = saved ? focus.ok : focus.failed;
+    (root.querySelector(`[data-focus-key="${key}"]`) || root.querySelector('[data-focus-key="tag-add-input"]'))?.focus();
+  }
+
+  function tagActions(te) {
+    const id = te.sermon.id;
+    const next = (list, index, prefix) => (list.length > 1 ? `${prefix}${Math.min(index, list.length - 2)}` : 'tag-add-input');
+    const decide = (index, call, verb, prefix) => {
+      const suggestion = te.data.suggested[index];
+      if (!suggestion) return;
+      writeTags(te, {
+        request: () => call(id, suggestion), announced: `${verb} ${suggestion.name}.`,
+        focus: { ok: next(te.data.suggested, index, 'suggest-accept-'), failed: `${prefix}${index}` }
+      });
+    };
+    return {
+      setDraft: value => { te.draft = value; if (te.error) te.error = ''; },
+      add: value => {
+        const clean = cleanTagName(value, te.data.tags);
+        if (clean.error) {
+          te.draft = value;
+          te.error = clean.error;
+          render();
+          root.querySelector('[data-focus-key="tag-add-input"]')?.focus();
+          return;
+        }
+        writeTags(te, {
+          // Text typed while the write ran is kept: only the text that was sent is cleared.
+          request: async () => { await client.addSermonTag(id, clean.name); if (te.draft === value) te.draft = ''; },
+          announced: `Added tag ${clean.name}.`, focus: { ok: 'tag-add-input', failed: 'tag-add-input' }
+        });
+      },
+      remove: index => {
+        const tags = te.data.tags;
+        const tag = tags[index];
+        if (!tag) return;
+        writeTags(te, {
+          request: () => client.removeSermonTag(id, tag.id), announced: `Removed tag ${tag.name}.`,
+          focus: { ok: tags.length > 1 ? `tag-remove-${(tags[index + 1] ?? tags[index - 1]).id}` : 'tag-add-input', failed: `tag-remove-${tag.id}` }
+        });
+      },
+      accept: index => decide(index, client.acceptSuggestedTag, 'Added tag', 'suggest-accept-'),
+      hide: index => decide(index, client.hideSuggestedTag, 'Hid suggested tag', 'suggest-hide-'),
+      retry: () => { te.phase = 'loading'; te.error = ''; render(); track(loadTags(te)); }
+    };
+  }
+
   function sermonView(route) {
     if (!detail || detail.id !== route.id) {
       detail = { id: route.id, phase: 'loading' };
@@ -657,8 +782,9 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     const { sermon } = detail;
     document.title = `${sermon.title} · Sermon Bank`;
     const done = message => afterWrite(message, sermon.id);
+    const tags = route.tab === 'notes' ? null : tagsFor(sermon);
     return sermonPage({
-      sermon, role: state.role, route, places: state.places, libraryHref: libraryHref(state.locationFilters),
+      sermon, role: state.role, route, tags, tagActions: tags && tagActions(tags), places: state.places, libraryHref: libraryHref(state.locationFilters),
       tab: route.tab || 'details', q: route.q,
       notes: route.tab === 'notes' ? notesView(route, sermon) : null,
       edit: () => editSermonDialog({ client, sermon, onSaved: done('Changes saved.') }),
@@ -752,6 +878,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   function readyView(route) {
     if (route.name !== 'search') search = null;
     if (route.name !== 'all-sermons') allSermons = null;
+    if (route.name !== 'sermon') tagEditor = null;
     if (!(route.name === 'sermon' && route.tab === 'notes')) notes = null;
     if (!(route.name === 'settings' && route.section === 'layout')) state.layoutError = null;
 
