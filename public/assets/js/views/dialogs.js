@@ -143,7 +143,61 @@ export function newWorkspaceDialog({ create, onCreated }) {
 const splitLines = text => text.split(/\r?\n|;/).map(item => item.trim()).filter(Boolean);
 const splitTags = text => text.split(',').map(item => item.trim()).filter(Boolean);
 
-export function editSermonDialog({ client, sermon, onSaved }) {
+/**
+ * The Delete group of the Edit sermon window (a collapsed disclosure, like the place tools): one red button reveals an
+ * inline confirmation that names the sermon, with Cancel focused so Enter cannot delete by accident. Delete is a soft
+ * delete: the sermon moves to Trash and can be restored from Settings. `getForm` returns the window's form, which is
+ * marked busy while the delete runs so Escape and a second submit wait.
+ */
+function deleteTool({ client, sermon, getForm, close, isClosed, onDeleted, onBusy }) {
+  const error = h('p', { class: 'form-error', role: 'alert', tabindex: '-1', hidden: true, 'data-delete-error': '' });
+  const ask = h('button', { type: 'button', class: 'btn btn-danger btn-touch', 'data-action': 'delete-sermon', onclick: () => reveal(true) }, 'Delete sermon');
+  const cancel = h('button', { type: 'button', class: 'btn btn-touch', 'data-action': 'cancel-delete', onclick: () => reveal(false) }, 'Keep sermon');
+  const confirm = h('button', { type: 'button', class: 'btn btn-danger btn-touch', 'data-action': 'confirm-delete', onclick: () => run() }, 'Delete sermon');
+  const status = h('span', { class: 'form-status', role: 'status' });
+  const confirmBox = h('div', { class: 'delete-confirm', role: 'group', 'aria-label': 'Confirm delete', hidden: true, 'data-delete-confirm': '' },
+    h('p', null, `Delete “${sermon.title}”? It moves to Trash. Its preachings, versions and tags are kept.`),
+    error,
+    h('div', { class: 'dialog-actions' }, status, cancel, confirm));
+  function reveal(open) {
+    error.setAttribute('hidden', '');
+    if (open) { confirmBox.removeAttribute('hidden'); ask.setAttribute('hidden', ''); cancel.focus(); }
+    else { confirmBox.setAttribute('hidden', ''); ask.removeAttribute('hidden'); ask.focus(); }
+  }
+  async function run() {
+    const form = getForm();
+    if (form.getAttribute('aria-busy') === 'true') return; // a save or a delete is already running
+    form.setAttribute('aria-busy', 'true');
+    onBusy(true);
+    [cancel, confirm].forEach(button => button.setAttribute('disabled', ''));
+    error.setAttribute('hidden', '');
+    status.textContent = 'Deleting…';
+    try {
+      await client.deleteSermon(sermon.id);
+    } catch (failure) {
+      status.textContent = '';
+      form.removeAttribute('aria-busy');
+      onBusy(false);
+      [cancel, confirm].forEach(button => button.removeAttribute('disabled'));
+      error.textContent = describeError(failure);
+      error.removeAttribute('hidden');
+      error.focus();
+      return;
+    }
+    form.removeAttribute('aria-busy');
+    // A route change can close the window while the request runs. The sermon is deleted either way, but the page the
+    // person went to must not be replaced, so the handler is told.
+    const closed = isClosed();
+    if (!closed) close();
+    await onDeleted({ closed });
+  }
+  return [
+    h('p', { class: 'hint' }, 'Deleting moves this sermon to Trash. You can restore it from Settings, Trash.'),
+    ask, confirmBox
+  ];
+}
+
+export function editSermonDialog({ client, sermon, onSaved, onDeleted = null }) {
   const fields = {
     title: field({ label: 'Title', name: 'title', value: sermon.title, required: true, maxlength: 200, autofocus: true }),
     series_name: field({ label: 'Series', name: 'series_name', value: sermon.series_name || '', maxlength: 200 }),
@@ -154,14 +208,22 @@ export function editSermonDialog({ client, sermon, onSaved }) {
   const formError = formErrorBox();
   const dialogApi = { close: () => {} };
   const { submit, node } = actions(dialogApi, 'Save changes');
+  let deleting = false;
   const form = h('form', { novalidate: true },
     h('p', { class: 'hint' }, 'Changes apply to this sermon across all locations.'),
     ...Object.values(fields).map(f => f.wrapper),
+    onDeleted ? disclosure({
+      name: 'delete', title: 'Delete this sermon',
+      children: deleteTool({
+        client, sermon, onDeleted, close: () => dialogApi.close(), isClosed: () => opened.dialog?.open === false, getForm: () => form,
+        onBusy: on => { deleting = on; if (on) submit.setAttribute('disabled', ''); else submit.removeAttribute('disabled'); }
+      })
+    }) : null,
     dialogFooter(formError, node));
   const opened = openDialog({ title: 'Edit sermon', body: form, name: 'edit-sermon' });
   dialogApi.close = opened.close;
   wireForm({
-    form, submit, formError, fields, dialog: opened,
+    form, submit, formError, fields, dialog: opened, blocked: () => deleting,
     save: () => client.updateSermon(sermon.id, {
       title: fields.title.control.value,
       series_name: fields.series_name.control.value,

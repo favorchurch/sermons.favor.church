@@ -110,7 +110,7 @@ Flat paper cards on the `--background` ground with a soft green shadow. Hover li
 
 ## Components
 
-Use the shared pieces. Do not build a second version of a chooser, uploader, breadcrumb or filter row. A tag on a sermon is a solid pill (with a × only where the person may remove it) and a suggested tag is an outlined pill with a + and a separate "Hide" word button, so the two are never confused and Hide is never mistaken for the × that removes a tag.
+Use the shared pieces. Do not build a second version of a chooser, uploader, breadcrumb or filter row. A tag on a sermon is a solid pill (with a × only where the person may remove it) and a suggested tag is an outlined pill with a + and a separate "Hide" word button, so the two are never confused and Hide is never mistaken for the × that removes a tag. Lists of records in Settings (pending invitations, Trash) are cards on the paper token with 44 px actions and an error directly under the button that caused it. An email-status pill is neutral when mail was not sent by setting (off, suppressed) and red only when sending failed. Delete is not a page button: it sits in a collapsed group at the foot of the Edit sermon window, behind a confirmation whose safe button has focus (the same pattern as rule 35's tools).
 
 ## Do's and Don'ts
 

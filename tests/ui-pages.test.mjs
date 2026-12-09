@@ -766,9 +766,9 @@ const sectionNames = dom => all(one(dom.root, e => e.tag === 'nav' && e.getAttri
 test('Settings shows each role only the sections it can use', async () => {
   await withFixture(async f => {
     const expected = {
-      owner: ['People & Access', 'Import Review', 'Docs & Privacy', 'Workspace'],
-      admin: ['People & Access', 'Docs & Privacy', 'Workspace'],
-      editor: ['Docs & Privacy', 'Workspace'],
+      owner: ['People & Access', 'Import Review', 'Docs & Privacy', 'Trash', 'Workspace'],
+      admin: ['People & Access', 'Docs & Privacy', 'Trash', 'Workspace'],
+      editor: ['Docs & Privacy', 'Trash', 'Workspace'],
       viewer: ['Docs & Privacy', 'Workspace']
     };
     for (const role of ROLES) {
@@ -812,6 +812,7 @@ test('Workspace section shows the workspace, the role, and what each role can do
     assert.deepEqual(rows, [
       ['View, search and download', 'Yes', 'Yes', 'Yes', 'Yes'],
       ['Add and edit sermons, places and PDFs', 'Yes', 'Yes', 'Yes', '—'],
+      ['Delete sermons and restore them from Trash', 'Yes', 'Yes', 'Yes', '—'],
       ['Invite people and change roles', 'Yes', 'Yes', '—', '—'],
       ['Consent to indexing, revoke it, review imports', 'Yes', '—', '—', '—']]);
     f.db.execute('INSERT INTO workspace_memberships(workspace_id,account_id,role,accepted_at) VALUES (?,?,?,CURRENT_TIMESTAMP)', [ids.w2, ids.editor, 'viewer']);
@@ -983,7 +984,7 @@ test('place tools: a viewer sees the history, no Edit location or other write co
 
 const memberRow = (dom, name) => one(dom.root, e => e.tag === 'tr' && e.parent.tag === 'tbody' && textOf(e.children[0]).startsWith(name), `member ${name}`);
 
-test('people: Owner invites with a one-time token that is shown once and can be accepted', async () => {
+test('people: Owner invites; with email off the row shows the link and code once, and the invitee can accept with either', async () => {
   await withFixture(async f => {
     const dom = await mountApp(f, 'owner', { hash: '#/settings/people' });
     await until(() => all(dom.root, e => e.tag === 'tr' && e.parent.tag === 'tbody').length === 4, 'members');
@@ -1007,37 +1008,35 @@ test('people: Owner invites with a one-time token that is shown once and can be 
     one(dialog, e => e.getAttribute('name') === 'email').value = 'outsider@example.test';
     one(dialog, e => e.tag === 'select').value = 'editor';
     one(dialog, e => e.tag === 'form').dispatch('submit');
-    await until(() => all(dom.document.body, e => e.getAttribute('id') === 'invite-token').length === 1, 'token dialog');
-    const tokenInput = one(dom.document.body, e => e.getAttribute('id') === 'invite-token');
-    const token = tokenInput.value;
-    assert.match(token, /^[A-Za-z0-9_-]{43}$/);
-    assert.equal(tokenInput.hasAttribute('readonly'), true);
-    const shown = textOf(openDialog(dom));
-    assert.match(shown, /outsider@example\.test as Editor/);
-    assert.match(shown, /shown only once/);
-    assert.match(shown, /no email is sent/);
-    assert.match(shown, /expires in 7 days/);
+    await until(() => all(dom.root, e => e.hasAttribute('data-invite-link')).length === 1, 'the link and code are shown on the new row');
+    assert.ok(noDialog(dom), 'no token dialog: the dialog closed and the row carries the link');
+    const row = one(dom.root, e => e.getAttribute('data-invite-email') === 'outsider@example.test');
+    const code = one(row, e => e.getAttribute('data-invite-value') === 'copy-code').value;
+    const link = one(row, e => e.getAttribute('data-invite-value') === 'copy-link').value;
+    assert.match(code, /^[A-Za-z0-9_-]{43}$/);
+    assert.equal(link, origin + '/invite/' + code);
+    assert.equal(one(row, e => e.getAttribute('data-invite-value') === 'copy-code').hasAttribute('readonly'), true);
+    assert.match(textOf(row), /Email not sent/);
+    assert.match(textOf(row), /Send outsider@example\.test this link yourself/);
+    assert.match(textOf(dom.toast), /Invitation created for outsider@example\.test/);
     // Only the hash is stored.
     const stored = f.db.query('SELECT token_hash, invited_role FROM workspace_invitations')[0];
-    assert.equal(stored.token_hash, await sha256(token));
-    assert.notEqual(stored.token_hash, token);
+    assert.equal(stored.token_hash, await sha256(code));
     assert.equal(stored.invited_role, 'editor');
     // Copy button: falls back to a hint when the clipboard is unavailable.
-    byAction(openDialog(dom), 'copy')[0].dispatch('click');
+    byAction(row, 'copy-code')[0].dispatch('click');
     await settle();
-    assert.match(textOf(dom.toast), /Code copied|Select the code and copy it/);
-    buttons(openDialog(dom), 'Done')[0].dispatch('click');
-    assert.ok(noDialog(dom));
-    assert.ok(!textOf(dom.document.body).includes(token), 'the token is gone from the page once closed');
-    assert.ok(!dom.hash().includes(token));
+    assert.match(textOf(dom.toast), /Code copied|Select the text and copy it/);
+    assert.ok(!dom.hash().includes(code), 'the code never reaches the address');
     // The invitee redeems it with the matching account.
-    const accepted = await f.call('POST', '/api/invitations/accept', 'outsider', { token });
+    const accepted = await f.call('POST', '/api/invitations/accept', 'outsider', { token: code });
     assert.equal(accepted.status, 200, accepted.text);
     dom.go('#/settings/people');
     await dom.app.start();
     dom.go('#/settings/people');
     await until(() => all(dom.root, e => e.tag === 'tr' && e.parent.tag === 'tbody').length === 5, 'new member listed');
     assert.match(textOf(memberRow(dom, 'outsider')), /Editor/);
+    assert.equal(all(dom.root, e => e.hasAttribute('data-invite-email')).length, 0, 'an accepted invitation leaves the pending list');
   });
 });
 
@@ -1731,7 +1730,7 @@ test('docs: an Admin sees the document states but cannot consent or revoke', asy
   });
 });
 
-test('the invitation token leaves the page entirely when its dialog closes', async () => {
+test('the invitation code is not kept once the People section is left, and a reload never lists a token', async () => {
   await withFixture(async f => {
     const dom = await mountApp(f, 'owner', { hash: '#/settings/people' });
     await until(() => byAction(dom.root, 'invite').length === 1, 'ready');
@@ -1739,11 +1738,16 @@ test('the invitation token leaves the page entirely when its dialog closes', asy
     const dialog = openDialog(dom);
     one(dialog, e => e.getAttribute('name') === 'email').value = 'outsider@example.test';
     one(dialog, e => e.tag === 'form').dispatch('submit');
-    await until(() => all(dom.document.body, e => e.getAttribute('id') === 'invite-token').length === 1, 'token shown');
-    const token = one(dom.document.body, e => e.getAttribute('id') === 'invite-token').value;
-    buttons(openDialog(dom), 'Done')[0].dispatch('click');
-    assert.equal(all(dom.document.body, e => e.getAttribute('id') === 'invite-token').length, 0, 'the input is removed');
+    await until(() => all(dom.root, e => e.hasAttribute('data-invite-link')).length === 1, 'link shown');
+    const token = one(dom.root, e => e.getAttribute('data-invite-value') === 'copy-code').value;
+    dom.go('#/settings/workspace');
+    await settle();
     assert.equal(all(dom.document.body, e => e.getAttribute('value') === token || e.value === token).length, 0, 'no element still holds it');
+    assert.ok(!textOf(dom.document.body).includes(token));
+    dom.go('#/settings/people');
+    await until(() => all(dom.root, e => e.hasAttribute('data-invite-email')).length === 1, 'the pending row is listed again');
+    assert.equal(all(dom.root, e => e.hasAttribute('data-invite-link')).length, 0, 'the list never returns a token, so no link comes back');
+    assert.ok(!textOf(dom.document.body).includes(token));
   });
 });
 

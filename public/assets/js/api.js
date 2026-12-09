@@ -46,6 +46,9 @@ const FIELD_LABELS = {
 // Fixed text for the codes the Settings screens can meet. Anything unknown falls back to the status text.
 const CODE_TEXT = {
   invite_limit_reached: 'This workspace has reached its limit of 20 invitations a day. Try again tomorrow.',
+  member_exists: 'That person is already a member of this workspace.',
+  invitation_not_pending: 'That invitation was already accepted or removed. The list is up to date now.',
+  not_deleted: 'That sermon is not in Trash any more. The list is up to date now.',
   invalid_invitation: 'Check the email address and role, then try again.',
   invalid_workspace_name: 'The name must be 3 to 120 characters.',
   invalid_membership_change: 'That role change is not allowed.',

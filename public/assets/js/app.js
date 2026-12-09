@@ -471,7 +471,11 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   async function openEditSermon(listed) {
     let sermon;
     try { sermon = await client.getSermon(listed.id); } catch (error) { toast(describeError(error)); return null; }
-    return editSermonDialog({ client, sermon, onSaved: async () => { toast('Changes saved.'); await refreshLibrary(); render(); } });
+    return editSermonDialog({
+      client, sermon,
+      onSaved: async () => { toast('Changes saved.'); await refreshLibrary(); render(); },
+      onDeleted: canEdit(state.role) ? async ({ closed } = {}) => { toast(`Moved “${sermon.title}” to Trash.`); await refreshLibrary(); if (!closed) render(); } : null
+    });
   }
 
   /** A sermon with no preaching yet: it is created from a title and lands on its record under No location. */
@@ -790,7 +794,17 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       sermon, role: state.role, route, tags, tagActions: tags && tagActions(tags), places: state.places, libraryHref: libraryHref(state.locationFilters),
       tab: route.tab || 'details', q: route.q,
       notes: route.tab === 'notes' ? notesView(route, sermon) : null,
-      edit: () => editSermonDialog({ client, sermon, onSaved: done('Changes saved.') }),
+      edit: () => editSermonDialog({
+        client, sermon, onSaved: done('Changes saved.'),
+        // The sermon is gone from the Library, so its own page has nothing left to show: go back to the Library list.
+        onDeleted: canEdit(state.role) ? async ({ closed } = {}) => {
+          toast(`Moved “${sermon.title}” to Trash.`);
+          await refreshLibrary();
+          if (closed) return; // the person already went elsewhere
+          detail = null;
+          setHash(libraryHref(state.locationFilters));
+        } : null
+      }),
       logPreaching: () => openAddPreaching({ placeId: route.loc || null, sermonId: sermon.id }),
       editEvent: event => editEventDialog({
         client, event, places: state.places, versions: sermon.versions || [],

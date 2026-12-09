@@ -97,6 +97,11 @@ export function createLibraryClient(api, workspaceId) {
     updateSermon: (id, fields) => api.patch(`${base}/sermons/${id}`, fields),
     archiveSermon: id => api.post(`${base}/sermons/${id}/archive`),
     restoreSermon: id => api.post(`${base}/sermons/${id}/restore`),
+    /** Soft delete: the sermon goes to Trash with everything it holds. */
+    deleteSermon: id => api.delete(`${base}/sermons/${id}`),
+    /** Every deleted sermon, most recently deleted first (GET /trash, Owner, Admin and Editor). */
+    listTrash: () => listAll(api, `${base}/trash`, 'sermons', 100),
+    undeleteSermon: id => api.post(`${base}/sermons/${id}/undelete`),
     logPreaching: (id, fields) => api.post(`${base}/sermons/${id}/events`, fields),
     updateEvent: (id, fields) => api.patch(`${base}/events/${id}`, fields),
     deleteEvent: id => api.delete(`${base}/events/${id}`),
@@ -136,7 +141,16 @@ export function createLibraryClient(api, workspaceId) {
     findInNotes: (sermonId, q) => api.get(`${base}/sermons/${sermonId}/find-in-notes?${new URLSearchParams({ q })}`),
 
     async listMembers() { return (await api.get(`${base}/members`)).members || []; },
+    /** Unaccepted, unrevoked invitations (GET /invitations). Never carries a token. A response without its list is an error, never an empty list. */
+    async listInvitations() {
+      const data = await api.get(`${base}/invitations`);
+      if (!Array.isArray(data?.invitations)) throw new IncompleteListError('invitations');
+      return data.invitations;
+    },
     invite: (email, role) => api.post(`${base}/invitations`, { email, role }),
+    /** Issues a new token and link (the old ones stop working) and counts against the 20-a-day limit. */
+    resendInvitation: id => api.post(`${base}/invitations/${id}/resend`),
+    revokeInvitation: id => api.post(`${base}/invitations/${id}/revoke`),
     changeRole: (accountId, role) => api.patch(`${base}/members/${accountId}`, { role }),
     revokeMember: accountId => api.patch(`${base}/members/${accountId}`, { revoke: true }),
 

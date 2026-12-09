@@ -6,7 +6,7 @@
 //   #/all-sermons (the index of every sermon)
 //   #/sermons/<uuid>[?loc=<uuid|none>&tab=notes&q=grace&from=search&sq=...&scope=...&archived=1]
 //   #/search?q=grace&scope=places|sermons|note_text|everything[&archived=1]
-//   #/settings/workspace | people | import[?batch=<uuid>] | docs[?sermon=<uuid>] | layout
+//   #/settings/workspace | people | import[?batch=<uuid>] | docs[?sermon=<uuid>] | trash | layout
 // Legacy addresses never dead-end. #/locations, #/locations/none and #/settings/places are redirected to #/library,
 // #/locations/<uuid> to #/library/places/<uuid> and #/search?scope=bible|notes to scope=sermons|note_text (see
 // legacyRedirect, applied by the app with location.replace);
@@ -21,7 +21,7 @@ export const SCOPES = [['places', 'Places'], ['sermons', 'Sermons'], ['note_text
 // Names from before the four scopes: Bible verses answers as Sermons and Inside notes as Note text.
 export const LEGACY_SCOPES = { bible: 'sermons', notes: 'note_text' };
 export const SETTINGS_SECTIONS = [
-  ['people', 'People & Access'], ['import', 'Import Review'], ['docs', 'Docs & Privacy'], ['workspace', 'Workspace'], ['layout', 'Layout']
+  ['people', 'People & Access'], ['import', 'Import Review'], ['docs', 'Docs & Privacy'], ['trash', 'Trash'], ['workspace', 'Workspace'], ['layout', 'Layout']
 ];
 export const MAX_QUERY = 200;
 const LIBRARY_FILTERS = ['continent', 'country', 'city'];

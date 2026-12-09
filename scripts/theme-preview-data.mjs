@@ -43,7 +43,33 @@ export const PREVIEW_GUEST_NOTES = 'Welcome to Lakeside. Before we open the text
 export const PREVIEW_FULL_TAGS = ['grace', 'sufficiency', 'weakness', 'strength', 'rest', 'trust', 'hope', 'peace', 'faith', 'mercy',
   'patience', 'humility', 'courage', 'prayer', 'worship', 'gratitude', 'joy', 'service', 'wisdom', 'endurance'];
 
-export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace = false, blank = false, many = false, lastWeekend = false, tagsFull = false, role = 'owner' } = {}) {
+/**
+ * The pending invitations of Riverbend Church, one per email status the People & Access list words: sent, off ("disabled"),
+ * suppressed and failed, plus an Admin invitation and one that has expired. Fictional addresses on example.test, and no
+ * mail is ever sent: the preview runs with INVITE_EMAIL_MODE off, so a new invitation comes back "disabled" with its link.
+ * [email, role, delivery of the latest send, sends, created, days until it expires (negative: already expired)]
+ */
+export const PREVIEW_INVITATIONS = [
+  ['ana.reyes@example.test', 'editor', 'sent', 1, '2026-12-08 09:00:00', 6],
+  ['ben.cruz@example.test', 'viewer', 'off', 2, '2026-12-07 14:20:00', 5],
+  ['carla.dizon@example.test', 'viewer', 'suppressed', 1, '2026-12-06 10:05:00', 4],
+  ['dan.ocampo@example.test', 'editor', 'failed', 1, '2026-12-05 16:40:00', 3],
+  ['ella.torres@example.test', 'admin', 'sent', 1, '2026-12-04 08:15:00', 2],
+  ['felix.ramos@example.test', 'viewer', 'sent', 1, '2026-11-20 11:30:00', -2]
+];
+const invitationId = n => `a3000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+/**
+ * Sermons in Trash (Riverbend Church), newest deletion first. Only the fixtures that capture Trash carry them (fresh, editor and
+ * save-error): the default fixture keeps exactly one deleted sermon, the merged duplicate, and the empty one shows the empty Trash.
+ * Each is [title, series, passage, archived, preachings, deleted at]. */
+export const PREVIEW_TRASH = [
+  ['A Light in the Harbor', 'Unshaken', 'Psalm 107:23-32', false, 1, '2026-12-05 09:30:00'],
+  ['Sunday Evening Reflection', '', 'Lamentations 3:22-26', false, 0, '2026-12-02 18:10:00'],
+  ['The Old Well, Second Draft', '', 'Genesis 26:18-25', true, 0, '2026-11-28 07:45:00']
+];
+
+export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace = false, blank = false, many = false, lastWeekend = false, tagsFull = false, inviteLimit = false, trash = false, role = 'owner' } = {}) {
   if (!['a', 'c', 'original'].includes(layout)) throw new Error('Unsupported preview layout');
   if (!['owner', 'editor', 'viewer'].includes(role)) throw new Error('Unsupported preview role');
   const owner = PREVIEW_OWNER;
@@ -57,6 +83,26 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
     db.execute('INSERT INTO workspaces(id,name,owner_account_id) VALUES (?,?,?)', [workspace.id, workspace.name, owner.id]);
     db.execute("INSERT INTO workspace_memberships(workspace_id,account_id,role,accepted_at) VALUES (?,?,?,CURRENT_TIMESTAMP)", [workspace.id, owner.id, role]);
   });
+  // Pending invitations of the first workspace, each with the send that decides its email status.
+  PREVIEW_INVITATIONS.forEach(([email, inviteRole, delivery, sends, created, days], index) => {
+    const id = invitationId(index + 1);
+    db.execute('INSERT INTO workspace_invitations(id,workspace_id,email_normalized,invited_role,token_hash,invited_by_account_id,expires_at,created_at) VALUES (?,?,?,?,?,?,?,?)',
+      [id, workspaces[0].id, email, inviteRole, `preview-invitation-hash-${index + 1}`.padEnd(64, '0'), owner.id, Math.floor(Date.now() / 1000) + days * 86400, created]);
+    for (let send = 0; send < sends; send++) {
+      db.execute('INSERT INTO invitation_sends(id,invitation_id,workspace_id,kind,delivery,created_at) VALUES (?,?,?,?,?,?)',
+        [`a4000000-0000-4000-8000-${String(index * 10 + send + 1).padStart(12, '0')}`, id, workspaces[0].id, send === 0 ? 'create' : 'resend', send === sends - 1 ? delivery : 'off', created]);
+    }
+  });
+  // The invite-limit fixture: 20 sends in the last day, so the next invitation is refused with 429 invite_limit_reached.
+  // They belong to an invitation that was revoked, so it is not listed and the pending rows keep their own counts.
+  if (inviteLimit) {
+    db.execute('INSERT INTO workspace_invitations(id,workspace_id,email_normalized,invited_role,token_hash,invited_by_account_id,expires_at,revoked_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)',
+      [invitationId(99), workspaces[0].id, 'earlier.guest@example.test', 'viewer', 'preview-invitation-hash-99'.padEnd(64, '0'), owner.id, Math.floor(Date.now() / 1000) + 86400]);
+    for (let n = 1; n <= 20; n++) {
+      db.execute("INSERT INTO invitation_sends(id,invitation_id,workspace_id,kind,delivery) VALUES (?,?,?,'resend','off')",
+        [`a4000000-0000-4000-8000-${String(900 + n).padStart(12, '0')}`, invitationId(99), workspaces[0].id]);
+    }
+  }
   if (blank) return; // a workspace with no locations and no sermons
   const places = [
     ['d1000000-0000-4000-8000-000000000001', workspaces[0].id, 'Riverbend Chapel', 'Manila', 'Philippines', 0],
@@ -227,6 +273,22 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
   // "sufficient" is a word of its description (so it is also suggested from the text, now with a tag id) and "peace" above is stored only.
   // Every role can read them (GET /sermons/:id/tags); a Viewer's page never shows them.
   db.execute('INSERT INTO sermon_tags(workspace_id,sermon_id,tag_id,status,position) VALUES (?,?,?,?,?)', [workspaces[0].id, uuid(1), tagId(workspaces[0].id, 'sufficient'), 'suggested', 10]);
+  // Sermons in Trash: deleted_at is set and everything else stays, so Restore brings them back whole. One has a preaching and
+  // a version (kept under the deleted sermon, counted nowhere in the Library) and one was archived before it was deleted.
+  if (trash) PREVIEW_TRASH.forEach(([title, series, passage, archived, preachings, deletedAt], index) => {
+    const id = uuid(800 + index);
+    db.execute('INSERT INTO sermons(id,workspace_id,title,scripture_passage,series_name,description,deleted_at,archived_at) VALUES (?,?,?,?,?,?,?,?)',
+      [id, workspaces[0].id, title, passage, series, 'Kept in Trash until it is restored.', deletedAt, archived ? deletedAt : null]);
+    db.execute('INSERT INTO sermon_scripture_refs(workspace_id,sermon_id,position,reference_text) VALUES (?,?,0,?)', [workspaces[0].id, id, passage]);
+    if (!preachings) return;
+    const version = `e1000000-0000-4000-8000-${String(800 + index).padStart(12, '0')}`;
+    db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,google_document_id,index_consent_by,index_consent_at,indexing_state) VALUES (?,?,?,'Original manuscript','google_doc',?,?,CURRENT_TIMESTAMP,'indexed')",
+      [version, workspaces[0].id, id, `preview-document-trash-${index}`, owner.id]);
+    for (let n = 0; n < preachings; n++) {
+      db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,'2026-05-24','exact')",
+        [uuid(++eventSeq), workspaces[0].id, id, version, placeId('Lakeside Hall')]);
+    }
+  });
   if (tagsFull) {
     // The first two are already on the sermon, "weakness" is hidden for it and "peace" a stored suggestion: all become active tags.
     PREVIEW_FULL_TAGS.forEach((name, position) => {
