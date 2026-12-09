@@ -15,6 +15,8 @@ export const PREVIEW_MERGED_SERMON_ID = uuid(2);
 export const PREVIEW_SURVIVOR_SERMON_ID = uuid(1);
 /** A live duplicate of Grace Enough for Today that has not been merged yet: the Merge into… states start from it. */
 export const PREVIEW_DUPLICATE_SERMON_ID = uuid(900);
+/** A second active sermon sharing the exact title "Grace Enough for Today", so pickers show same-title rows told apart by date, location, count, and Scripture. */
+export const PREVIEW_SAME_TITLE_SERMON_ID = uuid(902);
 
 const SERMONS = [
   ['Grace Enough for Today', 'Enough', '2 Corinthians 12:7-10', '2026-10-18', 'Riverbend Chapel', 'Grace is sufficient for today. Paul learns that weakness is not a disqualification.'],
@@ -144,6 +146,20 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
     [workspaces[0].id, PREVIEW_DUPLICATE_SERMON_ID, duplicateVersion, 'An earlier draft of the same message.']);
   db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,'2026-09-27','exact')",
     [uuid(++eventSeq), workspaces[0].id, PREVIEW_DUPLICATE_SERMON_ID, duplicateVersion, placeId('Hilltop Community Center')]);
+  // A distinct sermon with the exact same title "Grace Enough for Today", preached twice at Lakeside Hall on different
+  // dates and Scripture, so every shared sermon picker shows distinguishable same-title rows.
+  const sameTitleVersion = 'e1000000-0000-4000-8000-000000000902';
+  db.execute('INSERT INTO sermons(id,workspace_id,title,scripture_passage,series_name,description) VALUES (?,?,?,?,?,?)',
+    [PREVIEW_SAME_TITLE_SERMON_ID, workspaces[0].id, 'Grace Enough for Today', 'Ephesians 2:8-10', 'By Grace', 'A separate sermon with the same title on grace through faith.']);
+  db.execute("INSERT INTO sermon_scripture_refs(workspace_id,sermon_id,position,reference_text) VALUES (?,?,0,'Ephesians 2:8-10')", [workspaces[0].id, PREVIEW_SAME_TITLE_SERMON_ID]);
+  db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,google_document_id,index_consent_by,index_consent_at,indexing_state) VALUES (?,?,?,'Original manuscript','google_doc',?,?,CURRENT_TIMESTAMP,'indexed')",
+    [sameTitleVersion, workspaces[0].id, PREVIEW_SAME_TITLE_SERMON_ID, 'preview-document-same-title', owner.id]);
+  db.execute('INSERT INTO note_texts(workspace_id,sermon_id,version_id,body,consent_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)',
+    [workspaces[0].id, PREVIEW_SAME_TITLE_SERMON_ID, sameTitleVersion, 'For it is by grace you have been saved, through faith.']);
+  db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision,occasion) VALUES (?,?,?,?,?,'2026-04-05','exact','Easter Sunday')",
+    [uuid(++eventSeq), workspaces[0].id, PREVIEW_SAME_TITLE_SERMON_ID, sameTitleVersion, placeId('Lakeside Hall')]);
+  db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision,occasion) VALUES (?,?,?,?,?,'2026-03-15','exact','Evening service')",
+    [uuid(++eventSeq), workspaces[0].id, PREVIEW_SAME_TITLE_SERMON_ID, sameTitleVersion, placeId('Lakeside Hall')]);
   // Two of the country-less locations have preaching: Mountain View Fellowship hosts two sermons, Greenfield Gym one. Seaside Retreat House has none.
   // These are added after the merge fixtures so the merge fixtures' event ids stay the same. Mountain View hosts Hope in the Waiting
   // (sermon 6), not Walking on Water: that sermon is merged away and must hold no preaching of its own.

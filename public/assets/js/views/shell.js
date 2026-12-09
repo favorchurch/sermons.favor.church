@@ -3,7 +3,8 @@
 // icon top bar on phones. No Calendar item anywhere.
 import { h, uid } from '../dom.js';
 import { ROLE_LABELS } from '../permissions.js';
-import { LIBRARY_HREF, LOCATIONS_HREF, SEARCH_HREF, SETTINGS_HREF } from '../router.js';
+import { LIBRARY_HREF, LOCATIONS_HREF, SEARCH_HREF, SETTINGS_HREF, hrefFor, libraryHref, locationHref } from '../router.js';
+import { NO_LOCATION_ID } from '../locations-model.js';
 import { lineIcon } from './covers.js';
 import { applyRail, readRail, saveRail } from '../rail.js';
 import { setTip, withTip } from '../tooltip.js';
@@ -275,15 +276,61 @@ export function header(ctx) {
     h('div', { class: 'theme-topbar-right' }, switcher, account));
 }
 
-/** Compact workspace bar shown at top of main content (matching the location-first prototype). */
+function workspaceLocationName(state, locId) {
+  if (!locId) return null;
+  if (locId === NO_LOCATION_ID) return 'No location';
+  return (state.places || []).find(p => p.id === locId)?.display_name || null;
+}
+
+const sharedMenus = createMenuCoordinator();
+
+/** Compact single-row workspace title & breadcrumb bar shown at top of main content (layouts A and C). */
 export function workspaceBar(ctx) {
-  const { state } = ctx;
+  const { state, route } = ctx;
   const current = state.workspaces.find(w => w.id === state.workspaceId);
   if (!state.account || !current || !['a', 'c'].includes(state.layout)) return null;
-  const menus = createMenuCoordinator();
-  return h('div', { class: 'workspace-bar' },
-    h('div', { class: 'workspace-bar-id' },
+  const menus = sharedMenus;
+  const roleLabel = ROLE_LABELS[current.role] || current.role;
+  const libHref = libraryHref(state.locationFilters);
+  const roleBadge = h('span', { class: 'pill workspace-role', 'data-workspace-role': '' }, roleLabel);
+  const sep = () => h('span', { class: 'crumb-sep', 'aria-hidden': 'true' }, lineIcon('chevronRight', 14));
+
+  let identity;
+  if (route?.name === 'location') {
+    const locName = workspaceLocationName(state, route.id);
+    const nav = h('nav', { class: 'breadcrumb workspace-crumb-nav', 'aria-label': 'Breadcrumb' },
       lineIcon('book', 16),
-      h('strong', null, `${current.name} · ${ROLE_LABELS[current.role] || current.role}`)),
+      h('a', { class: 'crumb-link workspace-crumb', href: libHref }, current.name),
+      locName ? [sep(), h('span', { class: 'crumb-current', 'aria-current': 'page' }, locName)] : null);
+    identity = h('div', { class: 'workspace-bar-left' }, nav, roleBadge);
+  } else if (route?.name === 'sermon') {
+    const locId = route.loc || null;
+    const locName = workspaceLocationName(state, locId) || 'Location';
+    const searchCrumb = route.from === 'search' && route.searchReturn
+      ? [sep(), h('a', { class: 'crumb-link', href: hrefFor({ name: 'search', ...route.searchReturn }) }, 'Search')]
+      : [];
+    const locCrumb = locId
+      ? [sep(), h('a', { class: 'crumb-link', href: locationHref(locId) }, locName)]
+      : [];
+    const nav = h('nav', { class: 'breadcrumb workspace-crumb-nav', 'aria-label': 'Breadcrumb' },
+      lineIcon('book', 16),
+      h('a', { class: 'crumb-link workspace-crumb', href: libHref }, current.name),
+      ...searchCrumb,
+      ...locCrumb,
+      sep(),
+      h('span', { class: 'crumb-current', 'aria-current': 'page' }, 'Sermon details'));
+    identity = h('div', { class: 'workspace-bar-left' }, nav, roleBadge);
+  } else {
+    const titleNode = route?.name && route.name !== 'library'
+      ? h('a', { class: 'crumb-link workspace-crumb', href: libHref }, current.name)
+      : h('strong', null, current.name);
+    identity = h('div', { class: 'workspace-bar-id' },
+      lineIcon('book', 16),
+      titleNode,
+      roleBadge);
+  }
+
+  return h('div', { class: 'workspace-bar' },
+    identity,
     workspaceSwitcher(ctx, current, { className: 'workspace-bar-switcher theme-switcher', themed: true, menus }));
 }

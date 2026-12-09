@@ -149,7 +149,6 @@ function themedSermonPage(ctx, { editor, history }) {
   const onNotes = ctx.tab === 'notes';
 
   return h('article', { class: 'detail browse-page', 'data-view': 'sermon-detail' },
-    breadcrumb(ctx),
     h('header', { class: `detail-header spine-${swatch}` },
       h('div', { class: 'detail-header-identity' },
         miniBookCover(swatch),
@@ -200,7 +199,7 @@ export function sermonPage(ctx) {
   const { sermon, role, route = {} } = ctx;
   const editor = canEdit(role);
   const history = preachingSummary(ctx);
-  if (isThemed()) return themedSermonPage(ctx, { editor, history });
+  if (isThemed(ctx.layout)) return themedSermonPage(ctx, { editor, history });
 
   const cover = coverFor(sermon);
   return h('article', { class: 'detail', 'data-view': 'sermon-detail' },

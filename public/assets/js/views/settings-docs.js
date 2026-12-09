@@ -7,6 +7,7 @@ import { SOURCE_LABELS, indexingStatus } from '../format.js';
 import { canEdit, isOwner } from '../permissions.js';
 import { confirmDialog } from './dialogs.js';
 import { panel, notice, sectionBox } from './panel.js';
+import { createSermonPicker } from './sermon-picker.js';
 
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
 const HAS_FILE = ['awaiting_consent', 'queued', 'indexed', 'failed'];
@@ -150,13 +151,23 @@ export function docsSection(ctx) {
   const lead = 'PDFs and the text read from them stay private. Text is only searchable after an Owner consents, and revoking deletes it.';
   if (!sermons.length) return sectionBox('docs-title', 'Docs & Privacy', lead, h('p', { class: 'muted' }, 'Add a sermon first. Documents belong to a sermon’s versions.'));
   const chosen = sermons.find(item => item.id === route.sermon) || null;
-  const select = h('select', {
+  const picker = createSermonPicker({
     id: 'docs-sermon',
-    onchange: event => ctx.setHash(hrefFor({ name: 'settings', section: 'docs', sermon: event.target.value || null }))
-  }, h('option', { value: '' }, 'Choose a sermon…'),
-  ...sermons.map(item => h('option', { value: item.id, selected: chosen?.id === item.id }, item.archived_at ? `${item.title} (archived)` : item.title)));
-  const picker = h('div', { class: 'field' }, h('label', { for: 'docs-sermon' }, 'Sermon'), select);
-  if (!chosen) return sectionBox('docs-title', 'Docs & Privacy', lead, picker, h('p', { class: 'muted' }, 'Choose a sermon to see its versions.'));
+    label: 'Sermon',
+    placeholder: 'Search sermons by title…',
+    sermons,
+    places: state.places || [],
+    initialSermon: chosen,
+    includeArchived: true,
+    onSelect: sermon => {
+      picker.control.blur?.();
+      ctx.setHash(hrefFor({ name: 'settings', section: 'docs', sermon: sermon ? sermon.id : null }));
+    },
+    onClear: () => {
+      ctx.setHash(hrefFor({ name: 'settings', section: 'docs', sermon: null }));
+    }
+  });
+  if (!chosen) return sectionBox('docs-title', 'Docs & Privacy', lead, picker.wrapper, h('p', { class: 'muted' }, 'Choose a sermon to see its versions.'));
   const { node } = panel({
     label: 'versions',
     load: () => ctx.client.getSermon(chosen.id),
@@ -166,5 +177,5 @@ export function docsSection(ctx) {
         : h('p', { class: 'muted' }, 'This sermon has no versions yet.'),
       canEdit(state.role) ? addPdfForm(ctx, sermon, reload) : h('p', { class: 'hint' }, 'You have view-only access, so you can see these documents but not change them.'))
   });
-  return sectionBox('docs-title', 'Docs & Privacy', lead, picker, node);
+  return sectionBox('docs-title', 'Docs & Privacy', lead, picker.wrapper, node);
 }

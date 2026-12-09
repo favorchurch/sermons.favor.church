@@ -10,7 +10,8 @@ import {
 } from './router.js';
 import { createPrefs } from './prefs.js';
 import { summarise } from './library-model.js';
-import { DEFAULT_LOCATION_SORT, NO_FILTERS, NO_LOCATION_ID, emptyFallback, fallbackLocation } from './locations-model.js';
+import { DEFAULT_LOCATION_SORT, NO_FILTERS, NO_LOCATION_ID, emptyFallback, fallbackLocation, sortEventsNewest } from './locations-model.js';
+import { mostRecentSunday } from './add-preaching-model.js';
 import { header, workspaceBar } from './views/shell.js';
 import { hideTip } from './tooltip.js';
 import { libraryPage } from './views/library.js';
@@ -33,13 +34,14 @@ import {
 // Pages whose heading stays on screen while their data loads.
 const LOADING_TITLES = { library: 'Library', locations: 'Locations', 'locations-complete': 'Locations to complete' };
 
-export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, replaceHash = setHash, today, navigate, initialLayout, scrollToTop, prefs = createPrefs({ api }) }) {
+export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, replaceHash = setHash, today, navigate, initialLayout, scrollToTop, prefs = createPrefs({ api }), features = null }) {
   const savedLayout = prefs.get('layout');
   const bootLayout = isLayout(savedLayout) ? savedLayout : isLayout(initialLayout) ? initialLayout : readLayoutCookie();
   const state = {
     phase: 'boot', account: null, workspaces: [], workspaceId: null, role: null,
     layout: bootLayout, layoutSaving: false, layoutError: null,
     items: [], events: [], places: [], fallback: emptyFallback(),
+    features: features || (typeof window !== 'undefined' && window.__SB_FEATURES__) || null,
     locationQuery: '', locationSort: DEFAULT_LOCATION_SORT, locationFilters: { ...NO_FILTERS }, manageLocationQuery: '',
     locationView: 'covers', historyView: 'table', historyQueries: {},
     query: '', archive: 'active', sort: 'recent', series: 'all', error: null,
@@ -423,18 +425,32 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     render();
   };
 
-  function openAddPreaching({ placeId = null, sermonId = null, date = null } = {}) {
+  function latestPlaceId() {
+    for (const event of sortEventsNewest(state.events)) {
+      if (event.place_id && state.places.some(p => p.id === event.place_id)) return event.place_id;
+    }
+    return null;
+  }
+
+  function openAddPreaching({ placeId = null, sermonId = null, date = null, features: overrideFeatures = null, initialNotes = [], moreDetailsOpen = false } = {}) {
     return addPreachingDialog({
       client,
       places: state.places,
       sermons: state.items,
       defaultPlaceId: placeId,
+      lastPlaceId: latestPlaceId(),
       defaultSermonId: sermonId,
-      defaultDate: date || today(),
+      defaultDate: date || mostRecentSunday(today()),
+      features: overrideFeatures ?? state.features,
+      initialNotes,
+      moreDetailsOpen,
       onPartial: refreshAndRender,
       onSaved: async result => {
         if (result?.pdfFailed) toast(`Preaching saved, but the PDF could not be uploaded. ${result.pdfFailed}`);
         else if (result?.pdfLinkFailed) toast(`Preaching saved and the PDF was uploaded as a version, but it could not be linked to this preaching. ${result.pdfLinkFailed}`);
+        else if (result?.noteFailed) toast(`Preaching saved, but a note link could not be attached. ${result.noteFailed}`);
+        else if (result?.versionLinkFailed) toast(`Preaching saved and notes were attached as a version, but the version could not be linked to this preaching. ${result.versionLinkFailed}`);
+        else if (result?.prototypeNotesSkipped?.length) toast('Preaching saved. Word (.docx) and pasted notes are preview-only right now.');
         else toast('Preaching saved.');
         await refreshLibrary();
         if (result?.sermonId) {
@@ -537,7 +553,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     document.title = `${sermon.title} · Sermon Bank`;
     const done = message => afterWrite(message, sermon.id);
     return sermonPage({
-      sermon, role: state.role, route, places: state.places, libraryHref: libraryHref(state.locationFilters),
+      sermon, role: state.role, layout: state.layout, route, places: state.places, libraryHref: libraryHref(state.locationFilters),
       tab: route.tab || 'details', q: route.q,
       notes: route.tab === 'notes' ? notesView(route, sermon) : null,
       edit: () => editSermonDialog({ client, sermon, onSaved: done('Changes saved.') }),
@@ -716,7 +732,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     if (route.name === 'search' && state.phase === 'ready') view = keepSearchForm(view);
     loadingShown = loadingNext;
 
-    const bar = state.phase === 'ready' ? workspaceBar({ state, switchWorkspace, newWorkspace }) : null;
+    const bar = state.phase === 'ready' ? workspaceBar({ state, route, switchWorkspace, newWorkspace }) : null;
     mount(root, bar, view);
 
     if (lastSignature !== null && signature !== lastSignature) { needsFocus = true; scrollToTop?.(); }

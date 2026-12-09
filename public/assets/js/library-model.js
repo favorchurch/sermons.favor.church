@@ -18,7 +18,7 @@ export function summarise(sermons, events) {
       if (!parseDay(event.preached_on) || event.date_precision === 'unknown') continue;
       const better = !last || event.preached_on > last.date ||
         (event.preached_on === last.date && (PRECISION_RANK[event.date_precision] || 0) > (PRECISION_RANK[last.precision] || 0));
-      if (better) last = { date: event.preached_on, precision: event.date_precision };
+      if (better) last = { date: event.preached_on, precision: event.date_precision, place_id: event.place_id ?? null };
     }
     return { ...sermon, preachCount: own.length, last };
   });
