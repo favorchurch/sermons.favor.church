@@ -106,6 +106,14 @@ export function countryInfo(country) {
   return COUNTRY_BY_KEY.get(foldCountry(text)) ?? { name: text, continent: null };
 }
 
+/** Every recognised country with its continent, A to Z: the options of the Locations to complete country select. */
+export const COUNTRY_OPTIONS = Object.freeze(
+  Object.entries(COUNTRIES_BY_CONTINENT)
+    .flatMap(([continent, list]) => list.split(',').map(name => Object.freeze({ name, continent })))
+    .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }))
+);
+export const COUNTRY_NAMES = new Set(COUNTRY_OPTIONS.map(option => option.name));
+
 /** The continent of a country name, or null when the country is empty or not recognised. */
 export function continentOf(country) {
   return countryInfo(country).continent;

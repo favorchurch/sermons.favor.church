@@ -20,7 +20,7 @@ function tokenDialog({ invitation, toast }) {
   }, 'Copy code');
   const done = h('button', { type: 'button', class: 'btn btn-primary', 'data-autofocus': true, onclick: () => opened.close() }, 'Done');
   const body = h('div', { class: 'token-box' },
-    h('p', null, `Invitation for ${invitation.email} as ${ROLE_LABELS[invitation.role] || invitation.role}.`),
+    h('p', null, `Invitation for ${invitation.invited_email ?? (typeof invitation.email === 'string' ? invitation.email : '')} as ${ROLE_LABELS[invitation.role] || invitation.role}.`),
     h('p', { class: 'notice', role: 'status' }, 'This code is shown only once and no email is sent. Give it to them privately. They sign in with Google using exactly this email address, then enter the code.'),
     h('div', { class: 'field' }, h('label', { for: 'invite-token' }, 'One-time code'), input),
     h('p', { class: 'hint' }, `It expires in ${days || 7} days and works once.`),

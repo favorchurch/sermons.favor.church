@@ -318,7 +318,7 @@ test('Add preaching: layout order, auto-link + Different sermon, More details co
     // Prefilled date (most recent Sunday = 2026-12-06) at once, and the last-used location once the server has answered
     assert.equal(one(dialog, e => e.getAttribute('name') === 'preached_on').value, '2026-12-06');
     await until(() => one(dialog, e => e.getAttribute('name') === 'place_id').value === ids.place1, 'last-used location prefilled');
-    assert.equal(one(dialog, e => e.hasAttribute('data-location-picker')).value, 'Harbor Chapel');
+    assert.equal(locationBox(dialog).value, 'Harbor Chapel');
     assert.ok(f.requests.some(r => r === `GET /api/workspaces/${ids.w1}/places/last-used`), 'read from the server, not browser storage');
 
     // Disabled Drive & Docs when feature config is off (even clicking programmatically adds nothing)
@@ -513,14 +513,14 @@ test('Edge regressions: titlePicker clear syncs banner, locationPicker blur reve
     // #/locations/none preserves empty place_id (No location) even when another location has recent preachings
     const hiddenPlace = one(dialog, e => e.getAttribute('name') === 'place_id');
     assert.equal(hiddenPlace.value, '', 'explicit No location context stays No location');
-    const locInput = one(dialog, e => e.hasAttribute('data-location-picker'));
+    const locInput = one(dialog, e => e.getAttribute('role') === 'combobox' && e.getAttribute('placeholder') === 'Search locations');
     assert.equal(locInput.value, 'No location');
-    locInput.dispatch('focus');
+    locInput.dispatch('click');
     const noneOpt = one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-value') === '');
     assert.equal(noneOpt.getAttribute('aria-selected'), 'true', 'No location carries aria-selected=true');
 
     // Typing partial unmatched location then blurring reverts display text AND hidden place_id to the previously selected real place
-    locInput.dispatch('focus');
+    locInput.dispatch('click');
     one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-value') === ids.place1).dispatch('click');
     assert.equal(hiddenPlace.value, ids.place1);
     locInput.value = 'UnmatchedXYZ';
@@ -580,7 +580,7 @@ test('Edge regressions: titlePicker clear syncs banner, locationPicker blur reve
     summary.dispatch('keydown', { key: 'Tab', shiftKey: true, stopPropagation() {} });
     assert.equal(dom.document.activeElement, locInput, 'Shift+Tab in month mode focuses location picker instead of trapping forward into More details');
 
-    locInput.dispatch('focus');
+    locInput.dispatch('click');
     one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-value') === '__new__').dispatch('click');
     const newLocInput = one(dialog, e => e.getAttribute('name') === 'display_name');
     summary.dispatch('keydown', { key: 'Tab', shiftKey: true, stopPropagation() {} });
@@ -635,6 +635,7 @@ const openAdd = (dom, { hash = null } = {}) => {
 };
 const submitForm = dialog => one(dialog, e => e.tag === 'form').dispatch('submit');
 const field = (dialog, name) => one(dialog, e => e.getAttribute('name') === name);
+const locationBox = dialog => one(dialog, e => e.getAttribute('role') === 'combobox' && String(e.getAttribute('id')).startsWith('f-place_id'));
 /** The save has finished its follow-up: the app is on the sermon's own page (a route change would close the next dialog). */
 const landed = (dom, sermonId) => until(() => dom.hash().includes(sermonId) && /Preaching history/.test(textOf(dom.root)), 'landed on the sermon page');
 const sermonCount = f => f.db.query('SELECT COUNT(*) AS n FROM sermons WHERE workspace_id = ?', [ids.w1])[0].n;
@@ -802,7 +803,8 @@ test('Add preaching: the last-used location fills in unless a place is given or 
 
     // The person picks No location before the server's answer arrives: their choice stands.
     let dialog = openAdd(dom);
-    one(one(dialog, e => e.hasAttribute('data-location-picker')).parent.parent.parent, e => e.hasClass('combo-clear')).dispatch('click');
+    locationBox(dialog).dispatch('click');
+    one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-value') === '').dispatch('click');
     await settle(); await settle(); await settle();
     assert.equal(field(dialog, 'place_id').value, '', 'a choice made first is never overwritten');
     one(dialog, e => e.getAttribute('data-action') === 'cancel').dispatch('click');

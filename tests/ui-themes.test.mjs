@@ -507,12 +507,11 @@ test('shell renders A, C and Original with exact containers, workspace menu, Esc
         assert.equal(doc.activeElement, toggle);
       }
       if (layout !== 'original') {
-        const quickBtn = findOne(shell, node => node.hasAttribute('data-quick-layout'));
-        assert.equal(quickBtn.getAttribute('data-quick-layout'), layout === 'a' ? 'c' : 'a');
-        quickBtn.dispatch('click');
-        assert.deepEqual(selected, [layout === 'a' ? 'c' : 'a']);
+        // The navigation has no layout switch: the layout is chosen only in Settings > Layout.
+        assert.equal(findAll(shell, node => node.hasAttribute('data-quick-layout')).length, 0, `${layout}: no quick layout icon`);
+        assert.equal(findAll(shell, node => (node.getAttribute('class') || '').includes('theme-layout-toggle')).length, 0, `${layout}: no layout toggle anywhere in the nav`);
 
-        // Account menu reaches workspaces, person info, layout choices (A, C, Original) and sign out.
+        // Account menu reaches workspaces, person info and sign out.
         const moreToggle = findOne(shell, node => node.getAttribute('data-test') === 'account-menu', `${layout} account menu`);
         const moreMenu = findOne(shell, node => node.getAttribute('id') === moreToggle.getAttribute('aria-controls'));
         const moreWrap = moreToggle.parent;
@@ -560,20 +559,12 @@ test('shell renders A, C and Original with exact containers, workspace menu, Esc
         moreToggle.dispatch('click');
         assert.match(moreMenu.textContent, /Rico Santos/);
         assert.match(moreMenu.textContent, /rico@example\.test/);
-        for (const opt of ['a', 'c', 'original']) {
-          const btn = findOne(moreMenu, node => node.getAttribute('data-mobile-layout') === opt);
-          assert.equal(btn.getAttribute('aria-pressed'), String(layout === opt));
-        }
+        assert.equal(findAll(moreMenu, node => node.hasAttribute('data-mobile-layout')).length, 0, `${layout}: the account menu has no layout switch`);
         moreWrap.dispatch('keydown', { key: 'Escape' });
         assert.equal(moreMenu.hasAttribute('hidden'), true);
         assert.equal(moreToggle.getAttribute('aria-expanded'), 'false');
         assert.equal(doc.activeElement, moreToggle);
-        moreToggle.dispatch('click');
-        doc.activeElement = doc.body;
-        findOne(moreMenu, node => node.getAttribute('data-mobile-layout') === 'original').dispatch('click');
-        assert.equal(moreMenu.hasAttribute('hidden'), true);
-        assert.equal(doc.activeElement, moreToggle, 'picking a layout option returns focus to toggle');
-        assert.deepEqual(selected, [layout === 'a' ? 'c' : 'a', 'original']);
+        assert.deepEqual(selected, [], 'nothing in the nav changes the layout');
         moreToggle.dispatch('click');
         doc.activeElement = doc.body;
         findOne(moreMenu, node => (node.getAttribute('class') || '').includes('theme-mobile-signout')).dispatch('click');
@@ -729,28 +720,37 @@ test('Settings > Layout works in all three themes, PATCHes /api/me with exact pa
     assert.match(announcer.textContent, /Default \(side rail\)/);
     assert.ok(findOne(headerRoot, el => (el.getAttribute('class') || '').includes('theme-rail')));
 
-    // Switch to C via header quick toggle and verify focus restoration in headerRoot.
-    const quickTop = findOne(headerRoot, el => el.getAttribute('data-quick-layout') === 'c');
-    quickTop.focus();
-    quickTop.dispatch('click');
+    // Settings > Layout is the only place the layout is chosen: the nav carries no switch in either layout.
+    const noNavSwitch = () => {
+      assert.equal(findAll(headerRoot, el => el.hasAttribute('data-quick-layout') || el.hasAttribute('data-mobile-layout')).length, 0, 'no layout switch in the nav');
+      assert.equal(findAll(headerRoot, el => (el.getAttribute('class') || '').includes('theme-layout-toggle')).length, 0, 'no .theme-layout-toggle in the nav');
+    };
+    noNavSwitch();
+
+    // Switch to C from Settings and verify focus stays on the chosen option.
+    const topOption = findOne(rootEl, el => el.getAttribute('data-layout-option') === 'c');
+    topOption.focus();
+    topOption.dispatch('click');
     await app.idle();
     assert.deepEqual(patches, [{ layout: 'a' }, { layout: 'c' }]);
     assert.equal(doc.documentElement.getAttribute('data-layout'), 'c');
-    assert.equal(doc.activeElement, findOne(headerRoot, el => el.hasAttribute('data-quick-layout')), 'focus restored to header quick toggle');
+    assert.equal(doc.activeElement, findOne(rootEl, el => el.getAttribute('data-layout-option') === 'c'), 'focus stays on the chosen settings option');
     assert.match(announcer.textContent, /Top bar/);
+    noNavSwitch();
     assert.ok(findOne(rootEl, el => el.tag === 'a' && el.getAttribute('href') === '#/settings/layout'));
 
-    // Switch back to A via mobile menu and verify focus restores to the mobile menu toggle.
-    const mobileRail = findOne(headerRoot, el => el.getAttribute('data-mobile-layout') === 'a');
-    mobileRail.focus();
-    mobileRail.dispatch('click');
+    // Switch back to A from Settings.
+    const railOption = findOne(rootEl, el => el.getAttribute('data-layout-option') === 'a');
+    railOption.focus();
+    railOption.dispatch('click');
     await app.idle();
     assert.equal(doc.documentElement.getAttribute('data-layout'), 'a');
-    assert.equal(doc.activeElement, findOne(headerRoot, el => el.getAttribute('data-test') === 'account-menu'), 'focus restored to mobile menu toggle');
+    assert.equal(doc.activeElement, findOne(rootEl, el => el.getAttribute('data-layout-option') === 'a'), 'focus stays on the chosen settings option');
     assert.match(announcer.textContent, /Default \(side rail\)/);
+    noNavSwitch();
 
     // Switch back to C so the failure rollback test starts from C.
-    findOne(headerRoot, el => el.getAttribute('data-quick-layout') === 'c').dispatch('click');
+    findOne(rootEl, el => el.getAttribute('data-layout-option') === 'c').dispatch('click');
     await app.idle();
     assert.equal(doc.documentElement.getAttribute('data-layout'), 'c');
 
@@ -779,17 +779,13 @@ test('Settings > Layout works in all three themes, PATCHes /api/me with exact pa
     assert.match(announcer.textContent, /Original/);
     assert.ok(findOne(headerRoot, el => el.getAttribute('class') === 'header-inner'));
 
-    // Switching from A to Original via mobile menu on a non-Settings route (#/library/covers) falls back focus to main root.
+    // On a Library route in layout A there is still no layout switch in the nav or its account menu.
     findOne(rootEl, el => el.getAttribute('data-layout-option') === 'a').dispatch('click');
     await app.idle();
     currentHash = '#/library/covers';
     app.render();
-    const mobileOrig = findOne(headerRoot, el => el.getAttribute('data-mobile-layout') === 'original');
-    mobileOrig.focus();
-    mobileOrig.dispatch('click');
-    await app.idle();
-    assert.equal(doc.documentElement.getAttribute('data-layout'), 'original');
-    assert.equal(doc.activeElement?.getAttribute?.('id'), 'page-title', 'focus moves to page title when switching to Original from mobile menu on Library');
+    assert.equal(doc.documentElement.getAttribute('data-layout'), 'a');
+    noNavSwitch();
   } finally {
     f.db.close();
     delete globalThis.document;
@@ -1023,12 +1019,12 @@ test('side rail expands and collapses with a labelled toggle, remembers the choi
     assert.deepEqual(glyph(), ['M9 3v18', 'm14 9 3 3-3 3'], 'collapsed: lucide PanelLeftOpen');
     assert.deepEqual(findAll(shell, node => node.tag === 'a' && node.hasAttribute('data-nav')).map(link => findOne(link, node => node.hasClass?.('nav-label') || (node.getAttribute('class') || '').includes('nav-label')).textContent), ['Library', 'Search', 'Locations', 'Settings'], 'every item has a text label for the expanded rail');
 
-    const layoutSwitch = () => findOne(shell, node => node.hasAttribute('data-quick-layout'));
-    assert.equal(layoutSwitch().hasAttribute('hidden'), false, 'collapsed: the top-bar layout switch is available');
-    layoutSwitch().focus();
+    const layoutSwitches = () => findAll(shell, node => node.hasAttribute('data-quick-layout') || node.hasAttribute('data-mobile-layout'));
+    assert.equal(layoutSwitches().length, 0, 'collapsed: the nav has no layout switch');
+    toggle.focus();
     toggle.dispatch('click');
-    assert.equal(doc.activeElement, toggle, 'focus is not left on the control that just disappeared');
-    assert.equal(layoutSwitch().hasAttribute('hidden'), true, 'expanded: the layout switch is hidden from view and assistive tech');
+    assert.equal(doc.activeElement, toggle, 'focus stays on the toggle');
+    assert.equal(layoutSwitches().length, 0, 'expanded: still no layout switch');
     assert.equal(toggle.getAttribute('aria-expanded'), 'true');
     assert.equal(toggle.getAttribute('aria-label'), 'Collapse navigation');
     assert.equal(stored.get('sb_rail'), 'expanded', 'the choice is remembered');
@@ -1037,10 +1033,10 @@ test('side rail expands and collapses with a labelled toggle, remembers the choi
 
     shell = render('a'); // a reload or a re-render
     assert.equal(toggleOf(shell).getAttribute('aria-expanded'), 'true', 'the expanded rail survives a reload');
-    assert.equal(layoutSwitch().hasAttribute('hidden'), true, 'and so does hiding the layout switch');
+    assert.equal(layoutSwitches().length, 0, 'and still no layout switch after a reload');
     toggleOf(shell).dispatch('click');
     assert.equal(toggleOf(shell).getAttribute('aria-expanded'), 'false');
-    assert.equal(layoutSwitch().hasAttribute('hidden'), false, 'collapsing brings the layout switch back');
+    assert.equal(layoutSwitches().length, 0, 'and none once collapsed again');
     assert.equal(stored.get('sb_rail'), 'collapsed');
     assert.equal(doc.documentElement.getAttribute('data-rail'), 'collapsed');
 

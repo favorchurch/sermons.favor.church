@@ -198,7 +198,7 @@ test('malformed ids, trailing slashes and unknown routes are 404 without touchin
       const res = await f.call('GET', f.w(path), 'owner');
       assert.equal(res.status, 404, path);
     }
-    assert.equal((await f.call('DELETE', f.w(`/sermons/${S}`), 'owner')).status, 404);
+    assert.equal((await f.call('DELETE', f.w('/sermons/00000000-0000-4000-8000-0000000000ff'), 'owner')).status, 404);
     assert.equal((await f.call('PUT', f.w(`/sermons/${S}`), 'owner', {})).status, 405);
   });
 });

@@ -2,11 +2,13 @@
 // route table of its own on the Worker:
 //   #/library (location directory: covers | rows | table)[?continent=asia&country=philippines&city=manila]
 //   #/locations (location management)
+//   #/locations/complete (Locations to complete: the action list for locations with no country)
 //   #/locations/<uuid> | #/locations/none (location preaching history)
 //   #/sermons/<uuid>[?loc=<uuid|none>&tab=notes&q=grace&from=search&sq=...&scope=...&archived=1]
 //   #/search?q=grace&scope=everything|bible|notes[&archived=1]
 //   #/settings/workspace | people | import[?batch=<uuid>] | docs[?sermon=<uuid>] | layout
-// Legacy addresses (#/library/calendar..., #/library/rows, #/library/table, #/settings/places)
+// Legacy addresses (#/library/calendar..., #/library/rows, #/library/table, #/settings/places,
+// #/library/places/<uuid> from the Worker's /locations/<id> redirect)
 // resolve to a current view instead of a dead end.
 import { foldText } from './text.js';
 
@@ -34,6 +36,7 @@ function splitHash(hash) {
 
 export const LIBRARY_HREF = '#/library';
 export const LOCATIONS_HREF = '#/locations';
+export const COMPLETE_HREF = '#/locations/complete';
 export const SEARCH_HREF = '#/search';
 export const SETTINGS_HREF = '#/settings/workspace';
 
@@ -68,6 +71,7 @@ export function parseRoute(hash) {
   const { parts, params } = splitHash(hash);
   if (parts[0] === 'locations') {
     if (parts.length === 1) return { name: 'locations' };
+    if (parts.length === 2 && parts[1] === 'complete') return { name: 'locations-complete' };
     if (parts.length === 2 && (parts[1] === 'none' || isUuid(parts[1]))) {
       return { name: 'location', id: parts[1].toLowerCase() };
     }
@@ -117,6 +121,9 @@ export function parseRoute(hash) {
     if (parts.length === 2 && VIEWS.includes(parts[1])) return withFilters({ name: 'library', view: parts[1] });
     // Legacy calendar links (#/library/calendar...) land cleanly on the Library directory.
     if (parts.length === 2 && parts[1] === 'calendar') return { name: 'library', view: 'covers', legacy: 'calendar' };
+    // The Worker sends old /locations/<id> paths to #/library/places/<id>; until place tools live in the
+    // Library, that address opens the location's preaching history.
+    if (parts.length === 3 && parts[1] === 'places' && isUuid(parts[2])) return { name: 'location', id: parts[2].toLowerCase(), legacy: 'library-places' };
     return { name: 'missing' };
   }
   return { name: 'missing' };
@@ -124,6 +131,7 @@ export function parseRoute(hash) {
 
 export function hrefFor(route) {
   if (route.name === 'locations') return LOCATIONS_HREF;
+  if (route.name === 'locations-complete') return COMPLETE_HREF;
   if (route.name === 'location') return `#/locations/${route.id || 'none'}`;
   if (route.name === 'sermon') {
     const params = new URLSearchParams();

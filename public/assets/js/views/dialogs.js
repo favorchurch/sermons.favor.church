@@ -11,7 +11,7 @@ import {
   resolveInitialPlaceId, resolveNotesFeatures, validateDocxFile, validatePdfFile
 } from '../add-preaching-model.js';
 import { lineIcon, thumbnailSrc } from './covers.js';
-import { createLocationPicker, NEW_LOCATION_VALUE } from './location-picker.js';
+import { placeCombobox, NEW_PLACE } from './place-combobox.js';
 import { createSermonPicker } from './sermon-picker.js';
 
 export { validatePdfFile };
@@ -666,17 +666,20 @@ export function addPreachingDialog({
   newPlace.wrapper.setAttribute('hidden', '');
   // The last-used place is filled in only while the person has not chosen a location themselves.
   let locationEdited = false;
-  let prefilling = false;
-  const locationPicker = createLocationPicker({
-    id: uid('add-place'),
-    name: 'place_id',
-    label: 'Location',
-    hint: 'Use No location if unknown.',
-    places: knownPlaces,
-    initialPlaceId: initialPlace,
-    onChange: value => {
-      if (!prefilling) locationEdited = true;
-      setHidden(newPlace.wrapper, value !== NEW_LOCATION_VALUE);
+  const locationPicker = placeCombobox({
+    label: 'Location', name: 'place_id',
+    hint: 'Use No location if unknown.', places: knownPlaces, value: initialPlace
+  });
+  // Opening the box counts as the person taking over, even if they then pick the value already showing (No location).
+  for (const type of ['focus', 'click', 'input']) locationPicker.input.addEventListener(type, () => { locationEdited = true; });
+  locationPicker.control.addEventListener('change', () => {
+    locationEdited = true;
+    const adding = locationPicker.control.value === NEW_PLACE;
+    setHidden(newPlace.wrapper, !adding);
+    if (adding) {
+      // What was typed in the search becomes the start of the new name.
+      if (locationPicker.typed && !newPlace.control.value) newPlace.control.value = locationPicker.typed;
+      newPlace.control.focus();
     }
   });
 
@@ -707,8 +710,8 @@ export function addPreachingDialog({
           ? newPlace.control
           : (precision.control.value === 'exact' && !day.control.hasAttribute('disabled'))
             ? day.control
-            : !locationPicker.control.hasAttribute('disabled')
-              ? locationPicker.control
+            : !locationPicker.input.hasAttribute('disabled')
+              ? locationPicker.input
               : null;
         if (target) {
           event.preventDefault?.();
@@ -785,10 +788,10 @@ export function addPreachingDialog({
   if (!knownPlaces.length && client?.listPlaces) {
     client.listPlaces().then(list => {
       knownPlaces = [...list, ...knownPlaces.filter(k => !list.some(p => p.id === k.id))];
-      locationPicker.updatePlaces(knownPlaces);
+      locationPicker.setPlaces(knownPlaces);
       titlePicker.updatePlaces?.(knownPlaces);
       applyLastUsedPlace();
-    }).catch(error => locationPicker.setError(describeError(error)));
+    }).catch(error => locationPicker.setError(describeError(error))); // a short location list must not pass for the whole one
   }
 
   let savedResult = null;
@@ -797,7 +800,6 @@ export function addPreachingDialog({
   let completed = false;
   opened.dialog.addEventListener('close', () => {
     titlePicker.closeList?.();
-    locationPicker.closeList?.();
     if (wrote && !completed && form.getAttribute('aria-busy') !== 'true') onPartial?.(partialInfo());
   });
 
@@ -817,9 +819,7 @@ export function addPreachingDialog({
   let lastUsedPlaceId = null;
   const applyLastUsedPlace = () => {
     if (!lastUsedPlaceId || locationEdited || loggedEvent || !knownPlaces.some(p => p.id === lastUsedPlaceId)) return;
-    prefilling = true;
-    locationPicker.setPlace(lastUsedPlaceId);
-    prefilling = false;
+    locationPicker.select(lastUsedPlaceId);
   };
   if (!defaultPlaceId && client?.lastUsedPlaceId) {
     client.lastUsedPlaceId().then(placeId => { lastUsedPlaceId = placeId; applyLastUsedPlace(); }, () => {});
@@ -828,7 +828,7 @@ export function addPreachingDialog({
   /** After the preaching is logged only notes can still change, so the preaching's own fields are locked. */
   function lockPreaching() {
     titlePicker.setDisabled(true);
-    locationPicker.setDisabled(true);
+    locationPicker.input.setAttribute('disabled', '');
     differentSermonBtn.setAttribute('disabled', '');
     for (const f of [day, month, year, precision, occasion, newPlace]) f.control.setAttribute('disabled', '');
   }
@@ -861,14 +861,13 @@ export function addPreachingDialog({
       addedFiles.add(rawPdfFile);
       pendingNotes.push({ id: uid('note'), kind: 'pdf', label: rawPdfFile.name || 'Notes.pdf', file: rawPdfFile, sizeBytes: rawPdfFile.size || 0 });
     }
-    let placeId = locationPicker.getValue() || null;
-    if (placeId === NEW_LOCATION_VALUE) {
+    let placeId = locationPicker.control.value || null;
+    if (placeId === NEW_PLACE) {
       const created = await client.createPlace(newPlace.control.value);
       wrote = true;
       knownPlaces = [...knownPlaces, created];
-      locationPicker.updatePlaces(knownPlaces);
-      locationPicker.setPlace(created.id);
-      placeId = created.id;
+      locationPicker.setPlaces(knownPlaces);
+      locationPicker.select(placeId = created.id);
       setHidden(newPlace.wrapper, true);
     }
     let sermonId = linkedSermon?.id || createdSermonId;
@@ -1072,7 +1071,8 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
     pendingFile = null;
     previewDataUrl = null;
     thumbInput.control.value = '';
-    thumbGuard.set('');
+    thumbGuard.set(''); // clears the field error, which also redraws the file picker
+    thumbInput.refresh();
   };
   const swatches = COVER_PALETTES.map((palette, index) => h('button', {
     type: 'button',
@@ -1089,7 +1089,7 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
   }));
 
   const thumbInput = field({
-    label: 'Upload thumbnail (optional)', name: 'thumbnail', type: 'file',
+    label: 'Upload thumbnail (optional)', name: 'thumbnail', type: 'file', prompt: 'Choose an image',
     hint: 'PNG, JPEG or WebP up to 2 MB. The server verifies the image.'
   });
   thumbInput.control.setAttribute('accept', 'image/png,image/jpeg,image/webp');
