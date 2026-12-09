@@ -440,7 +440,8 @@ test('GET thumbnail streams to members only, privately, with the verified type a
     const res = await f.thumb('GET', actor);
     assert.equal(res.status, 200, actor);
     assert.equal(res.headers.get('content-type'), 'image/jpeg');
-    assert.equal(res.headers.get('cache-control'), 'private, no-store');
+    assert.equal(res.headers.get('cache-control'), 'private, max-age=31536000');
+    assert.match(res.headers.get('etag') ?? '', /^"v1-[0-9a-f]{16}"$/);
     assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(res.headers.get('content-length'), String(JPEG.byteLength));
     assert.match(res.headers.get('content-security-policy'), /default-src 'none'/);
@@ -460,6 +461,69 @@ test('GET thumbnail streams to members only, privately, with the verified type a
   // A missing object behind a row is a 404, not a crash.
   f.bucket.objects.clear();
   assert.equal((await f.thumb('GET', 'viewer')).status, 404);
+}));
+
+test('GET thumbnail is cached privately for a year and a new thumbnail_version is a new ETag', () => withFixture(async f => {
+  await f.thumb('POST', 'editor', { bytes: PNG });
+  const first = await f.thumb('GET', 'viewer');
+  const etag = first.headers.get('etag');
+  assert.match(first.headers.get('cache-control'), /^private, max-age=31536000$/);
+  assert.doesNotMatch(first.headers.get('cache-control'), /public|no-store/);
+  assert.equal((await f.thumb('GET', 'viewer')).headers.get('etag'), etag, 'the same image keeps its ETag');
+  // The same bytes uploaded again are a new version (and a new object), so the browser must fetch them fresh.
+  assert.equal((await f.thumb('POST', 'editor', { bytes: PNG })).json.thumbnail_version, 2);
+  const second = await f.thumb('GET', 'viewer');
+  assert.notEqual(second.headers.get('etag'), etag);
+  assert.match(second.headers.get('etag'), /^"v2-/);
+  // A different image is a different ETag again, and the old validator no longer matches.
+  await f.thumb('POST', 'editor', { bytes: JPEG, type: 'image/jpeg' });
+  const third = await f.thumb('GET', 'viewer');
+  assert.notEqual(third.headers.get('etag'), second.headers.get('etag'));
+  const stale = await f.thumb('GET', 'viewer', { headers: { 'if-none-match': second.headers.get('etag') } });
+  assert.equal(stale.status, 200, 'a stale validator is answered with the new image');
+  assert.deepEqual([...stale.body], [...JPEG]);
+  // A version bump alone (the counter is part of the tag) also changes it, even if the key were unchanged.
+  f.db.execute('UPDATE places SET thumbnail_version = thumbnail_version + 1 WHERE id = ?', [ids.place1]);
+  assert.notEqual((await f.thumb('GET', 'viewer')).headers.get('etag'), third.headers.get('etag'));
+  // The storage key never appears in what the client sees.
+  const key = one(f, 'SELECT thumbnail_key AS k FROM places WHERE id = ?', [ids.place1]).k;
+  for (const value of third.headers.values()) assert.equal(String(value).includes(key), false);
+}));
+
+test('GET thumbnail answers If-None-Match with a 304 for members only and without reading the object', () => withFixture(async f => {
+  await f.thumb('POST', 'editor', { bytes: PNG });
+  const etag = (await f.thumb('GET', 'viewer')).headers.get('etag');
+  let reads = 0;
+  const get = f.bucket.get.bind(f.bucket);
+  f.bucket.get = async key => { reads++; return get(key); };
+  for (const actor of ['viewer', 'editor', 'owner']) {
+    for (const header of [etag, `W/${etag}`, `"other", ${etag}`]) {
+      const res = await f.thumb('GET', actor, { headers: { 'if-none-match': header } });
+      assert.equal(res.status, 304, `${actor} ${header}`);
+      assert.equal(res.body.byteLength, 0);
+      assert.equal(res.headers.get('etag'), etag);
+      assert.equal(res.headers.get('cache-control'), 'private, max-age=31536000');
+      assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+      assert.match(res.headers.get('vary') ?? '', /Cookie/i);
+    }
+  }
+  assert.equal(reads, 0, 'a 304 never reads the object');
+  for (const header of ['"nope"', '*', '']) assert.equal((await f.thumb('GET', 'viewer', { headers: { 'if-none-match': header } })).status, 200, header);
+  // The validator is no way around membership: the same header gets nothing for a stranger or without a session.
+  const anon = await f.thumb('GET', null, { type: null, headers: { 'if-none-match': etag } });
+  assert.equal(anon.status, 401);
+  assert.equal(anon.headers.get('etag'), null);
+  for (const actor of ['outsider', 'owner2']) {
+    const res = await f.thumb('GET', actor, { headers: { 'if-none-match': etag } });
+    assert.equal(res.status, 404, actor);
+    assert.equal(res.headers.get('etag'), null);
+  }
+  assert.equal((await f.thumb('GET', 'owner', { place: ids.place2, headers: { 'if-none-match': etag } })).status, 404, 'a place of another workspace');
+  // Once the thumbnail is deleted a stored validator no longer yields 304, and the 404 is not cacheable for a year.
+  await f.thumb('DELETE', 'editor');
+  const gone = await f.thumb('GET', 'viewer', { headers: { 'if-none-match': etag } });
+  assert.equal(gone.status, 404);
+  assert.doesNotMatch(gone.headers.get('cache-control') ?? '', /max-age=31536000/);
 }));
 
 test('replacing a thumbnail removes the old object; DELETE removes it and records audit events', () => withFixture(async f => {

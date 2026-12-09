@@ -5,6 +5,8 @@
   "compatibility_date": "2026-11-12",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
+  "vars": { "INVITE_EMAIL_MODE": "off", "INVITE_EMAIL_FROM": "invites@favor.church" },
+  "send_email": [{ "name": "INVITE_EMAIL" }],
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
   "observability": {
     "enabled": true,
@@ -27,7 +29,8 @@
       "account_id": "4ef8a3ebba5a69f902bf2f935457fcd2",
       "workers_dev": false,
       "preview_urls": false,
-      "vars": { "PUBLIC_ORIGIN": "https://sermons-preview.favor.church" },
+      "vars": { "PUBLIC_ORIGIN": "https://sermons-preview.favor.church", "INVITE_EMAIL_MODE": "off", "INVITE_EMAIL_FROM": "invites@favor.church" },
+      "send_email": [{ "name": "INVITE_EMAIL" }],
       "routes": [{ "pattern": "sermons-preview.favor.church", "custom_domain": true }],
       "d1_databases": [{
         "binding": "DB",
@@ -50,7 +53,8 @@
         "logs": { "enabled": true, "head_sampling_rate": 0.05, "invocation_logs": false },
         "traces": { "enabled": false }
       },
-      "vars": { "PUBLIC_ORIGIN": "https://sermons.favor.church" },
+      "vars": { "PUBLIC_ORIGIN": "https://sermons.favor.church", "INVITE_EMAIL_MODE": "off", "INVITE_EMAIL_FROM": "invites@favor.church" },
+      "send_email": [{ "name": "INVITE_EMAIL" }],
       "routes": [{ "pattern": "sermons.favor.church", "custom_domain": true }],
       "d1_databases": [{
         "binding": "DB",

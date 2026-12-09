@@ -10,6 +10,8 @@ import { fixture, ids, origin } from './helpers/library-fixture.mjs';
 import { contrast, hex, over, rule, variables } from './helpers/contrast.mjs';
 
 const root = new URL('../', import.meta.url).pathname;
+// The Add preaching dialog has two comboboxes (sermon title, then Location): this is the Location one.
+const locationCombo = dialog => one(dialog, e => e.getAttribute('role') === 'combobox' && e.getAttribute('placeholder') === 'Search locations');
 const publicDir = join(root, 'public');
 const J = path => join(publicDir, 'assets/js', path);
 
@@ -36,6 +38,7 @@ class FakeElement {
     const e = { type, target: this, preventDefault() {}, ...event };
     for (const handler of this.listeners[type] || []) handler(e);
   }
+  dispatchEvent(event) { this.dispatch(event.type, event); return true; }
   adopt(node) {
     if (node.parent) node.parent.children.splice(node.parent.children.indexOf(node), 1);
     node.parent = this;
@@ -591,6 +594,9 @@ test('routes parse strictly and round-trip', () => {
   assert.deepEqual(parseRoute('#/settings/places'), { name: 'locations', legacy: 'settings-places' });
   assert.deepEqual(parseRoute('#/locations/' + ids.place1.toUpperCase()), { name: 'location', id: ids.place1 });
   assert.deepEqual(parseRoute('#/locations/none'), { name: 'location', id: 'none' });
+  // /locations/<id> answers 308 to /#/library/places/<id>: that address must open the location, not "missing".
+  assert.deepEqual(parseRoute('#/library/places/' + ids.place1.toUpperCase()), { name: 'location', id: ids.place1, legacy: 'library-places' });
+  assert.deepEqual(parseRoute('#/library/places/not-a-uuid'), { name: 'missing' });
   assert.deepEqual(parseRoute('#/sermons/' + id.toUpperCase()), { name: 'sermon', id });
   assert.deepEqual(parseRoute(`#/sermons/${id}?loc=${ids.place1}`), { name: 'sermon', id, loc: ids.place1, from: 'location' });
   assert.equal(parseRoute('#/sermons/nope').name, 'missing');
@@ -662,7 +668,7 @@ function realApi(f, actor) {
   return createApi({ fetchImpl });
 }
 
-async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = '2026-11-13', layout = 'original', storage = { get: () => null, set() {} }, scrollToTop } = {}) {
+async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = '2026-11-13', layout = 'original', storage = { get: () => null, set() {} }, scrollToTop, searchDelay = 0 } = {}) {
   if (layout !== 'original') f.db.execute('UPDATE user_accounts SET layout_theme = ?', [layout]);
   const document = new FakeDocument();
   document.documentElement.setAttribute('data-layout', layout);
@@ -674,7 +680,7 @@ async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = 
     api, root: dom.root, headerRoot: dom.header, announcer: dom.announcer, toastRoot: dom.toast,
     getHash: () => current, setHash: next => { current = next; app.render(); },
     storage, today: () => today, initialLayout: layout,
-    navigate: url => { dom.navigated = url; }, scrollToTop
+    navigate: url => { dom.navigated = url; }, scrollToTop, searchDelay
   });
   dom.go = next => { current = next; app.render(); };
   dom.hash = () => current;
@@ -838,18 +844,15 @@ test('logging a repeat preaching honours date precision and adds a new place on 
     await settle();
     const field = name => one(dialog, e => e.getAttribute('name') === name);
     const pickLocation = (dlg, value, query = '') => {
-      const locInput = one(dlg, e => e.hasAttribute('data-location-picker'));
+      const locInput = locationCombo(dlg);
       if (query) { locInput.value = query; locInput.dispatch('input'); }
-      else locInput.dispatch('focus');
+      else locInput.dispatch('click');
       one(dlg, e => e.getAttribute('role') === 'option' && e.getAttribute('data-value') === value).dispatch('click');
     };
     const pickLocationTyped = (dlg, query, value) => pickLocation(dlg, value, query);
     const submit = () => one(dialog, e => e.tag === 'form').dispatch('submit');
-    await until(() => {
-      const locInput = one(dialog, e => e.hasAttribute('data-location-picker'));
-      locInput.dispatch('focus');
-      return all(dialog, e => e.getAttribute('role') === 'option').some(o => /Harbor Chapel/.test(textOf(o)));
-    }, 'existing places are offered');
+    const combo = locationCombo(dialog);
+    await until(() => { combo.dispatch('click'); return all(dialog, e => e.getAttribute('role') === 'option').some(o => /Harbor Chapel/.test(textOf(o))); }, 'existing places are offered');
     // Exact precision with no date: handled inline, nothing sent.
     field('preached_on').value = '';
     submit();
@@ -884,6 +887,29 @@ test('logging a repeat preaching honours date precision and adds a new place on 
   } finally { f.db.close(); }
 });
 
+test('Add preaching: typing a new name in the Location combobox and choosing Add a new location starts the new-name field from it, focused', async () => {
+  const f = await fixture();
+  try {
+    const dom = await mountApp(f, 'editor', { hash: '#/sermons/' + ids.sermon1 });
+    await settle();
+    buttons(dom.root, 'Add preaching')[0].dispatch('click');
+    const dialog = one(dom.document.body, e => e.tag === 'dialog');
+    await settle();
+    const combo = locationCombo(dialog);
+    const newName = one(dialog, e => e.getAttribute('name') === 'display_name');
+    assert.ok(newName.parent.hasAttribute('hidden'), 'the new-name field is hidden until asked for');
+    combo.value = 'Riverside Hall';
+    combo.dispatch('input');
+    const add = all(dialog, e => e.getAttribute('role') === 'option').at(-1);
+    assert.match(textOf(add), /Add a new location/);
+    add.dispatch('click');
+    assert.ok(!newName.parent.hasAttribute('hidden'), 'choosing it shows the field');
+    assert.equal(newName.value, 'Riverside Hall', 'started from what was typed');
+    assert.equal(dom.document.activeElement, newName, 'and focused');
+    assert.equal(one(dialog, e => e.getAttribute('name') === 'place_id').value, '__new__');
+  } finally { f.db.close(); }
+});
+
 test('a failed preaching save keeps the newly created place, so the corrected retry completes', async () => {
   const f = await fixture();
   try {
@@ -900,7 +926,7 @@ test('a failed preaching save keeps the newly created place, so the corrected re
     field('date_precision').value = 'year';
     field('date_precision').dispatch('change');
     field('preached_on_year').value = '19999';
-    one(dialog, e => e.hasAttribute('data-location-picker')).dispatch('focus');
+    locationCombo(dialog).dispatch('click');
     one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-value') === '__new__').dispatch('click');
     field('display_name').value = 'Lakeside Tent';
     submit();
@@ -910,7 +936,7 @@ test('a failed preaching save keeps the newly created place, so the corrected re
     assert.equal(placeCount(), 1, 'the place was created once');
     const created = f.db.query("SELECT id FROM places WHERE display_name = 'Lakeside Tent'")[0].id;
     assert.equal(field('place_id').value, created, 'the created place is now the selected one');
-    assert.equal(one(dialog, e => e.hasAttribute('data-location-picker')).value, 'Lakeside Tent', 'visible picker shows the created place name');
+    assert.equal(locationCombo(dialog).value, 'Lakeside Tent', 'visible picker shows the created place name');
     assert.ok(field('display_name').parent.hasAttribute('hidden'), 'the new-place name input is hidden again');
     field('preached_on_year').value = '2019';
     submit();
@@ -1674,9 +1700,20 @@ test('Library shows unique sermons, preaching totals, city, country and dates in
     const cards = all(dom.root, e => e.hasAttribute('data-location-card'));
     assert.deepEqual(cards.map(c => c.getAttribute('data-location-id')), [ids.place1, 'none'], 'No location is listed, and last');
     assert.match(textOf(cards[0]), /Manila, Philippines/);
+    const headline = one(cards[0], e => e.hasClass('location-card-title'));
+    assert.equal(headline.tag, 'h2');
+    assert.equal(textOf(headline).trim(), 'Harbor Chapel', 'the location name is the headline under the cover');
+    assert.ok(one(headline, e => e.hasClass('card-link')), 'the headline is the card link');
+    assert.equal(all(one(cards[0], e => e.hasClass('card-body')), e => e.hasClass('card-place-sub')).length, 0, 'City, Country is not repeated under the headline');
+    const place = one(one(cards[0], e => e.hasClass('location-cover')), e => e.hasClass('location-cover-place'));
+    assert.equal(textOf(place).trim(), 'Manila, Philippines', 'City, Country sits inside the cover');
+    assert.equal(all(one(cards[0], e => e.hasClass('location-cover')), e => e.hasClass('card-link')).length, 0, 'no link inside the cover');
     assert.match(textOf(cards[0]), /2 sermons · 3 preachings/);
     assert.match(textOf(cards[0]), /Last preached Jun 1, 2025/);
     assert.match(textOf(cards[1]), /No location/);
+    assert.equal(textOf(one(cards[1], e => e.hasClass('location-card-title'))).trim(), 'No location', 'No location keeps its name as the headline');
+    assert.equal(all(cards[1], e => e.hasClass('location-cover-place')).length, 0, 'the long Unassigned line is not put inside the cover');
+    assert.match(textOf(one(cards[1], e => e.hasClass('card-place-sub'))), /Unassigned preaching history/, 'it stays under the headline');
     assert.match(textOf(cards[1]), /1 sermon · 1 preaching/);
     // One count rule: the header and the "Showing" line both count named locations and name No location, a labelled system entry, beside the count.
     const headerCount = textOf(one(dom.root, e => e.hasClass('page-summary'))).split(' · ')[0];
@@ -2031,9 +2068,10 @@ test('a rejected thumbnail or PDF centres its field, so the message is not hidde
     one(dom.root, e => e.getAttribute('data-action') === 'new-location').dispatch('click');
     const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
     const file = one(dialog, e => e.getAttribute('type') === 'file');
-    assert.match(file.parent.getAttribute('class'), /\bfield\b/, 'the field wrapper');
+    const fieldOf = input => input.parent.parent; // field > file picker > input
+    assert.match(fieldOf(file).getAttribute('class'), /\bfield\b/, 'the field wrapper');
     const calls = [];
-    file.parent.scrollIntoView = options => calls.push(options);
+    fieldOf(file).scrollIntoView = options => calls.push(options);
     file.files = [{ type: 'image/png', size: 10, name: 'ok.png' }];
     file.dispatch('change');
     assert.equal(calls.length, 0, 'a valid image does not scroll');
@@ -2501,9 +2539,10 @@ test('with more than 500 locations the Library, Locations, Add preaching and a l
     dom.go('#/library');
     one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
     const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
-    one(dialog, e => e.hasAttribute('data-location-picker')).dispatch('focus');
-    const options = all(dialog, e => e.getAttribute('role') === 'option').map(o => o.getAttribute('data-value'));
-    assert.ok(options.includes(placeUuid(501)) && options.includes(placeUuid(620)), 'the picker offers locations past the first 500');
+    const combo = locationCombo(dialog);
+    const offered = text => { combo.value = text; combo.dispatch('input'); return all(dialog, e => e.getAttribute('role') === 'option').map(o => o.getAttribute('data-value')); };
+    assert.deepEqual(offered('Place 0501'), ['', placeUuid(501), '__new__'], 'the picker finds a location past the first 500 by name');
+    assert.ok(offered('Place 0620').includes(placeUuid(620)), 'and the last one');
   } finally { f.db.close(); }
 });
 

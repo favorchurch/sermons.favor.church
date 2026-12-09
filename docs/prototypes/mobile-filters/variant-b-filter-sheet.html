@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Variant B: filter sheet behind one button (Library, mobile prototype)</title>
+<link rel="stylesheet" href="shared/library.css">
+<style>
+  /* Variant B: search and one Filters button share a line. Place filters, sort and Include archived
+     live in a bottom sheet. The button shows the active count; picks show as removable chips under the search. */
+  .search-row { display: flex; align-items: center; gap: 8px; }
+  .filter-btn { position: relative; display: inline-flex; flex: none; align-items: center; gap: 6px; height: 44px; padding: 0 12px; background: var(--paper); border: 1px solid var(--control-edge); border-radius: 12px; font-size: 15px; font-weight: 650; }
+  .filter-btn svg { flex: none; }
+  .badge { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--accent); color: #fff; font-size: 13px; font-weight: 700; }
+  .active-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .active-row .chip { gap: 4px; background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
+  .active-row .x { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-right: -4px; border-radius: 50%; background: #ffffff99; }
+
+  .sheet { position: fixed; inset: auto 0 0 0; width: 100%; max-width: 430px; max-height: 88vh; max-height: 88dvh; margin: 0 auto; padding: 0; border: 0; border-radius: 18px 18px 0 0; background: var(--paper); color: var(--ink); box-shadow: 0 -12px 40px #1d2f2230; overflow: hidden; }
+  .sheet::backdrop { background: #1d2f2259; }
+  .sheet-form { display: flex; flex-direction: column; max-height: 88dvh; }
+  .sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 10px 10px 18px; border-bottom: 1px solid var(--line); }
+  .sheet-head h2 { font-family: var(--serif); font-size: 19px; font-weight: 400; }
+  #sheet-title:focus { outline: none; }
+  .close { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: -8px -8px -8px 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); }
+  .sheet-body { display: grid; gap: 14px; padding: 14px 18px 6px; overflow-y: auto; }
+  .field-label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 650; color: var(--muted); }
+  .field select { display: block; width: 100%; height: 44px; padding: 0 34px 0 12px; appearance: none; -webkit-appearance: none; border: 1px solid var(--control-edge); border-radius: 10px; background: var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23335a3e' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 12px center / 12px 8px; font-size: 16px; }
+  .field select.picked { border-color: var(--accent); background-color: var(--accent-soft); color: var(--accent-strong); }
+  .choices { min-width: 0; border: 0; padding: 0; margin: 0; }
+  .opt { display: flex; align-items: center; gap: 10px; min-height: 42px; font-size: 15px; }
+  .opt input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+  .sheet-body .switch-row { border-top: 1px solid var(--line); padding-top: 8px; }
+
+  .sheet-foot { display: flex; gap: 10px; padding: 12px 16px 16px; border-top: 1px solid var(--line); }
+  .btn { min-height: 44px; padding: 0 16px; border-radius: 12px; font-size: 15px; font-weight: 650; }
+  .btn.ghost { background: var(--paper); border: 1px solid var(--control-edge); }
+  .btn.primary { flex: 1; background: var(--accent); border: 1px solid var(--accent); color: #fff; }
+</style>
+</head>
+<body>
+<div class="phone">
+  <header class="appbar">
+    <span class="brand">Sermon Bank</span>
+    <a class="proto-link" href="index.html">Variant B</a>
+  </header>
+
+  <main class="page">
+    <div class="title-row">
+      <h1>Library</h1>
+      <div class="segmented" role="group" aria-label="Library view">
+        <button type="button" data-view="covers" aria-pressed="true">Covers</button>
+        <button type="button" data-view="rows" aria-pressed="false">Quick rows</button>
+        <button type="button" data-view="table" aria-pressed="false">Table</button>
+      </div>
+    </div>
+
+    <div class="search-row">
+      <label class="search">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <span class="sr-only">Find a location</span>
+        <input id="search" type="search" placeholder="Find a location…" autocomplete="off">
+      </label>
+      <button type="button" class="filter-btn" id="open-sheet" aria-haspopup="dialog" aria-controls="sheet">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.6" fill="#fff"/><circle cx="15" cy="17" r="2.6" fill="#fff"/></svg>
+        Filters
+        <span class="badge" id="badge" hidden>0</span>
+      </button>
+    </div>
+
+    <div class="active-row" id="active" hidden></div>
+
+    <div class="result-row">
+      <p id="result" aria-live="polite"></p>
+    </div>
+
+    <div id="list" class="list view-covers" aria-label="Locations"></div>
+  </main>
+</div>
+
+<dialog class="sheet" id="sheet" aria-labelledby="sheet-title">
+  <form class="sheet-form" method="dialog">
+    <header class="sheet-head">
+      <h2 id="sheet-title" tabindex="-1" autofocus>Filter and sort</h2>
+      <button class="close" value="close" aria-label="Close">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+
+    <div class="sheet-body">
+      <div class="field">
+        <label class="field-label" for="continent">Continent</label>
+        <select id="continent"></select>
+      </div>
+      <div class="field">
+        <label class="field-label" for="country">Country</label>
+        <select id="country"></select>
+      </div>
+      <div class="field">
+        <label class="field-label" for="city">City</label>
+        <select id="city"></select>
+      </div>
+      <fieldset class="choices">
+        <legend class="field-label">Sort by</legend>
+        <label class="opt"><input type="radio" name="sort" value="unique"> Most unique sermons</label>
+        <label class="opt"><input type="radio" name="sort" value="recent"> Recently preached</label>
+        <label class="opt"><input type="radio" name="sort" value="name"> Location A–Z</label>
+        <label class="opt"><input type="radio" name="sort" value="preachings"> Most preachings</label>
+      </fieldset>
+      <label class="switch-row">
+        <span>Include archived sermons</span>
+        <input class="switch" id="archived" type="checkbox" role="switch">
+      </label>
+    </div>
+
+    <footer class="sheet-foot">
+      <button type="button" class="btn ghost" id="sheet-clear">Clear all</button>
+      <button type="submit" class="btn primary" id="apply" value="apply">Show 50 locations</button>
+    </footer>
+  </form>
+</dialog>
+
+<script src="shared/mock-data.js"></script>
+<script src="shared/library.js"></script>
+<script>
+(function () {
+  'use strict';
+  var L = window.Library;
+  var open = new URLSearchParams(location.search).get('state') === 'open';
+  var s = L.create(open ? { continent: 'Asia' } : {});
+  var $ = function (id) { return document.getElementById(id); };
+  var el = {
+    search: $('search'), continent: $('continent'), country: $('country'), city: $('city'),
+    archived: $('archived'), sheet: $('sheet'), openSheet: $('open-sheet'), sheetClear: $('sheet-clear'),
+    apply: $('apply'), badge: $('badge'), active: $('active'), list: $('list'), result: $('result'),
+    views: document.querySelectorAll('[data-view]'),
+    sorts: document.querySelectorAll('input[name="sort"]')
+  };
+
+  function paintActive() {
+    var chips = L.LEVELS.filter(function (level) { return s[level]; }).map(function (level) {
+      return '<button type="button" class="chip" data-remove="' + level + '">' +
+        L.esc(s[level]) + '<span class="x" aria-hidden="true">×</span><span class="sr-only">Remove ' + level + '</span></button>';
+    });
+    if (s.archived) {
+      chips.push('<button type="button" class="chip" data-remove="archived">Archived<span class="x" aria-hidden="true">×</span><span class="sr-only">Remove include archived</span></button>');
+    }
+    el.active.innerHTML = chips.join('');
+    el.active.hidden = !chips.length;
+  }
+
+  function paint() {
+    L.normalise(s);
+    L.setOptions(el.continent, L.places(s, 'continent'), 'All continents', s.continent);
+    L.setOptions(el.country, L.places(s, 'country'), 'All countries', s.country);
+    L.setOptions(el.city, L.places(s, 'city'), 'All cities', s.city);
+    el.views.forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.view === s.view)); });
+    el.sorts.forEach(function (r) { r.checked = r.value === s.sort; });
+    el.archived.checked = s.archived;
+
+    var n = L.activeCount(s);
+    el.badge.textContent = String(n);
+    el.badge.hidden = n === 0;
+    el.openSheet.setAttribute('aria-label', n ? 'Filters, ' + n + ' active' : 'Filters');
+    var shown = L.render(el.list, s);
+    el.result.textContent = L.resultText(s, shown);
+    el.apply.textContent = 'Show ' + (shown === 1 ? '1 location' : shown + ' locations');
+    paintActive();
+  }
+
+  el.search.addEventListener('input', function () { s.query = el.search.value; paint(); });
+  el.openSheet.addEventListener('click', function () { el.sheet.showModal(); });
+  el.continent.addEventListener('change', function () { s.continent = el.continent.value; paint(); });
+  el.country.addEventListener('change', function () { s.country = el.country.value; paint(); });
+  el.city.addEventListener('change', function () { s.city = el.city.value; paint(); });
+  el.views.forEach(function (b) { b.addEventListener('click', function () { s.view = b.dataset.view; paint(); }); });
+  el.sorts.forEach(function (r) { r.addEventListener('change', function () { s.sort = r.value; paint(); }); });
+  el.archived.addEventListener('change', function () { s.archived = el.archived.checked; paint(); });
+  el.sheetClear.addEventListener('click', function () {
+    s.continent = ''; s.country = ''; s.city = ''; s.archived = false; paint();
+  });
+
+  // Removing a chip repaints it, so return focus to the Filters button instead of losing it.
+  el.active.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-remove]');
+    if (!b) return;
+    var key = b.dataset.remove;
+    if (key === 'archived') s.archived = false; else s[key] = '';
+    paint();
+    el.openSheet.focus();
+  });
+
+  if (open) el.sheet.showModal();
+  paint();
+})();
+</script>
+</body>
+</html>

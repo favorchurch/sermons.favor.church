@@ -16,9 +16,10 @@ All routes live under `/api/workspaces/:workspaceId`. Ids are UUIDs.
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/sermons` | `archived=exclude\|include\|only` (default exclude), `limit` 1-100, `offset`. Each row has `has_pdf` (see below) |
-| POST | `/sermons` | `title`, `scripture_references[]`, `series_name`, `description`, `tags[]` |
+| POST | `/sermons` | `title`, `scripture_references[]`, `series_name`, `description`, `tags[]` (names; stored through the tag model, see [tags.md](tags.md)) |
 | GET | `/sermons/:id` | sermon (with `has_pdf`) plus `versions[]`, `preaching_events[]`, `locations[]` (the preachings grouped by location, see Merging sermons) and `merged_sermons[]` (the old ids that now resolve here, see Merging sermons) |
 | PATCH | `/sermons/:id` | any of the create fields; `scripture_references` replaces the list |
+| DELETE | `/sermons/:id` | soft-delete; Editor and above (`409 sermon_merged` if merged away). Returns `{sermon_id, deleted: true}` |
 | POST | `/sermons/:id/archive`, `/restore` | `409` if already in that state |
 | GET/POST | `/sermons/:id/versions` | `label`, `source_type` (`google_doc`\|`pdf`\|`external`), `source_url` (https), `google_document_id` |
 | PATCH | `/sermons/:id/versions/:vid` | `label`; source fields only while `indexing_state` is `not_indexed` (else `409 source_locked`) |
@@ -30,6 +31,7 @@ All routes live under `/api/workspaces/:workspaceId`. Ids are UUIDs.
 | GET | `/places/:id` | one place, same shape as a list entry; takes `include_archived` like the list |
 | PATCH | `/places/:id` | any of `display_name`, `city`, `country`, `cover` (`null` clears the last three); `400 empty_update` for an empty body. Changes metadata in place: the place id, its aliases and its events are untouched. A name that matches another place's name or alias (any case) is `409 name_in_use`. A name-only edit audits as `place.rename`, anything else as `place.update` |
 | POST | `/places/:id/thumbnail` | raw image body, Editor and above. See Place thumbnails |
+| | | The web app's Locations to complete list uses no endpoint of its own. It lists places whose `country` is empty (null or blank) from `GET /places` and fills them with `PATCH /places/:id` `{country, city}`, which a Viewer cannot call (`403`) and which cannot reach a place of another workspace (`404`) |
 | GET | `/places/:id/thumbnail` | any member; streams the image. `404` when the place has none |
 | DELETE | `/places/:id/thumbnail` | Editor and above; `404` when the place has none |
 | GET | `/places/:id/merge-preview?target=:id` | events and aliases that would move; changes nothing |
@@ -37,6 +39,13 @@ All routes live under `/api/workspaces/:workspaceId`. Ids are UUIDs.
 | POST | `/sermons/:id/merge` | Editor and above. Body `{"target_sermon_id", "dry_run"?}`. Folds this sermon into the target; see Merging sermons |
 | GET | `/sermon-merges/:mergeId` | any member; the record of one merge |
 | POST | `/sermon-merges/:mergeId/unmerge` | Editor and above. Body `{"dry_run"?}`. Puts a merge back; see Merging sermons |
+| GET/POST/DELETE | `/sermons/:id/tags`, `/sermons/:id/tags/:tagId` | tags on a sermon; Editor and above to write. See [tags.md](tags.md) |
+| GET/POST | `/sermons/:id/tag-suggestions` | up to 8 local suggestions; GET writes nothing, POST stores them as `suggested` tag rows. See [tags.md](tags.md) |
+| POST | `/sermons/:id/tags/:tagId/accept`, `/hide` | accept or dismiss a suggestion by tag id; Editor and above. See [tags.md](tags.md) |
+| POST | `/sermons/:id/tag-suggestions/accept`, `/hide` | the same by `{name}`; Editor and above. See [tags.md](tags.md) |
+| GET | `/tags` | the workspace tag vocabulary with use counts |
+| GET | `/all-sermons` | one row per live sermon: scripture, times preached, locations, active tags, last preached. `sort`, `dir`, `archived=exclude\|include`, `tag` (name) and `tag_id`, all AND. At most 5000 rows. See [all-sermons.md](all-sermons.md) |
+| GET | `/all-sermons/timeline` | one entry per preaching with its re-preach number and group, plus `total_preachings` and `default_grouping` (under 40 year, 40 to 200 month, over 200 week). See [all-sermons.md](all-sermons.md) |
 
 New references are capped at 120 characters each. Migration 0004 copies legacy `scripture_passage` text verbatim as one reference, so a migrated reference can be longer; it is returned in full until the list is replaced.
 
@@ -77,7 +86,7 @@ List the fallback's events with `GET /events?place_id=none`. A location's histor
 
 One sermon is one record, with every preaching at every location on it. Duplicates are folded into a surviving sermon with `POST /sermons/:id/merge` (the path id is the duplicate, the **source**; `target_sermon_id` is the survivor, the **target**). Migration 0011 adds `sermon_merges`. Nothing is ever deleted.
 
-**What moves.** In one transaction the source's versions, preaching events, indexed note text and scripture references move to the target. Events are never merged or dropped: two events at the same location on the same date both stay (the `duplicate_occasion` rule only applies to creating an event). A reference whose text (ignoring case) the target already has is not moved and stays on the source. The target's `scripture_passage` is re-derived from its references and `updated_at` is set. Tags, series and description are untouched.
+**What moves.** In one transaction the source's versions, preaching events, indexed note text and scripture references move to the target. Events are never merged or dropped: two events at the same location on the same date both stay (the `duplicate_occasion` rule only applies to creating an event). A reference whose text (ignoring case) the target already has is not moved and stays on the source. The target's `scripture_passage` is re-derived from its references and `updated_at` is set. Series and description are untouched. The source's active tags are copied onto the target (at most 20, see [tags.md](tags.md)) and the source keeps its own.
 
 **Version labels.** Labels are unique per sermon ignoring case. A moved version whose label collides with one of the target's is renamed, never overwritten: `Label (Location name)` using the location of its earliest event, `Label (merged)` when it has none, then ` 2`, ` 3` while the result is taken (also by the source's own labels). The result is at most 120 characters and is deterministic for the same data. Other labels keep their name.
 
@@ -108,14 +117,14 @@ The real merge adds `merged: true`, `merge_id` and the updated `target` sermon. 
 
 **Merge record.** `GET /sermon-merges/:mergeId` returns `{id, source_sermon_id, target_sermon_id, created_at, unmerged_at, active, moved_version_count, moved_event_count, moved_reference_count, renamed_versions[{version_id, from, to}]}`. The row keeps exactly what moved (`plan_json`), which is what makes a merge reversible.
 
-**Unmerge.** `POST /sermon-merges/:mergeId/unmerge` moves the recorded rows back, restores renamed labels (only a label still equal to the one the merge gave it), makes the source live again and ends the alias. The pair can be merged again afterwards. Work done since the merge is never undone or forced: events created on the survivor stay, an event the user repointed or a version that an event still uses stays on the survivor (a version and its events go back together or not at all, so no reference breaks), and references edited away are skipped. `dry_run` shows `versions_to_restore`, `versions_left_on_target`, `events_to_restore`, `events_left_on_target` and `references_to_restore`. Already unmerged is `409 already_unmerged`. If the survivor was itself merged away since, unmerge that merge first: `409 target_merged`. A second merge on top of another one unwinds in reverse order.
+**Unmerge.** `POST /sermon-merges/:mergeId/unmerge` moves the recorded rows back, restores renamed labels (only a label still equal to the one the merge gave it), makes the source live again and ends the alias. The pair can be merged again afterwards. Work done since the merge is never undone or forced: events created on the survivor stay, an event the user repointed or a version that an event still uses stays on the survivor (a version and its events go back together or not at all, so no reference breaks), and references edited away are skipped. `dry_run` shows `versions_to_restore`, `versions_left_on_target`, `events_to_restore`, `events_left_on_target` and `references_to_restore`. Already unmerged is `409 already_unmerged`. If the survivor was itself merged away since, unmerge that merge first: `409 target_merged`. If the target or source sermon was soft-deleted after the merge, unmerge returns `409` without reviving a deleted sermon. A second merge on top of another one unwinds in reverse order. Unmerge also removes the tags the merge copied (not ones a person has since taken over) and rebuilds both sermons' `tags`.
 
 ## Place thumbnails
 
 One optional image per place, kept in the private R2 bucket (binding `PRIVATE_PDFS`) under a key that contains the workspace id and place id. The key is never sent to a client.
 
 - Upload: `POST /places/:id/thumbnail` with the raw image as the body and a matching `Content-Type` of `image/png`, `image/jpeg` or `image/webp`. Maximum 2 MB (`413 too_large`). Viewers get `403` before the body is read; a non-member or a place of another workspace gets `404`. A type outside the three is `415 unsupported_media_type`. The bytes must start with the real PNG, JPEG or WebP signature and agree with the declared type, else `415 not_an_image`. SVG, GIF and anything else is refused. Success returns `200 {place_id, has_thumbnail, thumbnail_version, content_type, bytes}` and replaces and removes any earlier image. Every upload is stored under its own new object key and the swap only succeeds if the place still has the image this request saw. If another upload or a delete changed it first the answer is `409 thumbnail_changed`, nothing changes, and the object this request stored is removed. The previous object is removed only after the swap commits, so the object the place currently points at is never deleted.
-- Read: `GET /places/:id/thumbnail` returns the bytes with the verified content type, `Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`. Anyone who is not a member gets `404` (or `401` without a session).
+- Read: `GET /places/:id/thumbnail` returns the bytes with the verified content type, `Cache-Control: private, max-age=31536000`, an `ETag` that changes with every upload, and `X-Content-Type-Options: nosniff`. A request with a matching `If-None-Match` gets `304` without the body. Request it as `?v=<thumbnail_version>` (the web app does) so a replaced image is a new URL and an unchanged one is never fetched again. The URL is not public: every response is member-only, and anyone who is not a member gets `404` (or `401` without a session).
 - Delete: `DELETE /places/:id/thumbnail` returns `{deleted: true, place_id}` and removes the object. If an upload replaced the image after it was read, the answer is `409 thumbnail_changed` and the new image stays.
 - Merging a place away deletes its thumbnail object. The target keeps its own.
 - Audit actions: `place.thumbnail_set` (bytes and content type) and `place.thumbnail_delete`.
@@ -131,3 +140,7 @@ One optional image per place, kept in the private R2 bucket (binding `PRIVATE_PD
 ## Adding routes
 
 Routes are registered in `src/api/routes.ts` (`ROUTES`, append below the marker). Paths are relative to the workspace, `:params` must be UUIDs, non-GET routes are refused for Viewers before the handler runs, and handlers may throw `Invalid` (400) or `Conflict` (409) from `src/api/http.ts`.
+
+### Retry PDF extraction
+
+`POST /sermons/:sermonId/versions/:versionId/retry-extraction` is available to Owner, Admin and Editor. It reuses the version's stored PDF without a new upload or version. A failed version, or an interrupted `not_indexed` version without held text, can be retried; other states return 409. A missing PDF returns `409 pdf_missing`. Concurrent attempts are claimed with a conditional state change; queued claims older than 15 minutes can be reclaimed; newer queued claims return `409 not_retryable`. Claim-scoped held text and claim-guarded indexing prevent a superseded worker from replacing the newer result. A successful extraction waits for Owner consent (or indexes when valid consent already exists); a failed extraction returns its reason. The 200 response is `{version_id, state, failure_reason}`. Retry attempts are audited without PDF bytes or extracted text.
