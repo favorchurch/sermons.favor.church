@@ -9,7 +9,7 @@
 import { can, reply } from '../auth/security.ts';
 import { Conflict, auditStatement, changes, notFound, type Ctx } from '../api/http.ts';
 import { IndexRefused, indexVersion, purgeVersionIndex } from '../search/index.ts';
-import { MAX_PDF_BYTES, extractPdfText, hasPdfMagic, pdfKey, readCapped, sha256Hex, textKey, type ExtractFailure } from './pdf.ts';
+import { MAX_PDF_BYTES, attachmentHeaders, extractPdfText, hasPdfMagic, pdfKey, readCapped, sha256Hex, textKey, type ExtractFailure } from './pdf.ts';
 
 type VersionRow = { id: string; source_type: string; r2_object_key: string | null; indexing_state: string; index_consent_at: string | null; updated_at: string | null };
 
@@ -294,17 +294,5 @@ export async function downloadPdf(c: Ctx): Promise<Response> {
   if (version.indexing_state === 'revoked') return reply(410, { error: 'revoked' });
   const object = await c.env.PRIVATE_PDFS.get(version.r2_object_key);
   if (!object) return notFound();
-  return new Response(object.body, {
-    status: 200,
-    headers: {
-      'content-type': 'application/pdf',
-      'content-length': String(object.size),
-      'content-disposition': `attachment; filename="sermon-version-${version.id}.pdf"`,
-      'cache-control': 'no-store, private',
-      'content-security-policy': "default-src 'none'; sandbox",
-      'x-content-type-options': 'nosniff',
-      'referrer-policy': 'no-referrer',
-      'vary': 'Cookie'
-    }
-  });
+  return new Response(object.body, { status: 200, headers: attachmentHeaders('application/pdf', object.size, `sermon-version-${version.id}.pdf`) });
 }

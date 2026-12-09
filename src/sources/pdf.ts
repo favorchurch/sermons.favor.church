@@ -15,6 +15,20 @@ export const pdfKey = (workspaceId: string, sha256Hex: string): string => `works
 /** Where extracted text waits for Owner consent. Deleted once indexed or revoked. */
 export const textKey = (workspaceId: string, versionId: string): string => `workspaces/${workspaceId}/extracted/${versionId}.txt`;
 
+/** Response headers for a private file served as a download: never cached, never sniffed, never run as a page. */
+export function attachmentHeaders(contentType: string, size: number, filename: string): Record<string, string> {
+  return {
+    'content-type': contentType,
+    'content-length': String(size),
+    'content-disposition': `attachment; filename="${filename}"`,
+    'cache-control': 'no-store, private',
+    'content-security-policy': "default-src 'none'; sandbox",
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+    'vary': 'Cookie'
+  };
+}
+
 /** Read a request body, giving up (null) as soon as it passes `max` bytes. */
 export async function readCapped(request: Request, max: number): Promise<Uint8Array | null> {
   const declared = request.headers.get('content-length');

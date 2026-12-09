@@ -18,6 +18,7 @@ import { createPlace, getPlace, listPlaces, mergePlace, previewPlaceMerge, updat
 import { deleteThumbnail, getThumbnail, uploadThumbnail } from './place-thumbnails.ts';
 import { upload, summary, rows, attest, ignore, approve, rollback, template } from '../import/routes.ts';
 import { findInNotes, quickSearch, search } from '../search/api.ts';
+import { createNote, deleteNote, downloadNote, listNotes } from '../sources/notes.ts';
 import { consentToIndex, downloadPdf, retryExtraction, revokeIndexing, uploadPdf } from '../sources/api.ts';
 import { allSermonsTimeline, listAllSermons } from '../catalog/api.ts';
 import {
@@ -88,5 +89,9 @@ export const ROUTES: Route[] = [
   route('POST', '/sermons/:sermonId/tag-suggestions/hide', hideSuggestion),
   route('GET', '/all-sermons', listAllSermons),
   route('GET', '/all-sermons/timeline', allSermonsTimeline),
+  route('GET', '/events/:eventId/notes', listNotes),
+  route('POST', '/events/:eventId/notes', createNote),
+  route('DELETE', '/events/:eventId/notes/:noteId', deleteNote),
+  route('GET', '/events/:eventId/notes/:noteId/file', downloadNote),
   // --- append new routes above this line ---
 ];
