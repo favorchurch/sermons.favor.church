@@ -6,13 +6,15 @@ Every state the visual review needs for the location-first UI, in Office state-s
 
 ## How these were verified
 
-256 states, run against the theme preview at 1280x800 and 390x844 (the sermon merge, merged-address and location-history states were also captured at 1440x900):
+282 states, run against the theme preview at 1280x800 and 390x844 (the sermon merge, merged-address and location-history states were also captured at 1440x900):
 
 ```sh
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
 ```
 
 The Library states that use the sort, Include archived or place controls (`library-sort-*`, `library-filters-*`, `library-include-archived`) were changed for the Filters sheet and re-run alone at 390x844 and 1280x800 with the same Playwright calls (a throwaway driver, not Office's own parser): every one passed at both widths, with no sideways scroll. They use `&preview=fresh` where they relied on clicking Covers first (a click is blocked by the open sheet), `&preview_filters=` (see Conventions) and, for `library-filters-no-match`, the filter in the address. The thirteen `locations-complete-*` states (Locations to complete) were each run at 390x844 and 1280x800 with the same kind of throwaway Playwright-style driver: every step and `expect` selector matched, and none scrolled sideways. The fourteen `library-search-*` states (Locations/Everything toggle, the Locations-mode no-match action, and the grouped, location-only, sermon-only, no-match, archived-off and include-archived results in Everything mode) were each run at 1440x900 and 390x844 with a throwaway Chrome driver (not Office's own parser) against the theme preview: the seven Everything-mode states ended on their expected element at both widths with no sideways scroll. The Library box lists locations only, so none of them expects sermon results from it: the states that reach them either click `[data-search-mode=everything]` after typing, or start on the search route (`#/search?q=<q>&scope=everything`), and wait for `[data-search-location]` (or `[data-state=no-match]`) before the capture. The Search page in this base has no `[data-search-group]` or `data-search-phase` marker, so those are the waits used. `tests/library-search.test.mjs` covers the behavior. Every `click`, `type` and `select` selector matched exactly one element, every `wait` and `expect` selector became visible, and no state made the page scroll sideways, at those widths. Each state waits for its first control (or, with no control, its expected element) before acting, so a slow first render on a loaded machine does not fail it; all 310 captures passed at a load average above 400. The check parses the states with Office's own `office.visual.states` and runs each step with the same Playwright calls Office uses: it opens the first `navigate` address, ignores any later `navigate` step (so a state never depends on a second navigation), and waits 400 ms after each step. The merge, Editor, Viewer, merged-address and history-table states were also captured as images at both widths and read: the old address `#/sermons/b1000000-0000-4000-8000-000000000002` (Walking on Water) opened directly, as an Owner and as a Viewer, ends on Grace Enough for Today (`b1000000-0000-4000-8000-000000000001`) with the "That address belonged…" toast visible; the merge states open Grace Enough for Today (draft) (`b1000000-0000-4000-8000-000000000900`), choose Grace Enough for Today, show the dry run, then confirm (toast and survivor) or fail (message, dialog open); and the Location history Table puts each occasion's date and version in one row. The rail toggle is not offered on a phone, so its click behavior (expand, collapse, persistence across reload) is covered by the unit test in tests/ui-shell.test.mjs and not by a captured state.
+
+The 27 `all-sermons-*` states (All Sermons list, timeline and tag chips) were each run at 1280x800 and 390x844 (54 runs) with a throwaway Chrome DevTools-protocol driver (not Office's own parser) against the theme preview on 2026-12-09: every `wait` and `expect` selector became visible, every click and select matched one element, and no run scrolled sideways. They were also captured as images and read, in layouts A, C and Original and for Owner, Editor and Viewer. The states that change a saved sort, view or grouping use `preview=fresh` or `preview=editor`, which reset on every load, so no state leaves a choice behind for the next one.
 
 The Locations to complete link (an editor-only link added by a later task) folds under the page title at 640px and narrower, so the first location card still starts at 199px of a 390x844 screen with the link present (checked on the stacked tree, default fixture). The two `library-filters-*-mobile` states above were run at 390x844 with a throwaway Chrome driver (not Office's own parser): both pass, the badge reads `2`, and after Clear search the query is empty with both cards back.
 
@@ -128,7 +130,6 @@ redirect-locations-none = navigate /?preview=default&preview_layout=a&state=redi
 redirect-locations-id = navigate /?preview=default&preview_layout=a&state=redirect-locations-id#/locations/d1000000-0000-4000-8000-000000000001 ;; wait [data-place-page] -> expect [data-place-page][data-location-id=d1000000-0000-4000-8000-000000000001]
 redirect-merged-place = navigate /?preview=default&preview_layout=a&state=redirect-merged-place#/library/places/d1000000-0000-4000-8000-000000000010 ;; wait [data-place-page] -> expect [data-place-page][data-location-id=d1000000-0000-4000-8000-000000000001]
 redirect-merged-place-old-address = navigate /?preview=default&preview_layout=a&state=redirect-merged-place-old-address#/locations/d1000000-0000-4000-8000-000000000010 ;; wait [data-place-page] -> expect [data-place-page][data-location-id=d1000000-0000-4000-8000-000000000001]
-all-sermons-placeholder = navigate /?preview=default&preview_layout=a&state=all-sermons-placeholder#/all-sermons ;; wait [data-view=all-sermons] -> expect [data-view=all-sermons]
 nav-all-sermons-selected = navigate /?preview=default&preview_layout=a&state=nav-all-sermons-selected#/library ;; wait [data-nav=all-sermons] ;; click [data-nav=all-sermons] -> expect [data-nav=all-sermons][aria-current=page]
 many-place-page-501 = navigate /?preview=many&preview_layout=a&state=many-place-page-501#/library/places/d1000000-0000-4000-8000-000000001550 ;; wait [data-place-page] [data-action=edit-location] -> expect [data-place-page] [data-action=edit-location]
 
@@ -337,6 +338,35 @@ locations-complete-library-zero = navigate /?preview=fresh&preview_layout=a&stat
 locations-complete-viewer = navigate /?preview=viewer&preview_layout=a&state=locations-complete-viewer#/locations/complete ;; wait .state-denied -> expect .state-denied
 locations-complete-layout-c = navigate /?preview=default&preview_layout=c&state=locations-complete-layout-c#/locations/complete ;; wait [data-view=locations-complete] -> expect [data-complete-item]
 locations-complete-original = navigate /?preview=default&preview_layout=original&state=locations-complete-original#/locations/complete ;; wait [data-view=locations-complete] -> expect [data-complete-item]
+
+# All Sermons: list, timeline and tag chips
+all-sermons-list = navigate /?preview=default&preview_layout=a&state=all-sermons-list#/all-sermons ;; wait [data-sermon-row] -> expect .all-sermons-table
+all-sermons-list-layout-c = navigate /?preview=default&preview_layout=c&state=all-sermons-list-layout-c#/all-sermons ;; wait [data-sermon-row] -> expect .all-sermons-table
+all-sermons-list-original = navigate /?preview=default&preview_layout=original&state=all-sermons-list-original#/all-sermons ;; wait [data-sermon-row] -> expect .all-sermons-table
+all-sermons-list-editor = navigate /?preview=editor&preview_layout=a&state=all-sermons-list-editor#/all-sermons ;; wait [data-sermon-row] -> expect .all-sermons-table
+all-sermons-list-viewer = navigate /?preview=viewer&preview_layout=a&state=all-sermons-list-viewer#/all-sermons ;; wait [data-sermon-row] -> expect .all-sermons-table
+all-sermons-sort-title = navigate /?preview=fresh&preview_layout=a&state=all-sermons-sort-title#/all-sermons ;; wait #all-sermons-sort ;; select #all-sermons-sort label:Title -> expect tbody tr:first-child[data-sermon-row=b1000000-0000-4000-8000-000000000007]
+all-sermons-sort-reversed = navigate /?preview=fresh&preview_layout=a&state=all-sermons-sort-reversed#/all-sermons ;; wait #all-sermons-sort ;; select #all-sermons-sort label:Title ;; wait tbody tr:first-child[data-sermon-row=b1000000-0000-4000-8000-000000000007] ;; click [data-action=sort-direction] -> expect tbody tr:first-child[data-sermon-row=b1000000-0000-4000-8000-000000000010]
+all-sermons-sort-scripture = navigate /?preview=fresh&preview_layout=a&state=all-sermons-sort-scripture#/all-sermons ;; wait #all-sermons-sort ;; select #all-sermons-sort label:Scripture -> expect tbody tr:first-child[data-sermon-row=b1000000-0000-4000-8000-000000000004]
+all-sermons-sort-times = navigate /?preview=fresh&preview_layout=a&state=all-sermons-sort-times#/all-sermons ;; wait #all-sermons-sort ;; select #all-sermons-sort label:Times preached -> expect tbody tr:first-child[data-sermon-row=b1000000-0000-4000-8000-000000000001]
+all-sermons-tag-one = navigate /?preview=default&preview_layout=a&state=all-sermons-tag-one#/all-sermons ;; wait [data-sermon-row=b1000000-0000-4000-8000-000000000001] [data-tag-chip=grace] ;; click [data-sermon-row=b1000000-0000-4000-8000-000000000001] [data-tag-chip=grace] -> expect [data-active-tag=grace]
+all-sermons-tag-two = navigate /?preview=default&preview_layout=a&state=all-sermons-tag-two#/all-sermons ;; wait [data-sermon-row=b1000000-0000-4000-8000-000000000005] [data-tag-chip=grace] ;; click [data-sermon-row=b1000000-0000-4000-8000-000000000005] [data-tag-chip=grace] ;; wait [data-active-tag=grace] ;; click [data-sermon-row=b1000000-0000-4000-8000-000000000005] [data-tag-chip=mercy] ;; wait [data-active-tag=mercy] -> expect [data-active-tag=mercy]
+all-sermons-tag-removed = navigate /?preview=default&preview_layout=a&state=all-sermons-tag-removed#/all-sermons ;; wait [data-sermon-row=b1000000-0000-4000-8000-000000000005] [data-tag-chip=grace] ;; click [data-sermon-row=b1000000-0000-4000-8000-000000000005] [data-tag-chip=grace] ;; wait [data-active-tag=grace] ;; click [data-sermon-row=b1000000-0000-4000-8000-000000000005] [data-tag-chip=mercy] ;; wait [data-active-tag=mercy] ;; click [data-active-tag=mercy] ;; wait [data-sermon-row=b1000000-0000-4000-8000-000000000004] -> expect [data-active-tag=grace]
+all-sermons-tag-clear = navigate /?preview=default&preview_layout=a&state=all-sermons-tag-clear#/all-sermons ;; wait [data-sermon-row=b1000000-0000-4000-8000-000000000001] [data-tag-chip=grace] ;; click [data-sermon-row=b1000000-0000-4000-8000-000000000001] [data-tag-chip=grace] ;; wait [data-active-tag=grace] ;; click [data-action=clear-tags] ;; wait .tag-hint -> expect [data-sermon-row]
+all-sermons-tag-none-left = navigate /?preview=default&preview_layout=a&state=all-sermons-tag-none-left#/all-sermons ;; wait #include-archived ;; click #include-archived ;; wait [data-sermon-row=b1000000-0000-4000-8000-000000000013] ;; click [data-sermon-row=b1000000-0000-4000-8000-000000000013] [data-tag-chip=retired] ;; wait [data-active-tag=retired] ;; click #include-archived -> expect .state-empty
+all-sermons-include-archived = navigate /?preview=default&preview_layout=a&state=all-sermons-include-archived#/all-sermons ;; wait #include-archived ;; click #include-archived ;; wait [data-sermon-row=b1000000-0000-4000-8000-000000000013] -> expect .pill-warn
+all-sermons-archived-tag = navigate /?preview=default&preview_layout=a&state=all-sermons-archived-tag#/all-sermons ;; wait #include-archived ;; click #include-archived ;; wait [data-sermon-row=b1000000-0000-4000-8000-000000000013] [data-tag-chip=grace] ;; click [data-sermon-row=b1000000-0000-4000-8000-000000000013] [data-tag-chip=grace] ;; wait [data-active-tag=grace] -> expect [data-sermon-row=b1000000-0000-4000-8000-000000000013] .pill-warn
+all-sermons-timeline-year = navigate /?preview=fresh&preview_layout=a&state=all-sermons-timeline-year#/all-sermons ;; wait [data-all-view=timeline] ;; click [data-all-view=timeline] ;; wait .timeline-entry -> expect [data-grouping=year][aria-pressed=true]
+all-sermons-timeline-month = navigate /?preview=fresh&preview_layout=a&state=all-sermons-timeline-month#/all-sermons ;; wait [data-all-view=timeline] ;; click [data-all-view=timeline] ;; wait .timeline-entry ;; click [data-grouping=month] ;; wait [data-grouping=month][aria-pressed=true] -> expect .timeline-entry
+all-sermons-timeline-week = navigate /?preview=fresh&preview_layout=a&state=all-sermons-timeline-week#/all-sermons ;; wait [data-all-view=timeline] ;; click [data-all-view=timeline] ;; wait .timeline-entry ;; click [data-grouping=week] ;; wait [data-grouping=week][aria-pressed=true] -> expect .timeline-entry
+all-sermons-timeline-repeat = navigate /?preview=fresh&preview_layout=a&state=all-sermons-timeline-repeat#/all-sermons ;; wait [data-all-view=timeline] ;; click [data-all-view=timeline] ;; wait .timeline-entry -> expect .preached-again
+all-sermons-timeline-use-default = navigate /?preview=fresh&preview_layout=a&state=all-sermons-timeline-use-default#/all-sermons ;; wait [data-all-view=timeline] ;; click [data-all-view=timeline] ;; wait .timeline-entry ;; click [data-grouping=week] ;; wait [data-action=use-default-grouping] ;; click [data-action=use-default-grouping] -> expect [data-grouping=year][aria-pressed=true]
+all-sermons-timeline-tag = navigate /?preview=fresh&preview_layout=a&state=all-sermons-timeline-tag#/all-sermons ;; wait [data-sermon-row=b1000000-0000-4000-8000-000000000001] [data-tag-chip=grace] ;; click [data-sermon-row=b1000000-0000-4000-8000-000000000001] [data-tag-chip=grace] ;; wait [data-active-tag=grace] ;; click [data-all-view=timeline] ;; wait .timeline-entry -> expect [data-active-tag=grace]
+all-sermons-timeline-layout-c = navigate /?preview=fresh&preview_layout=c&state=all-sermons-timeline-layout-c#/all-sermons ;; wait [data-all-view=timeline] ;; click [data-all-view=timeline] ;; wait .timeline-entry -> expect .timeline-entry
+all-sermons-timeline-original = navigate /?preview=fresh&preview_layout=original&state=all-sermons-timeline-original#/all-sermons ;; wait [data-all-view=timeline] ;; click [data-all-view=timeline] ;; wait .timeline-entry -> expect .timeline-entry
+all-sermons-timeline-editor = navigate /?preview=editor&preview_layout=a&state=all-sermons-timeline-editor#/all-sermons ;; wait [data-all-view=timeline] ;; click [data-all-view=timeline] ;; wait .timeline-entry -> expect .timeline-entry
+all-sermons-empty = navigate /?preview=empty&preview_layout=a&state=all-sermons-empty#/all-sermons ;; wait .state-empty -> expect [data-empty-action=add-sermon]
+all-sermons-loading = navigate /?preview=loading&preview_layout=a&state=all-sermons-loading#/all-sermons ;; wait .state-loading -> expect .state-loading
 ```
 
 ## What each state shows
@@ -460,8 +490,41 @@ Old hash addresses are replaced with `location.replace`, so Back never returns t
 | `redirect-locations-id` | #/locations/<Riverbend Chapel id> opens the Riverbend Chapel place page. |
 | `redirect-merged-place` | #/library/places/<Riverbend Annex id>, a place merged into Riverbend Chapel, opens the Riverbend Chapel place page. |
 | `redirect-merged-place-old-address` | The same through the old #/locations/<id> address. |
-| `all-sermons-placeholder` | The All Sermons item opens a page with its heading and a note that the index is not ready, until its own task lands. |
 | `nav-all-sermons-selected` | aria-current moves to All Sermons. |
+
+### All Sermons: list, timeline and tag chips
+
+Every state runs at 1280x800 and 390x844 with no sideways scroll. States that change a saved choice (sort, grouping, view) use the `fresh` fixture, which resets on each load, so they never leave a choice behind for the next state. The default fixture has tags on sermons 1, 4, 5 and 9 ("grace") and on the archived sermon.
+
+| State | What it shows |
+| --- | --- |
+| `all-sermons-list` | Layout A (side rail), Owner: heading and "N sermons · N preachings", List selected, Sort select and direction, Include archived, and a table of sermons with Title, Scripture, Preached ("5×"), Locations, Tags (chips) and Last preached. At 390px each row is a card. |
+| `all-sermons-list-layout-c` | The same list in the top-bar layout. |
+| `all-sermons-list-original` | The same list in the Original layout. |
+| `all-sermons-list-editor` | An Editor sees the same list. There is no write control on the list itself. |
+| `all-sermons-list-viewer` | A Viewer sees the same list and no write control. |
+| `all-sermons-sort-title` | Sort changed to Title: the first row is the alphabetically first title. |
+| `all-sermons-sort-reversed` | The direction button pressed: Title Z to A and its arrow turns. |
+| `all-sermons-sort-scripture` | Sorted by Scripture in Bible order. |
+| `all-sermons-sort-times` | Sorted by Times preached, most first. |
+| `all-sermons-tag-one` | "grace" chosen on a row: an active grace chip with a remove × in the Tags bar, the heading reads "N sermons with the tag grace", and only sermons with grace are listed. |
+| `all-sermons-tag-two` | "grace" and "mercy" chosen: two active chips, and only sermons with both are listed. |
+| `all-sermons-tag-removed` | The mercy chip removed with its ×: grace alone is active again and the list widens. |
+| `all-sermons-tag-clear` | Clear tags: the bar is back to its hint and the whole list returns. |
+| `all-sermons-tag-none-left` | With Include archived on, "retired" (only on an archived sermon) chosen, then Include archived turned off: "No sermons have this tag" with Clear tags. |
+| `all-sermons-include-archived` | Include archived on: the archived sermon is listed with an Archived badge. |
+| `all-sermons-archived-tag` | Include archived on and "grace" chosen: the archived sermon that has grace is listed with its badge. |
+| `all-sermons-timeline-year` | Timeline, grouped by year (the default for this workspace): year headings on a left rail, one entry per preaching, the Year button selected and a note saying the grouping is the default. |
+| `all-sermons-timeline-month` | Month grouping selected: month headings. |
+| `all-sermons-timeline-week` | Week grouping selected: week headings. |
+| `all-sermons-timeline-repeat` | An entry for a repeat preaching shows "Preached again #N". |
+| `all-sermons-timeline-use-default` | After choosing Week, "Use default" appears and puts grouping back to Year. |
+| `all-sermons-timeline-tag` | A tag chosen in the list, then Timeline: the active chip stays and only entries of tagged sermons show, numbered as in the whole history. |
+| `all-sermons-timeline-layout-c` | The timeline in the top-bar layout. |
+| `all-sermons-timeline-original` | The timeline in the Original layout. |
+| `all-sermons-timeline-editor` | An Editor sees the same timeline. |
+| `all-sermons-empty` | A workspace with no sermons: "No sermons yet" and an Add sermon button (Owner). |
+| `all-sermons-loading` | While the list loads: the heading stays and a loading state fills the column. |
 
 ### Viewer (read-only)
 

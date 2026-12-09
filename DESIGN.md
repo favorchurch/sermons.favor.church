@@ -128,7 +128,7 @@ Use the shared pieces. Do not build a second version of a chooser, uploader, bre
 7. A top bar never expands. It scrolls horizontally or uses a mobile-friendly form. Rico 2026-12-03.
 8. No top-bar layout switch icon in the nav. The layout choice lives only in account settings. Rico 2026-12-07.
 9. Breadcrumbs sit on the same row as the workspace title. The workspace title replaces "Library" as the first, linked crumb, and the role stays visible on that row. Rico 2026-12-07.
-10. Library is the locations view, so there is no separate "Locations" menu item. The navigation is Library, All Sermons, Search, Settings (Rico 2026-12-07, docs/specs/sermon-bank-pilot.md section 1). The All Sermons item is built and opens a placeholder page; its list and timeline still need a prototype and Rico's sign-off before they are built fully ("Perhaps"). Rico 2026-12-07.
+10. Library is the locations view, so there is no separate "Locations" menu item. The navigation is Library, All Sermons, Search, Settings (Rico 2026-12-07, docs/specs/sermon-bank-pilot.md section 1). The All Sermons item opens the All Sermons page: a sortable list and a timeline, with tag chips to filter (built from the prototype in decision #56, docs/specs/sermon-bank-pilot.md section 4). Rico 2026-12-07.
 11. Editing a sermon happens inside the Library, never by jumping to Settings. Rico 2026-12-03.
 12. In a blank workspace the left button adds a location and the right button adds a sermon. Rico 2026-12-03.
 13. A whole card is one click target for its primary action. Inner buttons and links stay usable above it. Rico 2026-12-07.

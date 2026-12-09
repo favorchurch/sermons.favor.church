@@ -3,6 +3,7 @@
 // handler and in-memory D1, so what the page shows is what GET /all-sermons and /all-sermons/timeline answer.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { handleRequest } from '../src/auth/app.ts';
 import { SESSION_COOKIE } from '../src/auth/security.ts';
 import { fixture, ids, origin } from './helpers/library-fixture.mjs';
@@ -205,6 +206,7 @@ test('two tag chips combine, removing one widens the list, Clear tags empties th
   await ready(dom, 2);
   assert.deepEqual(rowTitles(dom), TITLES([2, 1]));
   assert.deepEqual(activeTags(dom), ['grace']);
+  assert.ok(byAttr(dom, 'data-action', 'clear-tags').hasClass('btn-touch'), 'Clear tags is a 44px target');
   assert.equal(dom.document.activeElement.getAttribute('data-active-tag'), 'grace', 'focus moves to the new chip');
   assert.equal(summary(dom), '2 sermons with the tag grace');
   assert.match(lastCall(dom, 'all-sermons?'), new RegExp('tag_id=' + T(1)));
@@ -409,11 +411,14 @@ test('a saved grouping overrides the default, comes back on the next load, and U
   await clickTimeline(dom);
   await ready(dom, 39);
   assert.deepEqual(pressedGrouping(dom), ['year']);
+  assert.ok(one(dom.root, e => e.hasAttribute('data-grouping-note')).hasAttribute('data-default'), 'the default note is marked, so a phone can hide it');
   byAttr(dom, 'data-grouping', 'week').dispatch('click');
   await until(() => pressedGrouping(dom).join() === 'week', 'the choice applies');
   await ready(dom, 39);
   assert.match(lastCall(dom, 'timeline'), /grouping=week/);
   assert.match(textOf(one(dom.root, e => e.hasAttribute('data-grouping-note'))), /^Grouped by week, your choice\./);
+  assert.ok(!one(dom.root, e => e.hasAttribute('data-grouping-note')).hasAttribute('data-default'), 'a saved choice is always shown');
+  assert.ok(byAttr(dom, 'data-action', 'use-default-grouping').hasClass('btn-touch'), 'Use default is a 44px target');
   await dom.app.idle();
   const account1 = await account(f, 'owner');
   assert.equal(account1.prefs.allSermonsGrouping, 'week');
@@ -511,3 +516,14 @@ test('switching workspace drops the tag filter and the answer', () => withFixtur
   await ready(dom, 4);
   assert.deepEqual(activeTags(dom), []);
 }));
+
+test('phone and keyboard rules in the style sheets: 16px sort select, no hidden sort headers to Tab to, full-size arrow, inner focus ring', () => {
+  const app = readFileSync(root + 'public/assets/app.css', 'utf8');
+  const browse = readFileSync(root + 'public/assets/themes/browse.css', 'utf8');
+  assert.match(app.slice(app.indexOf('.sermon-table thead {')), /^[^}]*\}\s*(\/\*[^*]*\*\/\s*)?\.all-sermons-table thead \{ display: none; \}/, 'headers that are clipped but tabbable would trap keyboard users on a phone');
+  assert.match(app, /\.all-toolbar \.segmented button:focus-visible \{ outline-offset: -3px; \}/, 'the clipped segmented box would hide the focus ring');
+  assert.match(app, /\.sort-controls \.select \{[^}]*font-size: 16px/, 'a 16px select does not make iOS zoom');
+  assert.match(browse, /\.sort-controls \.select, html\[data-layout="c"\] \.sort-controls \.select \{ font-size: 16px/, 'Layouts A and C set 14px selects, so the phone rule must reach them');
+  assert.match(browse, /\.btn\.icon-toggle, html\[data-layout="c"\] \.btn\.icon-toggle \{ padding: 0; \}/, 'A and C button padding would squeeze the arrow');
+  assert.match(app, /\.grouping-note\[data-default\] \{ display: none; \}/, 'the default-grouping note folds away on a phone');
+});

@@ -279,6 +279,8 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
   .markers i { width: 6px; height: 6px; }
   .dialog { --dialog-pad: 18px; }
   .sermon-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  /* Where the table stacks, the Sort select does the headers' job, so Tab skips these clipped (still focusable) buttons. */
+  .all-sermons-table thead { display: none; }
   .sermon-table, .sermon-table tbody, .sermon-table tr, .sermon-table th, .sermon-table td { display: block; width: 100%; }
   .sermon-table tr { padding: 10px 12px; border-bottom: 1px solid var(--line); }
   .sermon-table th, .sermon-table td { border: 0; padding: 3px 0; }
@@ -801,7 +803,9 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 .th-sort:hover { color: var(--ink); }
 .all-sermons-table .cell-count { text-align: center; font-weight: 700; white-space: nowrap; }
 .all-sermons-table .cell-last { white-space: nowrap; }
-.location-line { display: block; }
+.all-sermons-table td::before { content: none; }
+/* The segmented buttons fill their clipped box, so the focus ring is drawn inside it. */
+.all-toolbar .segmented button:focus-visible { outline-offset: -3px; }.location-line { display: block; }
 .timeline { margin: 0 0 0 8px; padding: 0 0 8px 22px; border-left: 2px solid var(--line); }
 .timeline-heading { margin: 22px 0 10px -16px; color: var(--muted); font-size: 13px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; font-variant-numeric: tabular-nums; }
 .timeline-group:first-child .timeline-heading { margin-top: 8px; }
@@ -815,11 +819,13 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 @media (max-width: 640px) {
   .all-toolbar > .segmented { flex: 1 1 100%; }
   .all-toolbar > .segmented button { flex: 1 1 0; justify-content: center; }
-  .sort-controls { flex: 1 1 auto; }
-  .sort-controls .select { flex: 1 1 auto; min-width: 0; font-size: 16px; }
+  .sort-controls { flex: 1 1 0; }
+  .all-toolbar .archived-switch { margin-left: 0; }
+  .sort-controls { gap: 6px; }
+  .sort-controls .select { flex: 1 1 auto; min-width: 0; font-size: 16px; padding: 0 4px; }
+  .grouping-note[data-default] { display: none; }
   .all-sermons-wrap { margin-left: -16px; margin-right: -16px; border-left: 0; border-right: 0; border-radius: 0; }
   .all-sermons-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 12px; align-items: baseline; padding: 14px 12px; }
-  .all-sermons-table td::before { content: none; }
   .all-sermons-table .cell-title, .all-sermons-table .cell-locations, .all-sermons-table .cell-tags { grid-column: 1 / -1; }
   .all-sermons-table .cell-scripture { grid-column: 1; }
   .all-sermons-table .cell-count, .all-sermons-table .cell-last { grid-row: 2; width: auto; padding: 3px 0; }
@@ -828,7 +834,7 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
   .all-sermons-table .cell-locations .location-line { display: inline; }
   .all-sermons-table .cell-locations .location-line:not(:last-child)::after { content: ', '; }
   .all-sermons-table .cell-tags { padding-top: 6px; }
-  .timeline { margin: 0 12px 0 20px; padding-left: 18px; }
+  .timeline { margin: 0 0 0 20px; padding-left: 18px; }
   .timeline-entry { padding: 12px; }
   .timeline-entry::before { left: -27px; }
 }

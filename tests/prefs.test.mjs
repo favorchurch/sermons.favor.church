@@ -531,3 +531,26 @@ test('a stored legacy libraryView calendar still parses and survives new view pa
   assert.equal((await patchAccount(f, 'owner', { prefs: { locationView: 'table' } })).status, 200);
   assert.deepEqual((await accountPrefs(f, 'owner')).prefs, { libraryView: 'calendar', sort: 'title', locationView: 'table' });
 }));
+
+test('allSermonsView, allSermonsSort and allSermonsGrouping: the account holds only the choices the page offers, and this device drops the rest', () => withFixture(async f => {
+  const { parsePrefsPatch } = await import('../src/auth/prefs.ts');
+  const good = { allSermonsView: ['list', 'timeline'], allSermonsGrouping: ['default', 'year', 'month', 'week'] };
+  for (const [key, values] of Object.entries(good)) {
+    for (const ok of values) assert.deepEqual(parsePrefsPatch({ [key]: ok }), { [key]: ok }, key + ok);
+    for (const bad of ['rows', 'Year', '', 'weeks', 1, true, ['list'], {}]) assert.equal(parsePrefsPatch({ [key]: bad }), null, key + JSON.stringify(bad));
+  }
+  for (const sort of ['last_preached', 'title', 'scripture', 'times_preached', 'created']) {
+    for (const dir of ['asc', 'desc']) assert.deepEqual(parsePrefsPatch({ allSermonsSort: sort + ':' + dir }), { allSermonsSort: sort + ':' + dir });
+  }
+  for (const bad of ['title', 'title:up', ':asc', 'size:asc', 'title:asc ', 'TITLE:asc', 3]) assert.equal(parsePrefsPatch({ allSermonsSort: bad }), null, 'sort ' + JSON.stringify(bad));
+  assert.equal((await patchAccount(f, 'owner', { prefs: { allSermonsGrouping: 'decade' } })).status, 400);
+  assert.deepEqual((await accountPrefs(f, 'owner')).prefs, {}, 'a refused patch stores nothing');
+  assert.equal((await patchAccount(f, 'owner', { prefs: { allSermonsView: 'timeline', allSermonsSort: 'title:desc', allSermonsGrouping: 'week' } })).status, 200);
+  assert.deepEqual((await accountPrefs(f, 'owner')).prefs, { allSermonsView: 'timeline', allSermonsSort: 'title:desc', allSermonsGrouping: 'week' });
+
+  const storage = memoryStorage({ values: { allSermonsView: 'grid', allSermonsSort: 'title:sideways', allSermonsGrouping: 'week' } });
+  const prefs = createPrefs({ storage, api: fakeApi() });
+  assert.equal(prefs.get('allSermonsView'), undefined);
+  assert.equal(prefs.get('allSermonsSort'), undefined);
+  assert.equal(prefs.get('allSermonsGrouping'), 'week');
+}));

@@ -178,8 +178,8 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
     [uuid(++eventSeq), workspaces[0].id, archivedId, archivedVersion, placeId('Riverbend Chapel')]);
   // Tags. Seeds and Soil (preached only at Riverbend Chapel) carries a Riverbend tag, so searching "riverbend" in the Library
   // finds a location and a sermon at once. A place filter outside Asia still leaves no match for it. The rest give All Sermons
-  // tags to filter on: "grace" sits on five sermons (one of them the archived one), "trust" and "hope" on several, and two sermons
-  // share "grace" and "mercy". A hidden and a suggested tag are seeded too: neither shows on a row or satisfies a filter.
+  // tags to filter on: "grace" sits on five sermons (one of them the archived one), "trust" and "hope" on several, two sermons
+  // share "grace" and "mercy", and "retired" is on the archived sermon alone. A hidden and a suggested tag are seeded too: neither shows on a row or satisfies a filter.
   const tagIds = new Map();
   const tagId = (workspaceId, name) => {
     const key = workspaceId + name.toLowerCase();
@@ -200,7 +200,7 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
     [uuid(8), workspaces[0].id, [['Riverbend', 'manual'], ['faith', 'manual']]],
     [uuid(9), workspaces[0].id, [['love', 'manual'], ['grace', 'accepted'], ['mercy', 'accepted']]],
     [uuid(10), workspaces[0].id, [['waiting', 'manual'], ['hope', 'accepted']]],
-    [archivedId, workspaces[0].id, [['grace', 'manual'], ['trust', 'manual']]],
+    [archivedId, workspaces[0].id, [['grace', 'manual'], ['trust', 'manual'], ['retired', 'manual']]],
     [uuid(11), workspaces[1].id, [['hope', 'manual']]],
     [uuid(12), workspaces[1].id, [['identity', 'manual']]]
   ]) {

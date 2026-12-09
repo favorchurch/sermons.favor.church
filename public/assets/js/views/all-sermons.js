@@ -52,7 +52,7 @@ function sermonTable(rows, ctx, active) {
   const head = h('tr', null,
     sortHeader('Title', 'title', ctx),
     sortHeader('Scripture', 'scripture', ctx),
-    sortHeader('Preached', 'times_preached', ctx),
+    sortHeader('Times preached', 'times_preached', ctx),
     h('th', { scope: 'col' }, 'Locations'),
     h('th', { scope: 'col' }, 'Tags'),
     sortHeader('Last preached', 'last_preached', ctx));
@@ -136,14 +136,14 @@ function toolbar(ctx, data) {
 /** The tags being filtered on, each with a way to take it off. With none, a line that says how to start. */
 function tagBar(ctx) {
   const { tags } = ctx.state;
-  if (!tags.length) return h('p', { class: 'tag-hint', id: 'all-sermons-tags', tabindex: '-1' }, 'Choose a tag to filter. Choosing several shows the sermons that have all of them.');
+  if (!tags.length) return h('p', { class: 'tag-hint', id: 'all-sermons-tags', tabindex: '-1' }, 'Choose a tag to filter.');
   return h('div', { class: 'tag-bar', id: 'all-sermons-tags', tabindex: '-1', role: 'group', 'aria-label': 'Tag filters' },
     h('span', { class: 'tag-bar-label' }, 'Tags:'),
     ...tags.map(tag => h('button', {
       type: 'button', class: 'tag-chip is-active tag-remove', 'data-active-tag': tag.name, 'data-tag-id': tag.id, 'data-focus-key': `active-tag-${tag.id}`,
       'aria-label': `Remove tag ${tag.name}`, onclick: () => ctx.toggleTag(tag)
     }, tag.name, h('span', { class: 'tag-x', 'aria-hidden': 'true' }, '\u00d7'))),
-    h('button', { type: 'button', class: 'btn btn-quiet btn-sm', 'data-action': 'clear-tags', onclick: () => ctx.clearTags() }, 'Clear tags'));
+    h('button', { type: 'button', class: 'btn btn-quiet btn-sm btn-touch', 'data-action': 'clear-tags', onclick: () => ctx.clearTags() }, 'Clear tags'));
 }
 
 function results(ctx, active) {
@@ -189,8 +189,8 @@ export function allSermonsPage(ctx) {
   const active = new Set(state.tags.map(tag => tag.id));
   const summary = data ? (state.view === 'list' ? listSummary(data, state.tags) : timelineSummary(data, state.tags)) : 'Loading\u2026';
   const note = data && state.view === 'timeline'
-    ? h('p', { class: 'grouping-note', 'data-grouping-note': '' }, groupingNote(data, state.grouping),
-      state.grouping !== 'default' ? [' ', h('button', { type: 'button', class: 'btn btn-quiet btn-sm', 'data-action': 'use-default-grouping', onclick: () => ctx.setGrouping('default') }, 'Use default')] : null)
+    ? h('p', { class: 'grouping-note', 'data-grouping-note': '', 'data-default': state.grouping === 'default' ? '' : null }, groupingNote(data, state.grouping),
+      state.grouping !== 'default' ? [' ', h('button', { type: 'button', class: 'btn btn-quiet btn-sm btn-touch', 'data-action': 'use-default-grouping', onclick: () => ctx.setGrouping('default') }, 'Use default')] : null)
     : null;
   return h('div', { class: `browse-page all-sermons all-sermons-${state.view}`, 'data-view': 'all-sermons', 'data-mode': state.view },
     h('header', { class: 'page-head' },
