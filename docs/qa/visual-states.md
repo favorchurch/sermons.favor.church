@@ -577,7 +577,7 @@ New location is in the Library header from 641px up. Rico 2026-12-07 removed it 
 | `location-edit` | Edit name, city, country, cover, opened from Edit location on the Riverbend Chapel place page; no thumbnail yet. |
 | `location-edit-thumbnail` | Lakeside Hall has a stored thumbnail: preview and Remove thumbnail. |
 | `location-edit-thumbnail-preview` | The same dialog: the preview shows the stored thumbnail under the same dark scrim as the Lakeside Hall row and card, so it matches the saved cover instead of the raw image. |
-| `location-merge-preview` | Merge with the impact preview shown before the merge button is enabled. Opened from the Merge into another place group of Edit location on the Harborview Hall place page. Counts match the place page and name archived preachings separately: Harborview Hall (0) into Riverbend Chapel reads "move 0 preachings … (5 in total afterwards, plus 1 archived)", and the Riverbend Chapel page shows 5. |
+| `location-merge-preview` | Merge with the impact preview shown before the merge button is enabled. Opened from the Merge into another location group of Edit location on the Harborview Hall place page. Counts match the place page and name archived preachings separately: Harborview Hall (0) into Riverbend Chapel reads "move 0 preachings … (5 in total afterwards, plus 1 archived)", and the Riverbend Chapel page shows 5. |
 | `location-new-pending-and-saved` | Pending save in the slow fixture: Create location disabled and "Saving…" shown (the next state shows the saved result). |
 | `location-saved` | The completed save: the dialog has closed, Saved Hall is listed, the toast "Location “Saved Hall” created." is shown (`#toast`, `role="status"`, announced politely) and focus is back on New location with its ring. The slow fixture starts fresh on each page load, so the desktop and phone captures each create Saved Hall once. |
 
@@ -593,8 +593,8 @@ A place page is `#/library/places/<id>`. It carries `data-place-page` and keeps 
 | `place-page-original` | The same page in the Original layout. |
 | `place-page-viewer` | The same page as a Viewer: "View-only access", the history, and no Edit location or Add preaching. |
 | `place-page-no-location-no-edit` | The No location page has no Edit location, even for the Owner, and keeps Add preaching. |
-| `place-tools-modal` | Edit location open on the place page: Name and thumbnail open, Also known as and Merge into another place closed. |
-| `place-tools-merge-expanded` | Edit location open with the Merge into another place group expanded: the place picker, Show what will change and the disabled Merge locations. |
+| `place-tools-modal` | Edit location open on the place page: Name and thumbnail open, Also known as and Merge into another location closed. |
+| `place-tools-merge-expanded` | Edit location open with the Merge into another location group expanded: the place picker, Show what will change and the disabled Merge locations. |
 | `place-tools-aliases-expanded` | Edit location with Also known as expanded: Riverbend Annex and Riverbend Main, each with a Remove button, and the Add alias box. |
 | `place-tools-no-aliases` | Lakeside Hall has no other names: "No other names yet." above the alias box. |
 | `place-tools-alias-add` | Fresh fixture: "Riverbend Hall" typed and added in the modal. The toast "Alias “Riverbend Hall” added." shows, the name is in the list and the box is empty with focus on it. |
@@ -637,7 +637,7 @@ Every state runs at 1280x800 and 390x844 with no sideways scroll. States that ch
 | `all-sermons-tag-none-left` | With Include archived on, "retired" (only on an archived sermon) chosen, then Include archived turned off: "No sermons have this tag" with Clear tags. |
 | `all-sermons-include-archived` | Include archived on: the archived sermon is listed with an Archived badge. |
 | `all-sermons-archived-tag` | Include archived on and "grace" chosen: the archived sermon that has grace is listed with its badge. |
-| `all-sermons-timeline-year` | Timeline, grouped by year (the default for this workspace): year headings on a left rail, one entry per preaching, the Year button selected and a note saying the grouping is the default. |
+| `all-sermons-timeline-year` | Timeline, grouped by year (the default for this workspace): year headings on a left rail, one entry per preaching, the Year button selected and the note "Grouped by year." |
 | `all-sermons-timeline-month` | Month grouping selected: month headings. |
 | `all-sermons-timeline-week` | Week grouping selected: week headings. |
 | `all-sermons-timeline-repeat` | An entry for a repeat preaching shows its ordinal, such as "5th time preached". |
@@ -699,9 +699,9 @@ Run on 2026-12-09 at 1280x800 and 390x844 (68 runs) with a throwaway Chrome DevT
 
 | State | What it shows |
 | --- | --- |
-| `search-scope-chips`, `-layout-c`, `-original` | The idle Search page: four 44px chips, Places, Sermons, Note text and Everything (pressed), in layouts A, C and Original. At 390px the four fit on one row (Original wraps at 320px). |
+| `search-scope-chips`, `-layout-c`, `-original` | The idle Search page: four 44px chips, Locations, Sermons, Note text and Everything (pressed), in layouts A, C and Original. At 390px the four fit on one row (Original wraps at 320px). |
 | `search-scope-click-places`, `-sermons`, `-note-text` | Searching "riverbend" or "grace" in Everything, then pressing a chip: the page searches again for that scope, the chip is pressed and only that scope's part is listed. |
-| `search-scope-places`, `-no-match` | Places for "riverbend": Riverbend Chapel with city, country, "3 sermons · 5 preachings" and Open location, no sermon cards and no "(0)". "zzzz": "No matching locations." |
+| `search-scope-places`, `-no-match` | Locations for "riverbend": Riverbend Chapel with city, country, "3 sermons · 5 preachings" and Open location, no sermon cards and no "(0)". "zzzz": "No matching locations." |
 | `search-scope-sermons`, `-reference` | Sermons for "grace": sermon cards under each location with what each matched on. "John 4": Mercy at the Well by its passage (Sermon passage, "Its notes were not read"). |
 | `search-scope-note-text`, `-no-match` | Note text for "grace": Found in notes cards with snippets and highlighted matches, no sermon-metadata part. "zzzz": the no-match line about indexed notes. |
 | `search-scope-everything` | Everything for "grace": locations, sermons and notes together. |

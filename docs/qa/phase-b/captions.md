@@ -1,58 +1,79 @@
 # Phase B captions
 
-Every feature capture uses the fictional local theme preview at composed application commit `7aa970b497516979912c792e722bf2152307f6e9`. A synthetic staging account/session was not supplied and the staging seeder cannot create one, so staging sign-in could not be automated. No real pilot workspace was opened. Each capture waited for its expected state, dialog animations, `document.fonts.ready`, and one animation frame.
+Preview captures from fictional test data on the Phase B build, not the real workspace.
 
-- [nav-all-sermons-selected-1280.png](nav-all-sermons-selected-1280.png): 1280px theme preview — Navigation with All Sermons selected; Phase B adds this library-wide destination.
-- [nav-all-sermons-selected-390.png](nav-all-sermons-selected-390.png): 390px theme preview — Navigation with All Sermons selected; Phase B adds this library-wide destination.
-- [place-page-owner-1280.png](place-page-owner-1280.png): 1280px theme preview — Riverbend Chapel place page; Phase B keeps the production page and moves place tools into Edit location.
-- [place-page-owner-390.png](place-page-owner-390.png): 390px theme preview — Riverbend Chapel place page; Phase B keeps the production page and moves place tools into Edit location.
-- [place-tools-modal-1280.png](place-tools-modal-1280.png): 1280px theme preview — Edit location with its Details group; Phase B groups place tools in this dialog.
-- [place-tools-modal-390.png](place-tools-modal-390.png): 390px theme preview — Edit location with its Details group; Phase B groups place tools in this dialog.
-- [place-tools-aliases-expanded-1280.png](place-tools-aliases-expanded-1280.png): 1280px theme preview — Edit location with aliases open; Phase B adds alias management inside the dialog.
-- [place-tools-aliases-expanded-390.png](place-tools-aliases-expanded-390.png): 390px theme preview — Edit location with aliases open; Phase B adds alias management inside the dialog.
-- [place-tools-merge-expanded-1280.png](place-tools-merge-expanded-1280.png): 1280px theme preview — Edit location with merge controls open; Phase B puts location merge in the dialog.
-- [place-tools-merge-expanded-390.png](place-tools-merge-expanded-390.png): 390px theme preview — Edit location with merge controls open; Phase B puts location merge in the dialog.
-- [all-sermons-list-1280.png](all-sermons-list-1280.png): 1280px theme preview — All Sermons list with tag chips; Phase B adds the library-wide list and tag filtering.
-- [all-sermons-list-390.png](all-sermons-list-390.png): 390px theme preview — All Sermons list with tag chips; Phase B adds the library-wide list and tag filtering.
-- [all-sermons-timeline-tag-1280.png](all-sermons-timeline-tag-1280.png): 1280px theme preview — All Sermons timeline filtered by a tag; Phase B adds the timeline and tag filter.
-- [all-sermons-timeline-tag-390.png](all-sermons-timeline-tag-390.png): 390px theme preview — All Sermons timeline filtered by a tag; Phase B adds the timeline and tag filter.
-- [tag-editor-default-1280.png](tag-editor-default-1280.png): 1280px theme preview — Sermon detail tag editor; Phase B adds tag entry and suggested tags.
-- [tag-editor-default-390.png](tag-editor-default-390.png): 390px theme preview — Sermon detail tag editor; Phase B adds tag entry and suggested tags.
-- [search-scope-everything-1280.png](search-scope-everything-1280.png): 1280px theme preview — Search across everything; Phase B adds four search scopes.
-- [search-scope-everything-390.png](search-scope-everything-390.png): 390px theme preview — Search across everything; Phase B adds four search scopes.
-- [search-scope-places-1280.png](search-scope-places-1280.png): 1280px theme preview — Search limited to places; Phase B adds the Places scope.
-- [search-scope-places-390.png](search-scope-places-390.png): 390px theme preview — Search limited to places; Phase B adds the Places scope.
-- [search-scope-sermons-1280.png](search-scope-sermons-1280.png): 1280px theme preview — Search limited to sermons; Phase B adds the Sermons scope.
-- [search-scope-sermons-390.png](search-scope-sermons-390.png): 390px theme preview — Search limited to sermons; Phase B adds the Sermons scope.
-- [search-scope-note-text-1280.png](search-scope-note-text-1280.png): 1280px theme preview — Search limited to note text; Phase B adds the Note text scope.
-- [search-scope-note-text-390.png](search-scope-note-text-390.png): 390px theme preview — Search limited to note text; Phase B adds the Note text scope.
-- [search-snippet-middle-1280.png](search-snippet-middle-1280.png): 1280px theme preview — A note-text result with highlighted matching words; Phase B adds highlighted snippets.
-- [search-snippet-middle-390.png](search-snippet-middle-390.png): 390px theme preview — A note-text result with highlighted matching words; Phase B adds highlighted snippets.
-- [people-pending-list-1280.png](people-pending-list-1280.png): 1280px theme preview — People & Access with fictional pending invitations; Phase B adds invitation status and actions.
-- [people-pending-list-390.png](people-pending-list-390.png): 390px theme preview — People & Access with fictional pending invitations; Phase B adds invitation status and actions.
-- [people-invite-copy-link-1280.png](people-invite-copy-link-1280.png): 1280px theme preview — A fictional invitation with email off and copy-link fallback; Phase B exposes the link and one-time code.
-- [people-invite-copy-link-390.png](people-invite-copy-link-390.png): 390px theme preview — A fictional invitation with email off and copy-link fallback; Phase B exposes the link and one-time code.
-- [delete-confirm-1280.png](delete-confirm-1280.png): 1280px theme preview — Sermon delete confirmation inside Edit sermon; Phase B adds the guarded delete flow.
-- [delete-confirm-390.png](delete-confirm-390.png): 390px theme preview — Sermon delete confirmation inside Edit sermon; Phase B adds the guarded delete flow.
-- [trash-list-1280.png](trash-list-1280.png): 1280px theme preview — Trash with fictional deleted sermons; Phase B adds restore actions.
-- [trash-list-390.png](trash-list-390.png): 390px theme preview — Trash with fictional deleted sermons; Phase B adds restore actions.
-- [pdf-retry-owner-1280.png](pdf-retry-owner-1280.png): 1280px theme preview — Sermon with a failed PDF extraction and Retry; Phase B adds the retry action.
-- [pdf-retry-owner-390.png](pdf-retry-owner-390.png): 390px theme preview — Sermon with a failed PDF extraction and Retry; Phase B adds the retry action.
-- [import-start-owner-1280.png](import-start-owner-1280.png): 1280px theme preview — Import setup with template and staging controls; Phase B adds the import workflow.
-- [import-start-owner-390.png](import-start-owner-390.png): 390px theme preview — Import setup with template and staging controls; Phase B adds the import workflow.
-- [import-review-owner-1280.png](import-review-owner-1280.png): 1280px theme preview — Staged import review with fictional rows; Phase B adds matching, attestation and review (open finding F1 on desktop).
-- [import-review-owner-390.png](import-review-owner-390.png): 390px theme preview — Staged import review with fictional rows; Phase B adds matching, attestation and review (open finding F1 on desktop).
-- [first-run-welcome-1280.png](first-run-welcome-1280.png): 1280px theme preview — First-run welcome; Phase B adds guided setup for an empty workspace.
-- [first-run-welcome-390.png](first-run-welcome-390.png): 390px theme preview — First-run welcome; Phase B adds guided setup for an empty workspace.
-- [first-run-places-1280.png](first-run-places-1280.png): 1280px theme preview — First-run location setup with fictional locations; Phase B adds the guided location step.
-- [first-run-places-390.png](first-run-places-390.png): 390px theme preview — First-run location setup with fictional locations; Phase B adds the guided location step.
-- [first-run-next-1280.png](first-run-next-1280.png): 1280px theme preview — First-run next steps; Phase B adds paths to a new sermon or CSV import.
-- [first-run-next-390.png](first-run-next-390.png): 390px theme preview — First-run next steps; Phase B adds paths to a new sermon or CSV import.
-- [logo-splash-before-1280.png](logo-splash-before-1280.png): 1280px local theme preview of main `852e122` — the production-era text loading splash before Phase B.
-- [logo-splash-after-1280.png](logo-splash-after-1280.png): 1280px staging boot HTML — Phase B replaces the text splash with the centered logo, shown mid-animation.
-- [logo-splash-after-reduced-1280.png](logo-splash-after-reduced-1280.png): 1280px staging boot HTML with reduced motion — the Phase B logo remains static instead of pulsing.
-- [logo-splash-before-390.png](logo-splash-before-390.png): 390px local theme preview of main `852e122` — the production-era text loading splash before Phase B.
-- [logo-splash-after-390.png](logo-splash-after-390.png): 390px staging boot HTML — Phase B replaces the text splash with the centered logo, shown mid-animation.
-- [logo-splash-after-reduced-390.png](logo-splash-after-reduced-390.png): 390px staging boot HTML with reduced motion — the Phase B logo remains static instead of pulsing.
+"Was (prod)" describes main `852e122`, the last merged build before Phase B (production is deployed by hand and can be older). "Now" is the Phase B application head `795697c`. Each capture waited for its expected state, dialog animations, `document.fonts.ready` and one frame, and none has sideways page scroll. Dialog captures are viewport size (1280x800, 390x844), not full page. The splash "after" frames come from staging (`https://sermons-preview.favor.church`, the boot page with the app script blocked) and the rest from the local theme preview, because staging sign-in cannot be automated.
 
-For the splash captures, the main JavaScript module was blocked to hold the real boot HTML on screen; fonts were ready and one frame elapsed. The animated capture was paused at 700 ms. Copies also live in `~/.claude/skills/rico-mode/state/evidence/sermons-logo-splash/`.
+- [nav-all-sermons-selected-1280.png](nav-all-sermons-selected-1280.png): 1280 px preview — Was (prod): the rail listed Library, Search, Locations and Settings, with no All Sermons. Now: the rail lists Library, All Sermons (new list icon), Search and Settings; Locations now lives inside Library. All Sermons is selected and no hover tooltip is showing.
+- [nav-all-sermons-selected-390.png](nav-all-sermons-selected-390.png): 390 px preview — Was (prod): the rail listed Library, Search, Locations and Settings, with no All Sermons. Now: the rail lists Library, All Sermons (new list icon), Search and Settings; Locations now lives inside Library. All Sermons is selected and no hover tooltip is showing.
+- [place-page-owner-1280.png](place-page-owner-1280.png): 1280 px preview — Was (prod): Locations was its own page in the nav and no alias or merge tools existed. Now: the Riverbend Chapel page keeps the production layout; Edit location opens the tools.
+- [place-page-owner-390.png](place-page-owner-390.png): 390 px preview — Was (prod): Locations was its own page in the nav and no alias or merge tools existed. Now: the Riverbend Chapel page keeps the production layout; Edit location opens the tools.
+- [place-tools-modal-1280.png](place-tools-modal-1280.png): 1280 px preview — Was (prod): no location tools. Now: Edit location with Name and thumbnail open and "Also known as" and "Merge into another location" collapsed; the lower frame shows the other two group headings.
+- [place-tools-modal-390.png](place-tools-modal-390.png): 390 px preview — Was (prod): no location tools. Now: Edit location with Name and thumbnail open and "Also known as" and "Merge into another location" collapsed; the lower frame shows the other two group headings.
+- [place-tools-aliases-expanded-1280.png](place-tools-aliases-expanded-1280.png): 1280 px preview — Was (prod): no aliases. Now: "Also known as" open: the alias list, Remove buttons and the add field, with the group heading and its whole content in view.
+- [place-tools-aliases-expanded-390.png](place-tools-aliases-expanded-390.png): 390 px preview — Was (prod): no aliases. Now: "Also known as" open: the alias list, Remove buttons and the add field, with the group heading and its whole content in view.
+- [place-tools-merge-expanded-1280.png](place-tools-merge-expanded-1280.png): 1280 px preview — Was (prod): no merge. Now: "Merge into another location" open: the picker (still a native select, see Q1), Show what will change and the disabled Merge locations, all in view.
+- [place-tools-merge-expanded-390.png](place-tools-merge-expanded-390.png): 390 px preview — Was (prod): no merge. Now: "Merge into another location" open: the picker (still a native select, see Q1), Show what will change and the disabled Merge locations, all in view.
+- [location-merge-preview-1280.png](location-merge-preview-1280.png): 1280 px preview — Was (prod): no merge. Now: the merge impact preview is shown and Merge locations is enabled, with the confirm in view.
+- [location-merge-preview-390.png](location-merge-preview-390.png): 390 px preview — Was (prod): no merge. Now: the merge impact preview is shown and Merge locations is enabled, with the confirm in view.
+- [all-sermons-list-1280.png](all-sermons-list-1280.png): 1280 px preview — Was (prod): there was no All Sermons page. Now: a list of every sermon with tag chips; List and Timeline are an icon switch (aria-labelled); at 390 px sort, direction and Include archived fold into one "Sort and filter" popover and the Sermons / Everything scope has word labels.
+- [all-sermons-list-390.png](all-sermons-list-390.png): 390 px preview — Was (prod): there was no All Sermons page. Now: a list of every sermon with tag chips; List and Timeline are an icon switch (aria-labelled); at 390 px sort, direction and Include archived fold into one "Sort and filter" popover and the Sermons / Everything scope has word labels.
+- [all-sermons-timeline-tag-1280.png](all-sermons-timeline-tag-1280.png): 1280 px preview — Was (prod): there was no timeline. Now: the timeline filtered by the grace tag, the note reads "Grouped by year." and repeat preachings read "5th time preached".
+- [all-sermons-timeline-tag-390.png](all-sermons-timeline-tag-390.png): 390 px preview — Was (prod): there was no timeline. Now: the timeline filtered by the grace tag, the note reads "Grouped by year." and repeat preachings read "5th time preached".
+- [tag-editor-default-1280.png](tag-editor-default-1280.png): 1280 px preview — Was (prod): tags were one comma-separated text field. Now: the tag editor with tag pills, an Add a tag box and suggested tags; the old comma field stays in the Edit sermon dialog (Q2).
+- [tag-editor-default-390.png](tag-editor-default-390.png): 390 px preview — Was (prod): tags were one comma-separated text field. Now: the tag editor with tag pills, an Add a tag box and suggested tags; the old comma field stays in the Edit sermon dialog (Q2).
+- [search-scope-everything-1280.png](search-scope-everything-1280.png): 1280 px preview — Was (prod): Search had Everything, Bible verses and Inside notes. Now: Search has Locations, Sermons, Note text and Everything (selected); results are grouped by location, the No location group has no Open location button, and the subtitle reads "Find locations, sermons by title, Scripture or tag, or words inside your notes."
+- [search-scope-everything-390.png](search-scope-everything-390.png): 390 px preview — Was (prod): Search had Everything, Bible verses and Inside notes. Now: Search has Locations, Sermons, Note text and Everything (selected); results are grouped by location, the No location group has no Open location button, and the subtitle reads "Find locations, sermons by title, Scripture or tag, or words inside your notes."
+- [search-scope-places-1280.png](search-scope-places-1280.png): 1280 px preview — Was (prod): there was no location scope. Now: the Locations scope for "riverbend": one location with its city, country and counts.
+- [search-scope-places-390.png](search-scope-places-390.png): 390 px preview — Was (prod): there was no location scope. Now: the Locations scope for "riverbend": one location with its city, country and counts.
+- [search-scope-sermons-1280.png](search-scope-sermons-1280.png): 1280 px preview — Was (prod): Bible verses was the only sermon-only scope. Now: the Sermons scope: title, series, Scripture and tag matches, never notes.
+- [search-scope-sermons-390.png](search-scope-sermons-390.png): 390 px preview — Was (prod): Bible verses was the only sermon-only scope. Now: the Sermons scope: title, series, Scripture and tag matches, never notes.
+- [search-scope-note-text-1280.png](search-scope-note-text-1280.png): 1280 px preview — Was (prod): Inside notes searched notes. Now: the Note text scope: indexed notes with highlighted snippets.
+- [search-scope-note-text-390.png](search-scope-note-text-390.png): 390 px preview — Was (prod): Inside notes searched notes. Now: the Note text scope: indexed notes with highlighted snippets.
+- [search-snippet-middle-1280.png](search-snippet-middle-1280.png): 1280 px preview — Was (prod): snippets had no highlight. Now: a note snippet with the matched words highlighted; the cut at a mid-word start and no trailing "…" are a known server gap (Q4).
+- [search-snippet-middle-390.png](search-snippet-middle-390.png): 390 px preview — Was (prod): snippets had no highlight. Now: a note snippet with the matched words highlighted; the cut at a mid-word start and no trailing "…" are a known server gap (Q4).
+- [people-pending-list-1280.png](people-pending-list-1280.png): 1280 px preview — Was (prod): invitations showed a one-time token in a dialog and no pending list. Now: Pending invitations list each role, email status, "Invited N times", expiry, Resend and Revoke; an expired one says "Resend to give them 7 more days."
+- [people-pending-list-390.png](people-pending-list-390.png): 390 px preview — Was (prod): invitations showed a one-time token in a dialog and no pending list. Now: Pending invitations list each role, email status, "Invited N times", expiry, Resend and Revoke; an expired one says "Resend to give them 7 more days."
+- [people-invite-copy-link-1280.png](people-invite-copy-link-1280.png): 1280 px preview — Was (prod): a token dialog showed the code once. Now: with email off the new invitation row shows the invitation link and one-time code with Copy buttons (captured after the toast cleared).
+- [people-invite-copy-link-390.png](people-invite-copy-link-390.png): 390 px preview — Was (prod): a token dialog showed the code once. Now: with email off the new invitation row shows the invitation link and one-time code with Copy buttons (captured after the toast cleared).
+- [delete-confirm-1280.png](delete-confirm-1280.png): 1280 px preview — Was (prod): a sermon could not be deleted. Now: Edit sermon, Delete group open, as an Editor: the confirmation names the sermon and Keep sermon has the focus ring; the second frame (-top) shows the dialog title.
+- [delete-confirm-390.png](delete-confirm-390.png): 390 px preview — Was (prod): a sermon could not be deleted. Now: Edit sermon, Delete group open, as an Editor: the confirmation names the sermon and Keep sermon has the focus ring; the second frame (-top) shows the dialog title.
+- [trash-list-1280.png](trash-list-1280.png): 1280 px preview — Was (prod): no Trash. Now: Settings, Trash lists deleted sermons with Restore; an archived one carries the neutral "Archived" pill.
+- [trash-list-390.png](trash-list-390.png): 390 px preview — Was (prod): no Trash. Now: Settings, Trash lists deleted sermons with Restore; an archived one carries the neutral "Archived" pill.
+- [pdf-retry-owner-1280.png](pdf-retry-owner-1280.png): 1280 px preview — Was (prod): a failed PDF read had no retry. Now: a PDF version with the "Indexing failed" pill and the "Try reading again" button.
+- [pdf-retry-owner-390.png](pdf-retry-owner-390.png): 390 px preview — Was (prod): a failed PDF read had no retry. Now: a PDF version with the "Indexing failed" pill and the "Try reading again" button.
+- [import-start-owner-1280.png](import-start-owner-1280.png): 1280 px preview — Was (prod): "Stage file" and the earlier import wording. Now: Import setup says "Each row needs a title and a place. Date can be blank.", the button is "Upload for review" and the prompt box sizes to its content on desktop (capped on a phone).
+- [import-start-owner-390.png](import-start-owner-390.png): 390 px preview — Was (prod): "Stage file" and the earlier import wording. Now: Import setup says "Each row needs a title and a place. Date can be blank.", the button is "Upload for review" and the prompt box sizes to its content on desktop (capped on a phone).
+- [import-review-owner-1280.png](import-review-owner-1280.png): 1280 px preview — Was (prod): "Attested", "Attest selected" and a native Show select. Now: Import Review with "Permission confirmed" wording, a segmented row filter, 44 px checkboxes and readable Sermon and Actions columns; on desktop the table scrolls sideways inside its panel (second frame -scrolled shows Actions).
+- [import-review-owner-390.png](import-review-owner-390.png): 390 px preview — Was (prod): "Attested", "Attest selected" and a native Show select. Now: Import Review with "Permission confirmed" wording, a segmented row filter, 44 px checkboxes and readable Sermon and Actions columns; on desktop the table scrolls sideways inside its panel (second frame -scrolled shows Actions).
+- [first-run-welcome-1280.png](first-run-welcome-1280.png): 1280 px preview — Was (prod): an empty workspace showed an empty Library. Now: first-run welcome with the steps.
+- [first-run-welcome-390.png](first-run-welcome-390.png): 390 px preview — Was (prod): an empty workspace showed an empty Library. Now: first-run welcome with the steps.
+- [first-run-places-1280.png](first-run-places-1280.png): 1280 px preview — Was (prod): no guided setup. Now: first-run location step with fictional locations.
+- [first-run-places-390.png](first-run-places-390.png): 390 px preview — Was (prod): no guided setup. Now: first-run location step with fictional locations.
+- [first-run-next-1280.png](first-run-next-1280.png): 1280 px preview — Was (prod): no guided setup. Now: first-run next steps: a new sermon or a CSV import.
+- [first-run-next-390.png](first-run-next-390.png): 390 px preview — Was (prod): no guided setup. Now: first-run next steps: a new sermon or a CSV import.
+- [place-tools-modal-lower-1280.png](place-tools-modal-lower-1280.png): 1280 px preview — Was (prod): no location tools. Now: the same Edit location scrolled to its end so the "Also known as" and "Merge into another location" headings are visible.
+- [place-tools-modal-lower-390.png](place-tools-modal-lower-390.png): 390 px preview — Was (prod): no location tools. Now: the same Edit location scrolled to its end so the "Also known as" and "Merge into another location" headings are visible.
+- [delete-confirm-top-1280.png](delete-confirm-top-1280.png): 1280 px preview — Was (prod): a sermon could not be deleted. Now: the top of the Edit sermon dialog, titled "Edit sermon", with its Tags comma field (Q2).
+- [delete-confirm-top-390.png](delete-confirm-top-390.png): 390 px preview — Was (prod): a sermon could not be deleted. Now: the top of the Edit sermon dialog, titled "Edit sermon", with its Tags comma field (Q2).
+- [import-review-owner-scrolled-1280.png](import-review-owner-scrolled-1280.png): 1280 px preview — Was (prod): a native Show select and a table that wrapped letter by letter. Now: the same review scrolled to the right edge, showing the Status and Actions columns (Confirm permission, Ignore).
+
+## Splash
+
+- [logo-splash-before-1280.png](logo-splash-before-1280.png): 1280 px — Was (prod): the text line "Loading your library..." (theme preview at main 852e122). Now: see the next three.
+- [logo-splash-after-1280.png](logo-splash-after-1280.png): 1280 px staging boot page — Was (prod): text only. Now: the centred logo at the peak of its pulse (scale 1.05, 67 px).
+- [logo-splash-after-rest-1280.png](logo-splash-after-rest-1280.png): 1280 px staging boot page — Was (prod): text only. Now: the logo at rest (scale 1.0, 64 px); the pulse runs 1.0 to 1.05 and back every 2.4 s.
+- [logo-splash-after-reduced-1280.png](logo-splash-after-reduced-1280.png): 1280 px staging boot page with reduced motion — Was (prod): text only. Now: the logo stays still at rest.
+- [logo-splash-before-390.png](logo-splash-before-390.png): 390 px — Was (prod): the text line "Loading your library..." (theme preview at main 852e122). Now: see the next three.
+- [logo-splash-after-390.png](logo-splash-after-390.png): 390 px staging boot page — Was (prod): text only. Now: the centred logo at the peak of its pulse (scale 1.05, 67 px).
+- [logo-splash-after-rest-390.png](logo-splash-after-rest-390.png): 390 px staging boot page — Was (prod): text only. Now: the logo at rest (scale 1.0, 64 px); the pulse runs 1.0 to 1.05 and back every 2.4 s.
+- [logo-splash-after-reduced-390.png](logo-splash-after-reduced-390.png): 390 px staging boot page with reduced motion — Was (prod): text only. Now: the logo stays still at rest.
+
+Copies of the splash frames are in `~/.claude/skills/rico-mode/state/evidence/sermons-logo-splash/`.
+
+## Open questions for Rico
+
+- Q1: The merge target in Edit location is a native select. DESIGN.md rule 21 says location choosers are search-as-you-type pickers. Keep the select or change it?
+- Q2: The Edit sermon dialog (production) keeps its comma Tags field next to the new tag editor on the sermon page. Keep both, or remove the field from the dialog?
+- Q3: Suggested tags need an explicit Add, while rule 25 says generated tags apply automatically. Suggestion quality also needs a look (it offers verbs and location names). Which rule should win?
+- Q4: A search snippet has no trailing "…" and can start or end mid-word. This comes from the server (T5 F1) and is a known gap, not fixed here.
