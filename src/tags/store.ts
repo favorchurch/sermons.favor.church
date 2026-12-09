@@ -18,8 +18,11 @@ const refValue = (ref: TagRef) => (ref.by === 'name' ? tagKey(ref.name) : ref.id
 /** Id of the workspace tag a reference resolves to; `w` and `v` are the parameters holding workspace and value. */
 const tagIdOf = (ref: TagRef, w: string, v: string) => `(SELECT id FROM tags WHERE workspace_id = ${w} AND ${refColumn(ref)} = ${v})`;
 
+/** What a tag write needs of a request: the database and the workspace. The note job writes tags with no request. */
+export type TagScope = Pick<Ctx, 'env' | 'workspaceId'>;
+
 /** Creates the workspace tag for a name only when no tag has that name_key. */
-export function ensureTag(c: Ctx, name: string): D1PreparedStatement {
+export function ensureTag(c: TagScope, name: string): D1PreparedStatement {
   return c.env.DB.prepare(`INSERT INTO tags(id, workspace_id, name, name_key)
     SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (SELECT 1 FROM tags WHERE workspace_id = ?2 AND name_key = ?4)
     ON CONFLICT(workspace_id, name_key) DO NOTHING`).bind(crypto.randomUUID(), c.workspaceId, name, tagKey(name));
@@ -36,7 +39,7 @@ const activeNames = (w: string, s: string) => `(SELECT COALESCE(json_group_array
     WHERE st.workspace_id = ${w} AND st.sermon_id = ${s} AND st.status IN (${ACTIVE}) ORDER BY st.position, st.rowid))`;
 
 /** Rebuilds sermons.tags_json for one sermon. `guard` (SQL using ?3 and up) restricts when it may run. */
-export function syncTagsJson(c: Ctx, sermonId: string, guard = '', guardArgs: unknown[] = []): D1PreparedStatement {
+export function syncTagsJson(c: TagScope, sermonId: string, guard = '', guardArgs: unknown[] = []): D1PreparedStatement {
   return c.env.DB.prepare(`UPDATE sermons SET tags_json = ${activeNames('?1', '?2')}, updated_at = CURRENT_TIMESTAMP
     WHERE workspace_id = ?1 AND id = ?2 AND tags_json <> ${activeNames('?1', '?2')}${guard}`).bind(c.workspaceId, sermonId, ...guardArgs);
 }
@@ -65,6 +68,26 @@ export function addTagStatements(c: Ctx, sermonId: string, ref: TagRef, status: 
     tagAudit(c, status === 'manual' ? 'sermon.tag.add' : 'sermon.tag.accept', sermonId, ref, status),
     syncTagsJson(c, sermonId)
   ]);
+}
+
+/**
+ * Accept a generated tag (the note job) with no person acting: the tag is created if new and becomes 'accepted' unless
+ * the sermon has any other row for it (active, hidden or removed: a decided name is never re-added; a stored
+ * suggestion is promoted). `guard` (SQL using ?4 and up) can veto the write, e.g. a generated-removal record.
+ * No audit row and no tags_json rebuild: the caller batches those once for all its tags.
+ */
+export function autoAcceptTagStatements(c: TagScope, sermonId: string, name: string, guard = '', guardArgs: unknown[] = []): D1PreparedStatement[] {
+  const tag = tagIdOf({ by: 'name', name }, '?1', '?3');
+  return [
+    ensureTag(c, name),
+    c.env.DB.prepare(`INSERT INTO sermon_tags(workspace_id, sermon_id, tag_id, status, position)
+      SELECT ?1, ?2, ${tag}, 'accepted', ${nextPosition}
+      WHERE ${tag} IS NOT NULL AND ${liveSermon}
+        AND (SELECT COUNT(*) FROM sermon_tags WHERE workspace_id = ?1 AND sermon_id = ?2 AND status IN (${ACTIVE}) AND tag_id <> ${tag}) < ${MAX_TAGS}${guard}
+      ON CONFLICT(workspace_id, sermon_id, tag_id) DO UPDATE SET status = 'accepted', position = excluded.position,
+        merge_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE sermon_tags.status = 'suggested'`)
+      .bind(c.workspaceId, sermonId, tagKey(name), ...guardArgs)
+  ];
 }
 
 /** Dismiss a suggestion for this sermon. A tag that is active or already removed is left as it is. */
