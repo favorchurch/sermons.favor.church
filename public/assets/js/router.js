@@ -105,6 +105,7 @@ export function parseRoute(hash) {
     }
     return { name: 'missing' };
   }
+  if (parts[0] === 'welcome') return parts.length === 1 ? { name: 'welcome', step: ['places', 'next'].includes(params.get('step')) ? params.get('step') : 'welcome' } : { name: 'missing' };
   if (parts[0] === 'all-sermons') return parts.length === 1 ? { name: 'all-sermons' } : { name: 'missing' };
   if (parts[0] === 'sermons') {
     if (!isUuid(parts[1]) || parts.length !== 2) return { name: 'missing' };

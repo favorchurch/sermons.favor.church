@@ -35,7 +35,7 @@ import {
 // Pages whose heading stays on screen while their data loads.
 const LOADING_TITLES = { library: 'Library', 'all-sermons': 'All Sermons', 'locations-complete': 'Locations to complete' };
 
-export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, replaceHash = setHash, redirect = replaceHash, today, navigate, initialLayout, scrollToTop, prefs = createPrefs({ api }) }) {
+export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, replaceHash = setHash, redirect = replaceHash, today, navigate, initialLayout, scrollToTop, firstRunStorage = null, prefs = createPrefs({ api }) }) {
   const savedLayout = prefs.get('layout');
   const bootLayout = isLayout(savedLayout) ? savedLayout : isLayout(initialLayout) ? initialLayout : readLayoutCookie();
   const state = {
@@ -149,6 +149,9 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       if (state.workspaceId !== requested) return; // the person switched workspaces while this was loading
       setLibrary(library);
       state.phase = 'ready';
+      if (canEdit(state.role) && !state.places.length && !state.items.length && !getHash() && !firstRunSeen()) {
+        replaceHash('#/welcome');
+      }
       render();
     } catch (error) {
       if (state.workspaceId === requested) fail(error, loadWorkspace);
@@ -909,6 +912,42 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       h('a', { href: hrefFor({ name: 'settings', section: 'layout' }) }, 'Layout settings'));
   }
 
+  function firstRunSeen() {
+    try { return firstRunStorage?.getItem(`sermon-bank-first-run:${state.account?.id}:${state.workspaceId}`) === 'done'; } catch { return false; }
+  }
+
+  function finishFirstRun(destination = LIBRARY_HREF) {
+    try { firstRunStorage?.setItem(`sermon-bank-first-run:${state.account?.id}:${state.workspaceId}`, 'done'); } catch { /* still leave the welcome */ }
+    visit(destination);
+  }
+
+  function firstRunView(step) {
+    const button = (label, action, fn, primary = false) => h('button', {
+      type: 'button', class: `btn btn-touch${primary ? ' btn-primary' : ''}`, 'data-first-run-action': action, onclick: fn
+    }, label);
+    const go = next => visit(next === 'welcome' ? '#/welcome' : `#/welcome?step=${next}`);
+    let body;
+    if (step === 'welcome') {
+      body = [h('p', null, 'Set up your workspace by adding the locations where you preach.'),
+        h('div', { class: 'state-actions' }, button('Get started', 'start', () => go('places'), true), button('Skip for now', 'skip', () => finishFirstRun()))];
+    } else if (step === 'places') {
+      body = [h('p', null, 'Add the churches and other locations where you preach.'),
+        state.places.length ? h('ul', { class: 'first-run-places' }, ...state.places.map(place => h('li', null, place.display_name))) : h('p', { class: 'muted' }, 'No locations added yet.'),
+        h('div', { class: 'state-actions' }, button('Add location', 'add-location', () => openLocationDialog()), button('Continue', 'continue', () => go('next'), true), button('Skip for now', 'skip', () => finishFirstRun()))];
+    } else {
+      body = [h('p', null, 'Choose what to do next.'),
+        h('div', { class: 'state-actions' }, button('Add one sermon', 'sermon', () => {
+          try { firstRunStorage?.setItem(`sermon-bank-first-run:${state.account?.id}:${state.workspaceId}`, 'done'); } catch {}
+          replaceHash(LIBRARY_HREF); render(); openNewSermon();
+        }, true),
+          button('Import a CSV', 'import', () => finishFirstRun('#/settings/import')),
+          h('button', { type: 'button', class: 'btn btn-touch', disabled: true }, 'Connect Google Docs (coming soon)'),
+          button('Go to Library', 'skip', () => finishFirstRun()))];
+    }
+    return h('section', { class: 'first-run', 'data-first-run': step },
+      h('h1', { id: 'page-title', class: 'page-title', tabindex: '-1' }, step === 'welcome' ? 'Welcome to Sermon Bank' : step === 'places' ? 'Add locations' : 'Add your sermons'), ...body);
+  }
+
   function readyView(route) {
     if (route.name !== 'search') search = null;
     if (route.name !== 'all-sermons') allSermons = null;
@@ -916,6 +955,10 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     if (!(route.name === 'sermon' && route.tab === 'notes')) notes = null;
     if (!(route.name === 'settings' && route.section === 'layout')) state.layoutError = null;
 
+    if (route.name === 'welcome') {
+      if (!canEdit(state.role)) return emptyState({ title: 'Your workspace', body: 'Open the Library to see sermons.', actions: [h('a', { class: 'btn', href: LIBRARY_HREF }, 'Go to Library')] });
+      return firstRunView(route.step);
+    }
     if (route.name === 'sermon') return sermonView(route);
     detail = null;
     if (route.name === 'location') return locationView(route);
@@ -952,7 +995,8 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       addPreaching: () => openAddPreaching(),
       newSermon: () => openNewSermon(),
       newLocation: () => openLocationDialog(null, { openOnCreate: true }),
-      editLocation: target => openLocationDialog(target)
+      editLocation: target => openLocationDialog(target),
+      firstRunPlaces: () => visit('#/welcome?step=places')
     });
     // Floating latest-sermons card (editors get the + to log last weekend).
     const float = latestFloat({ state, today: today(), search: typeof window === 'undefined' ? '' : window.location.search, logWeekend: date => openAddPreaching({ date }) });
@@ -973,7 +1017,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     const legacy = legacyRedirect(getHash());
     if (legacy) redirect(legacy);
     const route = currentRoute();
-    const signature = `${route.name}|${route.id || ''}|${route.section || ''}|${route.tab || ''}`;
+    const signature = `${route.name}|${route.id || ''}|${route.section || ''}|${route.step || ''}|${route.tab || ''}`;
     // Leaving the page a modal was opened on (Back, a typed address) closes it, so it never floats over another view.
     if (lastSignature !== null && signature !== lastSignature) { closeOpenDialogs(); state.filterSheetOpen = false; }
     if (signature !== headerSignature) { renderHeader(); headerSignature = signature; }
