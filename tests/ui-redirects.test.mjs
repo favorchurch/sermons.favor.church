@@ -188,7 +188,7 @@ for (const [hash, role] of [[placePage(ids.place1), 'editor'], ['#/locations/' +
     assert.equal(dom.redirected.at(-1), placePage(survivor));
     assert.deepEqual(dom.pushed, [], 'no history entry');
     await until(() => pageOf(dom).length === 1 && heading(dom) === 'Main Campus', 'the survivor\'s page');
-    assert.match(textOf(dom.toast), /was merged/);
+    assert.match(textOf(dom.toast), /That location was merged\. Showing/);
     assert.match(textOf(dom.root), /Alpha Hope Sermon/, 'the merged place\'s preaching is on the survivor');
   }));
 }

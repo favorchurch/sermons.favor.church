@@ -114,8 +114,8 @@ export const lastPreachedText = row => (row.last_preached_on
   : (row.times_preached > 0 ? 'Date unknown' : 'No preachings yet'));
 export const timesPreachedText = row => `${row.times_preached}\u00d7`;
 export const preachedAgainText = entry => {
-  if (!entry.repreach) return null;
   const n = entry.preaching_number;
+  if (!entry.repreach || !Number.isInteger(n) || n < 1) return null;
   const suffix = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th');
   return `${n}${suffix} time preached`;
 };

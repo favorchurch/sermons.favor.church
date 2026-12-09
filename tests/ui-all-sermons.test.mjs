@@ -179,6 +179,48 @@ test('sort: each column and the Sort control order the rows, a second choice rev
   assert.equal(selected().value, 'scripture', 'the select shows the choice after it re-renders');
 }));
 
+test('the phone Sort and filter popover sorts, reverses, groups and includes archived through the same state as the desktop controls, and stays open', () => withFixture(async f => {
+  seed(f);
+  const dom = await mountApp(f, 'owner');
+  await ready(dom, 4);
+  const compactSort = key => byAttr(dom, 'data-compact-sort', key);
+  const details = () => one(dom.root, e => e.hasClass('all-compact-filter'));
+  const open = () => { details().setAttribute('open', ''); details().dispatch('toggle'); };
+  open();
+  assert.equal(compactSort('last_preached').getAttribute('aria-pressed'), 'true', 'the popover shows the applied sort');
+  compactSort('title').dispatch('click');
+  await until(() => lastCall(dom, 'all-sermons?')?.includes('sort=title') && rowTitles(dom).join() === TITLES([1, 2, 4, 3]).join(), 'Title A to Z from the popover');
+  assert.ok(details().hasAttribute('open'), 'the popover stays open after a choice, so several can be made in a row');
+  assert.equal(compactSort('title').getAttribute('aria-pressed'), 'true');
+  assert.equal(byAttr(dom, 'id', 'all-sermons-sort').value, 'title', 'the desktop select follows the popover');
+  assert.match(byAttr(dom, 'data-compact-direction', '').getAttribute('aria-label'), /^Sorted title, ascending\. Reverse the order/);
+  byAttr(dom, 'data-compact-direction', '').dispatch('click');
+  await until(() => rowTitles(dom).join() === TITLES([3, 4, 2, 1]).join(), 'the direction button reverses');
+  assert.match(lastCall(dom, 'all-sermons?'), /sort=title&dir=desc/);
+  byAttr(dom, 'data-compact-direction', '').dispatch('click');
+  await until(() => rowTitles(dom).join() === TITLES([1, 2, 4, 3]).join(), 'the direction button reverses back');
+  compactSort('title').dispatch('click');
+  await until(() => rowTitles(dom).join() === TITLES([3, 4, 2, 1]).join(), 'choosing the applied sort again flips it, as a column header does');
+  compactSort('title').dispatch('click');
+  await until(() => rowTitles(dom).join() === TITLES([1, 2, 4, 3]).join(), 'and flips it back');
+  const archived = byAttr(dom, 'id', 'all-compact-archived');
+  archived.checked = true;
+  archived.dispatch('change');
+  await ready(dom, 5);
+  assert.match(lastCall(dom, 'all-sermons?'), /archived=include/);
+  assert.ok(byAttr(dom, 'id', 'include-archived').hasAttribute('checked'), 'the desktop switch shows the same state');
+  assert.ok(details().hasAttribute('open'));
+  details().dispatch('keydown', { key: 'Escape' });
+  assert.ok(!details().hasAttribute('open'), 'Escape closes the popover');
+  open();
+  await clickTimeline(dom);
+  assert.equal(all(dom.root, e => e.hasAttribute('data-compact-direction')).length, 0, 'the timeline has no direction to reverse');
+  byAttr(dom, 'data-compact-grouping', 'month').dispatch('click');
+  await until(() => all(dom.root, e => e.hasAttribute('data-grouping-note')).some(note => /^Grouped by month\./.test(textOf(note))), 'the popover groups by month');
+  assert.deepEqual(pressedGrouping(dom), ['month']);
+  assert.equal(byAttr(dom, 'data-compact-grouping', 'month').getAttribute('aria-pressed'), 'true');
+}));
+
 test('a saved sort and view come back on the next load', () => withFixture(async f => {
   seed(f);
   const first = await mountApp(f, 'owner');
@@ -329,6 +371,7 @@ test('repeat preaching labels use English ordinal endings including teens', () =
     assert.equal(model.preachedAgainText({ repreach: true, preaching_number: number }), `${number}${suffix} time preached`);
   }
   assert.equal(model.preachedAgainText({ repreach: false, preaching_number: 1 }), null);
+  for (const bad of [undefined, null, 0, 'x']) assert.equal(model.preachedAgainText({ repreach: true, preaching_number: bad }), null, `no ordinal for ${bad}`);
 });
 
 test('the timeline has one entry per preaching, newest first, grouped by the default grouping, with repeat ordinals', () => withFixture(async f => {
@@ -588,5 +631,7 @@ test('phone and keyboard rules in the style sheets: 16px sort select, no hidden 
   assert.match(browse, /\.sort-controls \.select, html\[data-layout="c"\] \.sort-controls \.select \{ font-size: 16px/, 'Layouts A and C set 14px selects, so the phone rule must reach them');
   assert.match(browse, /\.btn\.icon-toggle, html\[data-layout="c"\] \.btn\.icon-toggle \{ padding: 0; \}/, 'A and C button padding would squeeze the arrow');
   assert.match(app, /\.grouping-note\[data-default\] \{ display: none; \}/, 'the default-grouping note folds away on a phone');
+  assert.match(app, /html\[data-layout\] \.all-compact-panel \.compact-sort-options \.btn\[aria-pressed="true"\] \{[^}]*border-color: var\(--accent-strong\)/, 'the applied sort is visibly marked in every layout');
+  assert.match(app, /\.all-compact-panel \{[^}]*top: calc\(100% \+ 4px\); left: 0;/, 'the button sits at the left, so the panel opens rightwards and stays on screen');
   assert.match(app, /html\[data-layout\] \.all-sermons \.all-toolbar \.filter-left \{[^}]*min-width: 0/, 'the shared max-content minimum would push the phone toolbar past 390px');
 });

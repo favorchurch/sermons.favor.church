@@ -240,7 +240,7 @@ test('aliases: an empty or too long alias is refused on the field and nothing is
   byAction(dialog, 'add-alias')[0].dispatch('click');
   assert.equal(aliasInput(dialog).getAttribute('aria-invalid'), 'true');
   assert.ok(!aliasError(dialog).hasAttribute('hidden'));
-  assert.match(textOf(aliasError(dialog)), /Enter another name/);
+  assert.match(textOf(aliasError(dialog)), /Enter another name for this location\./);
   aliasInput(dialog).value = 'x'.repeat(121);
   byAction(dialog, 'add-alias')[0].dispatch('click');
   assert.match(textOf(aliasError(dialog)), /120 characters or fewer/);

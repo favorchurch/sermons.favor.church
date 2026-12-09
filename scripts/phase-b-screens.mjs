@@ -60,6 +60,11 @@ try {
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
         await page.screenshot({path:`${root}/docs/qa/phase-b/import-review-owner-scrolled-${width}.png`, fullPage:true});
       }
+      if (name === 'all-sermons-list' && width === 390) {
+        await page.evaluate(() => { document.querySelector('.all-compact-filter summary')?.click(); window.scrollTo(0, 0); });
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+        await page.screenshot({path:`${root}/docs/qa/phase-b/all-sermons-sort-filter-${width}.png`});
+      }
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       console.log(`captured ${name} ${width}${overflow > 0 ? ` OVERFLOW +${overflow}px` : ''}`);
     }

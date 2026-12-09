@@ -110,6 +110,7 @@ test('phone review layout has labelled rows, readable pills and two-column summa
   assert.match(css, /\.check input \{ width: 24px; height: 24px/);
   // The table scrolls inside its panel, never the page: the grid children must be allowed to shrink.
   assert.match(css, /\.review > \* \{ min-width: 0; \}/);
+  assert.match(css, /@supports not \(field-sizing: content\) \{ #import-prompt \{ min-height: 14lh; \} \}/, 'browsers without field-sizing keep a tall prompt box');
   assert.match(css, /\.import-scroll \{ background: linear-gradient/, 'edge shadows show where the table has more to scroll to');
   assert.match(css, /\.import-filter \{ flex-wrap: nowrap; overflow-x: auto; \}/, 'the phone filter is one scrolling row');
   assert.match(css, /#import-prompt \{ max-height: 14lh/, 'the phone prompt does not push the upload below the fold');

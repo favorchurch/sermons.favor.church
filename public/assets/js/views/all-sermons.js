@@ -130,26 +130,42 @@ function toolbar(ctx, data, filterBar) {
         type: 'button', 'data-grouping': grouping, 'aria-pressed': String(applied === grouping), onclick: () => ctx.setGrouping(grouping)
       }, label)));
   }
+  // The phone popover is rebuilt with the page on every choice, so its open state is kept in the All Sermons state and
+  // each control carries a focus key ("sort-" keys are put back by the loader when focus falls to the page).
   const compactSort = state.view === 'list'
     ? h('div', { class: 'compact-sort-options', role: 'group', 'aria-label': 'Sort sermons' },
       ...LIST_SORTS.map(([value, label]) => h('button', {
-        type: 'button', class: 'btn', 'data-compact-sort': value, 'aria-label': `Sort by ${label}`, 'aria-pressed': String(state.sort === value),
-        onclick: () => ctx.setSort(nextSort({ sort: '', dir: '' }, value))
+        type: 'button', class: 'btn', 'data-compact-sort': value, 'data-focus-key': `sort-compact-${value}`, 'aria-label': `Sort by ${label}`, 'aria-pressed': String(state.sort === value),
+        onclick: () => ctx.setSort(nextSort({ sort: state.sort, dir: state.dir }, value))
       }, label)))
     : h('div', { class: 'compact-sort-options', role: 'group', 'aria-label': 'Group preachings by' },
       ...GROUPINGS.map(([value, label]) => h('button', {
-        type: 'button', class: 'btn', 'data-compact-grouping': value,
+        type: 'button', class: 'btn', 'data-compact-grouping': value, 'data-focus-key': `sort-compact-grouping-${value}`,
         'aria-pressed': String((data?.grouping ?? state.grouping) === value), onclick: () => ctx.setGrouping(value)
       }, label)));
-  const compact = h('details', { class: 'all-compact-filter' },
-    h('summary', { class: 'btn', 'data-action': 'sort-filter' }, 'Sort and filter'),
-    h('div', { class: 'all-compact-panel' }, compactSort,
-      h('button', { type: 'button', class: 'btn', 'data-compact-direction': '', onclick: () => ctx.setSort({ sort: state.sort, dir: state.dir === 'desc' ? 'asc' : 'desc' }) },
-        state.dir === 'desc' ? 'Newest / descending first' : 'Oldest / ascending first'),
-      archivedSwitch({ id: 'all-compact-archived', checked: ctx.includeArchived, onChange: on => ctx.setIncludeArchived(on) })));
+  const reverse = state.view === 'list'
+    ? h('button', {
+      type: 'button', class: 'btn', 'data-compact-direction': '', 'data-focus-key': 'sort-compact-direction',
+      'aria-label': `Sorted ${SORT_LABELS[state.sort].toLowerCase()}, ${state.dir === 'desc' ? 'descending' : 'ascending'}. Reverse the order`,
+      onclick: () => ctx.setSort({ sort: state.sort, dir: state.dir === 'desc' ? 'asc' : 'desc' })
+    }, 'Reverse order')
+    : null;
+  const summary = h('summary', { class: 'btn', 'data-action': 'sort-filter' }, 'Sort and filter');
+  const compact = h('details', {
+    class: 'all-compact-filter', open: state.compactOpen ? '' : null,
+    ontoggle: event => { state.compactOpen = event.target.hasAttribute('open'); },
+    onkeydown: event => {
+      if (event.key !== 'Escape' || !compact.hasAttribute('open')) return;
+      compact.removeAttribute('open');
+      state.compactOpen = false;
+      summary.focus();
+    }
+  },
+  summary,
+  h('div', { class: 'all-compact-panel' }, compactSort, reverse,
+    archivedSwitch({ id: 'all-compact-archived', checked: ctx.includeArchived, onChange: on => ctx.setIncludeArchived(on) })));
   return h('div', { class: 'all-toolbar' }, filterBar, viewSwitch,
     h('div', { class: 'all-desktop-controls' }, order, archivedSwitch({ checked: ctx.includeArchived, onChange: on => ctx.setIncludeArchived(on) })), compact);
-
 }
 
 /** The tags being filtered on, each with a way to take it off. With none, a line that says how to start. */
