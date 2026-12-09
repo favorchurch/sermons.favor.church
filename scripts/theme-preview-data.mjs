@@ -159,9 +159,6 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
     db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?,'exact')",
       [uuid(++eventSeq), workspaces[0].id, uuid(liveSermonNo), versionOf(liveSermonNo), placeId(place), date]);
   }
-  // Seeds and Soil (preached only at Riverbend Chapel) carries a Riverbend tag, so searching "riverbend" in the Library
-  // finds a location and a sermon at once. A place filter outside Asia still leaves no match for it.
-  db.execute('UPDATE sermons SET tags_json = ? WHERE workspace_id = ? AND title = ?', [JSON.stringify(['Riverbend']), workspaces[0].id, 'Seeds and Soil']);
   // Prototype fixture float-covered: a preaching on last weekend's Sunday (the Sunday before today), so the floating panel shows its covered state.
   if (lastWeekend) {
     const now = new Date(); const back = now.getDay() || 7;
@@ -179,4 +176,37 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
   db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,google_document_id,index_consent_by,index_consent_at,indexing_state) VALUES (?,?,?,'Original manuscript','google_doc',?,?,CURRENT_TIMESTAMP,'indexed')", [archivedVersion, workspaces[0].id, archivedId, 'preview-document-archived', owner.id]);
   db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,'2025-11-23','exact')",
     [uuid(++eventSeq), workspaces[0].id, archivedId, archivedVersion, placeId('Riverbend Chapel')]);
+  // Tags. Seeds and Soil (preached only at Riverbend Chapel) carries a Riverbend tag, so searching "riverbend" in the Library
+  // finds a location and a sermon at once. A place filter outside Asia still leaves no match for it. The rest give All Sermons
+  // tags to filter on: "grace" sits on five sermons (one of them the archived one), "trust" and "hope" on several, and two sermons
+  // share "grace" and "mercy". A hidden and a suggested tag are seeded too: neither shows on a row or satisfies a filter.
+  const tagIds = new Map();
+  const tagId = (workspaceId, name) => {
+    const key = workspaceId + name.toLowerCase();
+    if (!tagIds.has(key)) {
+      const id = `a2000000-0000-4000-8000-${String(tagIds.size + 1).padStart(12, '0')}`;
+      db.execute('INSERT INTO tags(id,workspace_id,name,name_key) VALUES (?,?,?,?)', [id, workspaceId, name, name.toLowerCase()]);
+      tagIds.set(key, id);
+    }
+    return tagIds.get(key);
+  };
+  for (const [sermonId, workspaceId, tags] of [
+    [uuid(1), workspaces[0].id, [['grace', 'manual'], ['sufficiency', 'accepted'], ['weakness', 'hidden'], ['peace', 'suggested']]],
+    [uuid(3), workspaces[0].id, [['trust', 'accepted'], ['hope', 'manual']]],
+    [uuid(4), workspaces[0].id, [['love', 'manual'], ['grace', 'accepted']]],
+    [uuid(5), workspaces[0].id, [['mercy', 'manual'], ['grace', 'accepted']]],
+    [uuid(6), workspaces[0].id, [['hope', 'manual'], ['waiting', 'accepted'], ['trust', 'accepted']]],
+    [uuid(7), workspaces[0].id, [['trust', 'manual'], ['waiting', 'accepted'], ['provision', 'manual']]],
+    [uuid(8), workspaces[0].id, [['Riverbend', 'manual'], ['faith', 'manual']]],
+    [uuid(9), workspaces[0].id, [['love', 'manual'], ['grace', 'accepted'], ['mercy', 'accepted']]],
+    [uuid(10), workspaces[0].id, [['waiting', 'manual'], ['hope', 'accepted']]],
+    [archivedId, workspaces[0].id, [['grace', 'manual'], ['trust', 'manual']]],
+    [uuid(11), workspaces[1].id, [['hope', 'manual']]],
+    [uuid(12), workspaces[1].id, [['identity', 'manual']]]
+  ]) {
+    tags.forEach(([name, status], position) => db.execute('INSERT INTO sermon_tags(workspace_id,sermon_id,tag_id,status,position) VALUES (?,?,?,?,?)',
+      [workspaceId, sermonId, tagId(workspaceId, name), status, position]));
+    db.execute('UPDATE sermons SET tags_json = ? WHERE workspace_id = ? AND id = ?',
+      [JSON.stringify(tags.filter(([, status]) => status === 'manual' || status === 'accepted').map(([name]) => name)), workspaceId, sermonId]);
+  }
 }

@@ -428,7 +428,10 @@ test('locationView and historyView persist separately, never inherit each other,
   dom.go('#/settings/layout');
   one(dom.root, e => e.getAttribute('data-action') === 'reset-views').dispatch('click');
   await settle();
-  assert.deepEqual((await accountPrefs(f, 'owner')).prefs, { locationView: 'covers', historyView: 'table' });
+  // Reset views also puts the All Sermons choices (view, sort, grouping) back to their defaults.
+  assert.deepEqual((await accountPrefs(f, 'owner')).prefs, {
+    locationView: 'covers', historyView: 'table', allSermonsView: 'list', allSermonsSort: 'last_preached:desc', allSermonsGrouping: 'default'
+  });
   dom.go('#/library');
   assert.equal(viewOf(dom), 'covers');
   dom.go(`#/locations/${ids.place1}`);

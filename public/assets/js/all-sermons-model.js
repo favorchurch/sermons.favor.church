@@ -1,0 +1,109 @@
+// Pure helpers for the All Sermons page (docs/all-sermons.md): sort choices, the saved view choices, grouping labels and
+// the text the list and timeline show. The server owns the data and the default grouping; nothing here recomputes them.
+import { MONTHS, formatWhenShort, plural } from './format.js';
+
+export const LIST_SORTS = [
+  ['last_preached', 'Last preached'], ['title', 'Title'], ['scripture', 'Scripture'], ['times_preached', 'Times preached'], ['created', 'Date added']
+];
+/** The direction a sort starts in, the same defaults the endpoint applies. */
+export const SORT_DEFAULT_DIR = { last_preached: 'desc', title: 'asc', scripture: 'asc', times_preached: 'desc', created: 'desc' };
+export const DEFAULT_SORT = { sort: 'last_preached', dir: 'desc' };
+export const SORT_CHOICES = LIST_SORTS.flatMap(([sort]) => ['asc', 'desc'].map(dir => `${sort}:${dir}`));
+export const GROUPINGS = [['year', 'Year'], ['month', 'Month'], ['week', 'Week']];
+export const VIEW_CHOICES = ['list', 'timeline'];
+/** A saved grouping of 'default' means "follow the workspace's size", the same word the endpoint takes. */
+export const GROUPING_CHOICES = ['default', ...GROUPINGS.map(([key]) => key)];
+/** Most tags one filter can combine: the endpoint refuses more than 20 distinct terms. */
+export const MAX_TAG_FILTERS = 20;
+
+/** A saved sort choice ("title:asc") as { sort, dir }, or the default when it is missing or not one of the allowed. */
+export function parseSortChoice(value) {
+  if (!SORT_CHOICES.includes(value)) return { ...DEFAULT_SORT };
+  const [sort, dir] = value.split(':');
+  return { sort, dir };
+}
+export const sortChoice = ({ sort, dir }) => `${sort}:${dir}`;
+
+/** What happens to the sort when a column or the Sort control picks `key`: the same key flips, a new one starts in its own direction. */
+export function nextSort(current, key) {
+  if (current.sort === key) return { sort: key, dir: current.dir === 'asc' ? 'desc' : 'asc' };
+  return { sort: key, dir: SORT_DEFAULT_DIR[key] };
+}
+
+/** The tag ids of a list of { id, name } tags as the repeated tag_id query parameter. */
+function addTags(params, tags) {
+  for (const tag of tags) params.append('tag_id', tag.id);
+}
+
+export function listQuery({ sort, dir, archived, tags }) {
+  const params = new URLSearchParams({ sort, dir, archived: archived ? 'include' : 'exclude' });
+  addTags(params, tags);
+  return params.toString();
+}
+
+export function timelineQuery({ grouping, archived, tags }) {
+  const params = new URLSearchParams({ dir: 'desc', grouping: grouping || 'default', archived: archived ? 'include' : 'exclude' });
+  addTags(params, tags);
+  return params.toString();
+}
+
+/** A group key from the endpoint (2025, 2025-06, 2025-W23) as a heading. */
+export function groupLabel(group, grouping) {
+  if (typeof group !== 'string') return null;
+  if (grouping === 'month') {
+    const [year, month] = group.split('-');
+    return MONTHS[Number(month) - 1] ? `${MONTHS[Number(month) - 1]} ${year}` : group;
+  }
+  if (grouping === 'week') {
+    const [year, week] = group.split('-W');
+    return week ? `Week ${Number(week)}, ${year}` : group;
+  }
+  return group;
+}
+
+/** The heading of an entry the endpoint could not place in a group: its date is not known that finely. */
+function ungroupedLabel(entry) {
+  if (!entry.preached_on || entry.date_precision === 'unknown') return 'Date unknown';
+  return entry.date_precision === 'year' ? 'Dated to the year only' : 'Dated to the month only';
+}
+
+/**
+ * The timeline as sections, in the order the endpoint sent the entries: a new section starts whenever the group changes,
+ * so entries that could not be grouped stay where their date puts them instead of being pulled together.
+ */
+export function timelineSections(entries, grouping) {
+  const sections = [];
+  for (const entry of entries) {
+    const key = entry.group ?? `ungrouped:${entry.preached_on && entry.date_precision !== 'unknown' ? entry.date_precision : 'unknown'}`;
+    const last = sections[sections.length - 1];
+    if (last && last.key === key) { last.entries.push(entry); continue; }
+    sections.push({ key, label: groupLabel(entry.group, grouping) ?? ungroupedLabel(entry), entries: [entry] });
+  }
+  return sections;
+}
+
+export const lastPreachedText = row => (row.last_preached_on ? formatWhenShort(row.last_preached_on, row.last_date_precision) : 'No preachings yet');
+export const timesPreachedText = row => `${row.times_preached}\u00d7`;
+export const preachedAgainText = entry => (entry.repreach ? `Preached again #${entry.preaching_number}` : null);
+
+/** "prayer" or "prayer and trust" or "prayer, trust and hope": the tags a filter names. */
+export function tagNames(tags) {
+  const names = tags.map(tag => tag.name);
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+export function listSummary(data, tags) {
+  const count = plural(data.total_sermons, 'sermon');
+  if (tags.length) return `${count} with ${tags.length === 1 ? 'the tag' : 'all of the tags'} ${tagNames(tags)}`;
+  return `${count} · ${plural(data.total_preachings, 'preaching')}`;
+}
+
+export function timelineSummary(data, tags) {
+  const count = plural(data.entries.length, 'preaching');
+  return tags.length ? `${count} of sermons with ${tags.length === 1 ? 'the tag' : 'all of the tags'} ${tagNames(tags)}, newest first` : `${count}, newest first`;
+}
+
+export function groupingNote(data, saved) {
+  const label = GROUPINGS.find(([key]) => key === data.grouping)?.[1].toLowerCase() ?? data.grouping;
+  return saved === 'default' ? `Grouped by ${label}, the default for ${plural(data.total_preachings, 'preaching')}.` : `Grouped by ${label}, your choice.`;
+}

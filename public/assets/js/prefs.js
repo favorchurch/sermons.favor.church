@@ -6,6 +6,7 @@ import { ApiError } from './api.js';
 import { isLayout, initLayout, applyLayout } from './layout.js';
 import { SCOPES, VIEWS } from './router.js';
 import { SORTS } from './library-model.js';
+import { GROUPING_CHOICES, SORT_CHOICES, VIEW_CHOICES } from './all-sermons-model.js';
 
 export const PREFS_KEY = 'sb_prefs';
 
@@ -21,6 +22,9 @@ const VALID = {
   archive: oneOf(['active', 'archived']),
   series: text(200),
   searchScope: oneOf(SCOPES.map(([key]) => key)),
+  allSermonsView: oneOf(VIEW_CHOICES),
+  allSermonsSort: oneOf(SORT_CHOICES),
+  allSermonsGrouping: oneOf(GROUPING_CHOICES),
   workspaceId: text(64)
 };
 const KEYS = Object.keys(VALID);

@@ -1,6 +1,7 @@
 // Workspace-scoped data access for the library UI. Everything goes through the same
 // authenticated API the server enforces; the UI never trusts its own role checks.
 import { emptyFallback } from './locations-model.js';
+import { listQuery, timelineQuery } from './all-sermons-model.js';
 
 const SERMON_PAGE = 100;
 const EVENT_PAGE = 1000;
@@ -78,6 +79,18 @@ export function createLibraryClient(api, workspaceId) {
         places: placeData.places,
         fallback: placeData.fallback
       };
+    },
+    /** One row per sermon (GET /all-sermons). A response without its list is an error, never an empty page. */
+    async loadAllSermons(query) {
+      const data = await api.get(`${base}/all-sermons?${listQuery(query)}`);
+      if (!Array.isArray(data?.sermons)) throw new IncompleteListError('sermons');
+      return data;
+    },
+    /** One entry per preaching (GET /all-sermons/timeline), newest first. */
+    async loadTimeline(query) {
+      const data = await api.get(`${base}/all-sermons/timeline?${timelineQuery(query)}`);
+      if (!Array.isArray(data?.entries)) throw new IncompleteListError('preachings');
+      return data;
     },
     getSermon: id => api.get(`${base}/sermons/${id}`),
     createSermon: input => api.post(`${base}/sermons`, typeof input === 'string' ? { title: input } : input),

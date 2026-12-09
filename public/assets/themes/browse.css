@@ -1560,3 +1560,77 @@ html[data-layout="a"] .place-tool .btn, html[data-layout="c"] .place-tool .btn {
 @media (max-width: 640px) {
   html[data-layout="a"] .place-tool .alias-form .input, html[data-layout="c"] .place-tool .alias-form .input { font-size: 16px; }
 }
+
+/* All Sermons: List, Timeline and tag chips in layouts A and C. */
+html[data-layout="a"] .all-toolbar .segmented button, html[data-layout="c"] .all-toolbar .segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+}
+html[data-layout="a"] .tag-hint, html[data-layout="c"] .tag-hint, html[data-layout="a"] .grouping-note, html[data-layout="c"] .grouping-note, html[data-layout="a"] .tag-bar-label, html[data-layout="c"] .tag-bar-label {
+  font-size: 13px;
+  color: var(--theme-muted);
+}
+/* The chip's text colour (accent-strong, white when chosen) comes from app.css: it is the same green as --theme-accent-strong. */
+html[data-layout="a"] .tag-chip, html[data-layout="c"] .tag-chip {
+  border-color: var(--browse-accent-border);
+  background: var(--theme-active);
+  font-size: 13px;
+  font-weight: 500;
+}
+html[data-layout="a"] .tag-chip:hover, html[data-layout="c"] .tag-chip:hover {
+  background: var(--browse-hover);
+  border-color: var(--theme-accent);
+}
+html[data-layout="a"] .tag-chip.is-active, html[data-layout="c"] .tag-chip.is-active {
+  background: var(--theme-accent);
+  border-color: var(--theme-accent);
+}
+html[data-layout="a"] .th-sort:hover, html[data-layout="c"] .th-sort:hover {
+  color: var(--theme-text);
+}
+html[data-layout="a"] .all-sermons-table .cell-title, html[data-layout="c"] .all-sermons-table .cell-title {
+  font-size: 15px;
+}
+html[data-layout="a"] .timeline, html[data-layout="c"] .timeline {
+  border-left-color: var(--theme-line);
+}
+html[data-layout="a"] .timeline-heading, html[data-layout="c"] .timeline-heading {
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: var(--theme-muted);
+}
+html[data-layout="a"] .timeline-entry, html[data-layout="c"] .timeline-entry {
+  background: var(--theme-paper);
+  border-color: var(--theme-line);
+  border-radius: 10px;
+}
+html[data-layout="a"] .timeline-entry:hover, html[data-layout="c"] .timeline-entry:hover {
+  border-color: var(--browse-edge);
+}
+html[data-layout="a"] .timeline-entry::before, html[data-layout="c"] .timeline-entry::before {
+  background: var(--theme-accent);
+  border-color: var(--theme-ground);
+}
+html[data-layout="a"] .timeline-when, html[data-layout="c"] .timeline-when, html[data-layout="a"] .timeline-meta, html[data-layout="c"] .timeline-meta {
+  font-size: 13px;
+  color: var(--theme-muted);
+}
+html[data-layout="a"] .preached-again, html[data-layout="c"] .preached-again {
+  color: var(--theme-accent-strong);
+}
+@media (max-width: 640px) {
+  html[data-layout="a"] .all-sermons-wrap, html[data-layout="c"] .all-sermons-wrap {
+    margin-left: -16px;
+    margin-right: -16px;
+    border-left: 0;
+    border-right: 0;
+    border-radius: 0;
+  }
+  html[data-layout="a"] .all-toolbar > .segmented, html[data-layout="c"] .all-toolbar > .segmented {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+}

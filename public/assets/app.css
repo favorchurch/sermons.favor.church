@@ -34,7 +34,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* Focus: always visible, never colour-only. */
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
-main:focus, #sermon-title:focus, #page-title:focus, .sheet-title:focus { outline: none; }
+main:focus, #sermon-title:focus, #page-title:focus, .sheet-title:focus, .tag-bar:focus, .tag-hint:focus { outline: none; }
 .skip-link { position: absolute; left: 12px; top: -60px; background: var(--ink); color: #fff; padding: 10px 14px; border-radius: 8px; z-index: 200; }
 .skip-link:focus { top: 12px; }
 
@@ -772,4 +772,63 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 @media (max-width: 640px) {
   .alias-form-row { flex-wrap: wrap; }
   .alias-form-row .input { flex-basis: 100%; font-size: 16px; }  .tool-body > .btn, .tool-body [data-action="preview"], .tool-body [data-action="merge-location"], .alias-form .btn { width: 100%; justify-content: center; }
+}
+
+/* All Sermons (#/all-sermons): List and Timeline, tag chips. Shared by every layout; layouts A and C restyle it in themes/browse.css. */
+.all-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: 0 0 12px; }
+.all-toolbar .segmented button { display: inline-flex; align-items: center; gap: 6px; height: 44px; }
+.all-toolbar .archived-switch { margin-left: auto; min-height: 44px; }
+.sort-controls { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sort-controls .select { min-width: 170px; min-height: 44px; }
+.icon-toggle { width: 44px; min-height: 44px; padding: 0; justify-content: center; flex: none; }
+.tag-hint, .grouping-note { color: var(--muted); font-size: 13.5px; margin: 0 0 12px; }
+.grouping-note .btn { margin-left: 4px; }
+.tag-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
+.tag-bar-label { color: var(--muted); font-size: 13.5px; }
+.tag-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+/* A tag is a small pill whose touch area reaches 44px: the ::after extends it 6px up and down without changing the layout. */
+.tag-chip { position: relative; display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); font-size: 13.5px; line-height: 1.2; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.tag-chip::after { content: ''; position: absolute; inset: -6px -2px; }
+.tag-chip:hover { border-color: var(--accent); }
+.tag-chip.is-active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tag-bar .tag-chip { min-height: 44px; padding: 0 14px; }
+.tag-x { margin-left: 8px; font-size: 16px; line-height: 1; }
+.tag-bar .tag-chip::after { inset: 0; }
+.all-sermons-table .cell-title { min-width: 180px; }
+.all-sermons-table thead th { padding: 0 14px; vertical-align: middle; }
+.all-sermons-table thead th { white-space: nowrap; }
+.th-sort { min-height: 44px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; text-align: left; }
+.th-sort:hover { color: var(--ink); }
+.all-sermons-table .cell-count { text-align: center; font-weight: 700; white-space: nowrap; }
+.all-sermons-table .cell-last { white-space: nowrap; }
+.location-line { display: block; }
+.timeline { margin: 0 0 0 8px; padding: 0 0 8px 22px; border-left: 2px solid var(--line); }
+.timeline-heading { margin: 22px 0 10px -16px; color: var(--muted); font-size: 13px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; font-variant-numeric: tabular-nums; }
+.timeline-group:first-child .timeline-heading { margin-top: 8px; }
+.timeline-entries { display: grid; gap: 10px; }
+.timeline-entry { position: relative; display: grid; gap: 3px; padding: 12px 14px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; min-width: 0; }
+.timeline-entry::before { content: ''; position: absolute; left: -31px; top: 18px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); border: 2px solid var(--background); }
+.timeline-when, .timeline-meta { margin: 0; color: var(--muted); font-size: 13.5px; }
+.timeline-title { margin: 0; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+.preached-again { color: var(--accent-strong); font-weight: 600; }
+.timeline-entry .tag-list { margin-top: 6px; }
+@media (max-width: 640px) {
+  .all-toolbar > .segmented { flex: 1 1 100%; }
+  .all-toolbar > .segmented button { flex: 1 1 0; justify-content: center; }
+  .sort-controls { flex: 1 1 auto; }
+  .sort-controls .select { flex: 1 1 auto; min-width: 0; font-size: 16px; }
+  .all-sermons-wrap { margin-left: -16px; margin-right: -16px; border-left: 0; border-right: 0; border-radius: 0; }
+  .all-sermons-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 12px; align-items: baseline; padding: 14px 12px; }
+  .all-sermons-table td::before { content: none; }
+  .all-sermons-table .cell-title, .all-sermons-table .cell-locations, .all-sermons-table .cell-tags { grid-column: 1 / -1; }
+  .all-sermons-table .cell-scripture { grid-column: 1; }
+  .all-sermons-table .cell-count, .all-sermons-table .cell-last { grid-row: 2; width: auto; padding: 3px 0; }
+  .all-sermons-table .cell-count { grid-column: 2; }
+  .all-sermons-table .cell-last { grid-column: 3; }
+  .all-sermons-table .cell-locations .location-line { display: inline; }
+  .all-sermons-table .cell-locations .location-line:not(:last-child)::after { content: ', '; }
+  .all-sermons-table .cell-tags { padding-top: 6px; }
+  .timeline { margin: 0 12px 0 20px; padding-left: 18px; }
+  .timeline-entry { padding: 12px; }
+  .timeline-entry::before { left: -27px; }
 }
