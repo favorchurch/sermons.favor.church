@@ -1,6 +1,6 @@
 # Phase B visual evidence
 
-Captions for every image are in [captions.md](captions.md). The staging deploy and its rollback target are in [staging.md](staging.md). Preview captures use fictional data from the theme preview at application head `795697c`, because staging sign-in cannot be automated (no synthetic staging account or session exists and `scripts/seed-staging.mjs` cannot create one). The splash "after" frames come from staging. No Favor Church pilot workspace was opened, seeded or changed.
+Captions for every image are in [captions.md](captions.md). The staging deploy and its rollback target are in [staging.md](staging.md). Preview captures use fictional data from the theme preview at application head `c0c677e`, because staging sign-in cannot be automated (no synthetic staging account or session exists and `scripts/seed-staging.mjs` cannot create one). The splash "after" frames come from staging. No Favor Church pilot workspace was opened, seeded or changed.
 
 These screenshots are held for Rico's own sign-off in his words (SO65). They are not approval to merge or deploy to production.
 
@@ -18,7 +18,7 @@ Every fix has a UI test (names in the test files noted) and no `src/**` file cha
 - **N8** The sign-off fixture note is plain prose. The markup-escaping test still runs against its own fixture and is not in any screen. **Known gap, not changed:** the snippet has no trailing "…" and can cut mid-word. That belongs to the server (T5 F1).
 - **N9** Timeline note: "Grouped by year." (no "default for N", no count). Test: `tests/ui-all-sermons.test.mjs`.
 - **N10** All Sermons List/Timeline is an icon switch with aria-labels, the same pattern as Library (rule 16).
-- **N11** All Sermons on a phone: sort, direction and Include archived fold into one "Sort and filter" popover with no native select (rule 15). The Sermons / Everything scope keeps word labels. Also fixed a 602 px page width on a phone (the shared max-content minimum on the filter row).
+- **N11** All Sermons on a phone: sort, direction and Include archived fold into one "Sort and filter" popover with no native select (rule 15). The popover stays open between choices, closes with Escape, marks the applied sort, and has no Reverse order button in Timeline. [all-sermons-sort-filter-390.png](all-sermons-sort-filter-390.png). The Sermons / Everything scope keeps word labels. Also fixed a 602 px page width on a phone (the shared max-content minimum on the filter row).
 - **N12** "Invited 2 times" and "Resend to give them 7 more days."
 - **N13** "5th time preached" (ordinals handle 11th to 13th).
 - **N14** The Trash "Archived" pill is the neutral pill.
@@ -53,6 +53,10 @@ An independent read-only reviewer inspected every Phase B image against DESIGN.m
 
 Before is the theme preview at main `852e122`; after is staging. Frames: before, after (peak), after-rest and after-reduced at 1280 and 390 px, copied to `~/.claude/skills/rico-mode/state/evidence/sermons-logo-splash/`. Captions are in captions.md.
 
+## Self-review (edge cases, test strength, platform)
+
+One round, three read-only lenses. Fixed with tests: the popover closed after every choice and lost focus; Reverse order showed in Timeline where it does nothing; its label read "Newest / descending first" for every sort; tapping the applied sort did not flip it; "undefinedth time preached" for a missing number; the popover opened off screen on the left. Tightened: toast, alias error and import-prompt fallback assertions. Not changed, low: popover does not close on an outside click (a focus-based close breaks Safari taps), the import scroll region is a tab stop at phone width, the capture script has fixed ports, staging URL and evidence paths because the brief fixes them.
+
 ## Checks
 
-`pnpm run types`, `pnpm run typecheck` and `pnpm run test:unit` (1021 tests, 0 failures). No `lint` or `build` script exists in package.json.
+`pnpm run types`, `pnpm run typecheck` and `pnpm run test:unit` (1022 tests, 0 failures). No `lint` or `build` script exists in package.json.
