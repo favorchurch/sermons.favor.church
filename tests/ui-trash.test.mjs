@@ -28,11 +28,12 @@ async function mountApp(f, actor, { hash = '' } = {}) {
   const fail = { on: null };
   const document = new FakeDocument();
   globalThis.document = document;
-  const dom = { document, root: document.make('main'), header: document.make('header'), announcer: document.make('div'), toast: document.make('div'), calls, fail };
+  const dom = { document, root: document.make('main'), header: document.make('header'), announcer: document.make('div'), toast: document.make('div'), calls, fail, pushes: [], redirects: [] };
   let current = hash;
   const app = createApp({
     api: realApi(f, actor, calls, fail), root: dom.root, headerRoot: dom.header, announcer: dom.announcer, toastRoot: dom.toast,
-    getHash: () => current, setHash: next => { current = next; app.render(); }, today: () => '2026-11-13', navigate: () => {}
+    getHash: () => current, setHash: next => { dom.pushes.push(next); current = next; app.render(); },
+    redirect: next => { dom.redirects.push(next); current = next; app.render(); }, today: () => '2026-11-13', navigate: () => {}
   });
   dom.go = next => { current = next; app.render(); };
   dom.hash = () => current;
@@ -113,6 +114,8 @@ test('delete: confirming moves the sermon to Trash, closes the window, returns t
     byAction(dialog, 'delete-sermon')[0].dispatch('click');
     byAction(dialog, 'confirm-delete')[0].dispatch('click');
     await until(() => noDialog(dom) && dom.hash().startsWith('#/library'), 'deleted and back in the Library');
+    assert.equal(dom.redirects.filter(h => h.startsWith('#/library')).length, 1, 'the Library replaces the sermon address');
+    assert.equal(dom.pushes.filter(h => h.startsWith('#/library')).length, 0, 'nothing is pushed, so Back never returns to the deleted sermon');
     assert.match(textOf(dom.toast), /Moved “Alpha Hope Sermon” to Trash/);
     assert.notEqual(f.db.query('SELECT deleted_at FROM sermons WHERE id = ?', [ids.sermon1])[0].deleted_at, null);
     assert.deepEqual(libraryTitles(dom), ['Second Sermon']);
@@ -164,6 +167,25 @@ test('delete: a refused delete shows a plain message in the window, keeps it ope
     assert.ok(!byAction(dialog, 'confirm-delete')[0].hasAttribute('disabled'));
     assert.ok(!byAction(dialog, 'submit')[0].hasAttribute('disabled'), 'Save changes is usable again');
     assert.equal(all(dom.document.body, e => e.getAttribute('aria-busy') === 'true').length, 0);
+  });
+});
+
+test('delete: a second click on the red confirm while the delete runs sends nothing more, and Save is off until it ends', async () => {
+  await withFixture(async f => {
+    addSermon(f, SERMON2_IN_W1, 'Second Sermon');
+    const dom = await mountApp(f, 'owner', { hash: sermonPage(ids.sermon1) });
+    const dialog = await openEditSermon(dom);
+    toggle(dialog, 'delete').dispatch('click');
+    byAction(dialog, 'delete-sermon')[0].dispatch('click');
+    byAction(dialog, 'confirm-delete')[0].dispatch('click');
+    assert.ok(byAction(dialog, 'submit')[0].hasAttribute('disabled'), 'Save changes is off while the delete runs');
+    assert.equal(one(dialog, e => e.tag === 'form').getAttribute('aria-busy'), 'true');
+    byAction(dialog, 'confirm-delete')[0].dispatch('click');
+    one(dialog, e => e.tag === 'form').dispatch('submit'); // Enter in a field must not save a sermon that is being deleted
+    await until(() => noDialog(dom), 'closed');
+    await settle();
+    assert.equal(dom.calls.filter(c => c.startsWith('DELETE ')).length, 1, 'one DELETE');
+    assert.ok(!dom.calls.some(c => c.startsWith('PATCH ') || c.startsWith('PUT ')), 'no save was sent for the sermon being deleted');
   });
 });
 

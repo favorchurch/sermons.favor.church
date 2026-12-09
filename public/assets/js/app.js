@@ -802,7 +802,8 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
           await refreshLibrary();
           if (closed) return; // the person already went elsewhere
           detail = null;
-          setHash(libraryHref(state.locationFilters));
+          // Replace, not push: Back from the Library must not return to the address of a sermon that is now in Trash.
+          redirect(libraryHref(state.locationFilters));
         } : null
       }),
       logPreaching: () => openAddPreaching({ placeId: route.loc || null, sermonId: sermon.id }),
