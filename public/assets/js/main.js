@@ -1,6 +1,6 @@
 import { createApi } from './api.js';
 import { createApp } from './app.js';
-import { localToday } from './format.js';
+import { manilaToday } from './add-preaching-model.js';
 import { createPrefs } from './prefs.js';
 import { applyRail, readRail } from './rail.js';
 
@@ -25,7 +25,7 @@ const app = createApp({
   // Rewrites the address without a hashchange: the page does not re-render under the person typing, and the old
   // address of a merged sermon is replaced so Back never returns to it (the app renders the survivor itself).
   replaceHash: hash => { history.replaceState(history.state, '', hash); },
-  today: () => localToday(),
+  today: () => manilaToday(),
   navigate: url => location.assign(url),
   scrollToTop: () => window.scrollTo(0, 0),
   initialLayout

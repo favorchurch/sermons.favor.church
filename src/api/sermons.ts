@@ -22,6 +22,17 @@ const LIST_COLUMNS = `s.id, s.title, s.series_name, s.tags_json, s.created_at, s
     AND v.source_type = 'pdf' AND v.r2_object_key IS NOT NULL AND v.indexing_state <> 'revoked') AS has_pdf`;
 const DETAIL_COLUMNS = LIST_COLUMNS + ', s.description';
 
+/** Only dates that were recorded count as "last preached": unknown dates never do. Ranks break a tie on the same day. */
+const CHOICE_COLUMNS = `${LIST_COLUMNS},
+  (SELECT COUNT(*) FROM preaching_events e WHERE e.workspace_id = s.workspace_id AND e.sermon_id = s.id) AS preach_count,
+  (SELECT json_object('date', x.preached_on, 'precision', x.date_precision, 'place_id', x.place_id) FROM (
+    SELECT e.preached_on, e.date_precision, e.place_id FROM preaching_events e
+    WHERE e.workspace_id = s.workspace_id AND e.sermon_id = s.id AND e.preached_on IS NOT NULL AND e.date_precision <> 'unknown'
+    ORDER BY e.preached_on DESC, CASE e.date_precision WHEN 'exact' THEN 3 WHEN 'needs_review' THEN 3 WHEN 'month' THEN 2 ELSE 1 END DESC, e.id
+    LIMIT 1) x) AS last_json`;
+
+type ChoiceRow = SermonRow & { preach_count: number; last_json: string | null };
+
 function sermonDto(row: SermonRow) {
   const { refs_json, tags_json, ...rest } = row;
   return { ...rest, has_pdf: Boolean(rest.has_pdf), scripture_references: JSON.parse(refs_json) as string[], tags: JSON.parse(tags_json) as string[] };
@@ -45,6 +56,29 @@ export async function listSermons(c: Ctx): Promise<Response> {
     ORDER BY s.created_at DESC, s.id DESC LIMIT ? OFFSET ?`)
     .bind(c.workspaceId, limit, offset).all<SermonRow>();
   return reply(200, { sermons: (rows.results || []).map(sermonDto), limit, offset });
+}
+
+/**
+ * GET /sermon-choices (any member). The one list every sermon chooser reads: Add preaching, Merge into and Docs & Privacy.
+ * Lean rows (no description, no versions) with what a chooser shows: Scripture, series, preaching count and the latest
+ * dated preaching. `archived` is exclude, include (default) or only; page with limit (max 500) and offset like /sermons.
+ */
+export async function listSermonChoices(c: Ctx): Promise<Response> {
+  const archived = c.url.searchParams.get('archived') ?? 'include';
+  if (!['exclude', 'include', 'only'].includes(archived)) throw new Invalid('archived');
+  const limit = intParam(c.url, 'limit', 500, 1, 500), offset = intParam(c.url, 'offset', 0, 0, 100000);
+  const filter = archived === 'exclude' ? ' AND s.archived_at IS NULL' : archived === 'only' ? ' AND s.archived_at IS NOT NULL' : '';
+  const rows = await c.env.DB.prepare(`SELECT ${CHOICE_COLUMNS} FROM sermons s
+    WHERE s.workspace_id = ? AND s.deleted_at IS NULL${filter}
+    ORDER BY s.created_at DESC, s.id DESC LIMIT ? OFFSET ?`)
+    .bind(c.workspaceId, limit, offset).all<ChoiceRow>();
+  const sermons = (rows.results || []).map(row => ({
+    id: row.id, title: row.title, series_name: row.series_name, tags: JSON.parse(row.tags_json) as string[],
+    scripture_references: JSON.parse(row.refs_json) as string[], archived_at: row.archived_at, created_at: row.created_at,
+    version_count: row.version_count ?? 0, preach_count: row.preach_count,
+    last: row.last_json ? JSON.parse(row.last_json) as { date: string; precision: string; place_id: string | null } : null
+  }));
+  return reply(200, { sermons, limit, offset });
 }
 
 /** The sermon as the API returns it, or null when it is missing or hidden (deleted or merged away). */

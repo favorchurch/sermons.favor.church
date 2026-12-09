@@ -107,6 +107,20 @@ function decodeCursor(raw: string | null): { name: string; id: string } | null {
 }
 
 /**
+ * GET /places/last-used (any member). The location this person last logged a preaching at in this workspace, as
+ * { place_id } or { place_id: null }. Read from their own audit trail of event.create, so it needs no stored setting,
+ * follows a merge to the surviving place and skips preachings with no location or whose place is gone.
+ */
+export async function lastUsedPlace(c: Ctx): Promise<Response> {
+  const row = await c.env.DB.prepare(`SELECT e.place_id FROM audit_events a
+    JOIN preaching_events e ON e.workspace_id = a.workspace_id AND e.id = a.target_id
+    JOIN places p ON p.workspace_id = e.workspace_id AND p.id = e.place_id
+    WHERE a.workspace_id = ? AND a.actor_account_id = ? AND a.action = 'event.create' AND a.target_type = 'preaching_event'
+    ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1`).bind(c.workspaceId, c.actorId).first<{ place_id: string }>();
+  return reply(200, { place_id: row?.place_id ?? null });
+}
+
+/**
  * GET /places. One page of the directory in (name, id) order, up to `limit` (default and maximum 500).
  * `next_cursor` is null on the last page; otherwise pass it back as `cursor` for the next one.
  * Callers that need every place must follow it until it is null.

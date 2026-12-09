@@ -10,13 +10,13 @@ export class ApiError extends Error {
 }
 
 export function createApi({ fetchImpl = (...args) => fetch(...args) } = {}) {
-  async function request(method, path, body, rawType) {
+  async function request(method, path, body, rawType, headers = {}) {
     let response;
     try {
       response = await fetchImpl(path, {
         method,
         credentials: 'same-origin',
-        headers: { accept: 'application/json', ...(body === undefined ? {} : { 'content-type': rawType || 'application/json' }) },
+        headers: { accept: 'application/json', ...(body === undefined ? {} : { 'content-type': rawType || 'application/json' }), ...headers },
         body: body === undefined ? undefined : rawType ? body : JSON.stringify(body)
       });
     } catch {
@@ -29,11 +29,12 @@ export function createApi({ fetchImpl = (...args) => fetch(...args) } = {}) {
   }
   return {
     get: path => request('GET', path),
-    post: (path, body) => request('POST', path, body ?? {}),
+    /** `headers` adds request headers, such as the Idempotency-Key that lets a retried POST return its first result. */
+    post: (path, body, { headers } = {}) => request('POST', path, body ?? {}, undefined, headers),
     patch: (path, body) => request('PATCH', path, body),
     delete: path => request('DELETE', path),
     /** Raw bytes (a File or ArrayBuffer), for PDF or thumbnail upload. */
-    postBinary: (path, body, contentType) => request('POST', path, body, contentType)
+    postBinary: (path, body, contentType, { headers } = {}) => request('POST', path, body, contentType, headers)
   };
 }
 
@@ -68,7 +69,14 @@ const CODE_TEXT = {
   invalid_layout: 'That layout option is not available.',
   target_archived: 'That sermon is archived. Restore it first, or choose another sermon to merge into.',
   sermon_changed: 'One of these sermons changed while you were working. Show what will change again, then confirm.',
-  sermon_merged: 'This sermon was already merged into another one. Open the sermon it was merged into.'
+  sermon_merged: 'This sermon was already merged into another one. Open the sermon it was merged into.',
+  google_notes_not_set_up: 'Google Docs and Drive notes are not set up for this workspace yet.',
+  too_many_notes: 'This preaching already has the most notes it can hold.',
+  idempotency_key_reused: 'This note was already used for a different upload. Remove it and add it again.',
+  not_a_docx: 'That file is not a Word (.docx) document.',
+  unreadable: 'That file could not be read.',
+  no_text: 'That file has no text to read.',
+  text_too_large: 'That file has too much text to keep.'
 };
 
 /** Plain-language message for an ApiError. Only the status and a known code ever shape the text. */
@@ -80,6 +88,7 @@ export function describeError(error) {
   if (Object.hasOwn(CODE_TEXT, code) && (status !== 400 || field === null)) return CODE_TEXT[code];
   if (status === 413) return CODE_TEXT.too_large;
   if (status === 415) return CODE_TEXT.not_a_pdf;
+  if (status === 422) return CODE_TEXT.unreadable;
   if (status === 403) return 'You don’t have permission to change this workspace.';
   if (status === 404) return 'That item no longer exists, or you don’t have access to it.';
   if (status === 400) {

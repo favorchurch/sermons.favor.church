@@ -190,6 +190,14 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .detail-titles h1 { font-family: var(--serif); font-weight: 500; font-size: clamp(28px, 4vw, 46px); letter-spacing: -1.3px; line-height: 1.1; overflow-wrap: anywhere; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 650; background: #ffffffb3; color: #26392c; border: 1px solid #ffffff80; overflow-wrap: anywhere; }
+/* The remove control is a 44x44px tap target. The small icon sits in a padded content box, and the negative margins cancel the chip's own
+   padding and border, so an owner's tag chip is exactly 44px tall and the button ends at the chip's edge. */
+:is(.chip, .chip-tag):has(> .chip-remove) { display: inline-flex; align-items: center; min-height: 44px; }
+.chip-remove { display: inline-flex; flex: none; align-items: center; justify-content: center; box-sizing: border-box; width: 44px; height: 44px; min-width: 44px; min-height: 44px; margin: -4px -9px -4px 2px; padding: 12px; border: 0; border-radius: 999px; background: transparent; background-clip: content-box; color: inherit; cursor: pointer; vertical-align: middle; }
+.chip-remove:hover, .chip-remove:focus-visible { background-color: #26392c26; }
+.chip-remove:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.scripture-edit { margin-top: 6px; }
+.notes-pending-error { display: block; color: #8a1c1c; font-size: 12.5px; overflow-wrap: anywhere; }
 .chip:not(.chip-ref) { font-weight: 500; border-style: dashed; border-color: #26392c80; }
 .detail-actions { display: flex; gap: 8px; flex-wrap: wrap; align-content: start; }
 .view-only { font-size: 12.5px; font-weight: 650; background: #ffffffb3; color: var(--ink); padding: 6px 12px; border-radius: 999px; align-self: start; }
@@ -440,6 +448,18 @@ body:has(.filter-sheet[open]) { overflow: hidden; }
 .crumb-link { display: inline-flex; align-items: center; gap: 4px; font-weight: 650; text-decoration: none; color: var(--accent-strong); padding: 4px 2px; }
 .crumb-link:hover { text-decoration: underline; }
 .crumb-sep { color: var(--muted); display: inline-flex; align-items: center; }
+/* Phone breadcrumb: the workspace and location names shrink with an ellipsis so the page label ("Sermon details") always fits on the one row. */
+@media (max-width: 720px) {
+  html[data-layout] .workspace-bar .workspace-crumb-nav > .crumb-link {
+    display: block;
+    flex: 0 1 auto;
+    min-width: 3.5em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 44px;
+  }
+}
 .history-groups { display: grid; gap: 16px; }
 .history-group { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 8px; }
 .history-group:first-child { border-top: 0; padding-top: 0; }

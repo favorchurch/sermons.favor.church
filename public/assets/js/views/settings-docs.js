@@ -145,6 +145,18 @@ function addPdfForm(ctx, sermon, reload) {
     h('div', { class: 'field' }, h('label', { for: fileId }, 'PDF file (up to 10 MB)'), filePicker(input, { prompt: 'Choose a PDF' }).node), button, message);
 }
 
+// Render runs often; the choices are fetched again only when the library list or the client changed.
+let choicesCache = { client: null, items: null, promise: null };
+function loadChoices(ctx) {
+  const { client, state } = ctx;
+  if (choicesCache.client !== client || choicesCache.items !== state.items) {
+    const promise = client.loadSermonChoices();
+    choicesCache = { client, items: state.items, promise };
+    promise.catch(() => { if (choicesCache.promise === promise) choicesCache = { client: null, items: null, promise: null }; });
+  }
+  return choicesCache.promise;
+}
+
 export function docsSection(ctx) {
   const { state, route } = ctx;
   const sermons = [...state.items].sort((a, b) => a.title.localeCompare(b.title));
@@ -155,7 +167,7 @@ export function docsSection(ctx) {
     id: 'docs-sermon',
     label: 'Sermon',
     placeholder: 'Search sermons by title…',
-    sermons,
+    sermons, // first paint only: replaced by the sermon-choices list below
     places: state.places || [],
     initialSermon: chosen,
     includeArchived: true,
@@ -167,6 +179,8 @@ export function docsSection(ctx) {
       ctx.setHash(hrefFor({ name: 'settings', section: 'docs', sermon: null }));
     }
   });
+  // The chooser's rows come from the workspace's sermon-choices endpoint; the library list only fills it until that arrives.
+  loadChoices(ctx).then(list => picker.updateSermons(list), () => {});
   if (!chosen) return sectionBox('docs-title', 'Docs & Privacy', lead, picker.wrapper, h('p', { class: 'muted' }, 'Choose a sermon to see its versions.'));
   const { node } = panel({
     label: 'versions',
