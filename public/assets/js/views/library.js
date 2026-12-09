@@ -404,17 +404,19 @@ export function libraryPage(ctx) {
 
     if (!shown.length) {
       if (allLocations.length === 0) {
-        results.replaceChildren(emptyState({
+        const blank = emptyState({
           title: 'No locations yet',
           body: editor
             ? 'Add a location or a sermon to start your preaching history.'
             : 'Nothing has been added to this workspace yet. Editors and owners can add locations and sermons.',
           // Left to right: Add location, then Add sermon. The DOM order is the visual order.
           actions: editor ? [
-            h('button', { type: 'button', class: 'btn btn-primary btn-touch', 'data-empty-action': 'add-location', onclick: () => ctx.firstRunPlaces() }, lineIcon('plus', 16), 'Add location'),
+            h('button', { type: 'button', class: 'btn btn-primary btn-touch', 'data-empty-action': 'add-location', onclick: () => ctx.newLocation() }, lineIcon('plus', 16), 'Add location'),
             h('button', { type: 'button', class: 'btn btn-touch', 'data-empty-action': 'add-sermon', onclick: () => ctx.newSermon() }, lineIcon('plus', 16), 'Add sermon')
           ] : []
-        }));
+        });
+        if (editor) blank.append(h('a', { href: '#/welcome?step=places', class: 'muted', 'data-action': 'first-run-setup' }, 'Set up your workspace'));
+        results.replaceChildren(blank);
       } else {
         results.replaceChildren(emptyState({
           title: filterLabels.length ? 'No locations match your filters' : 'No locations match your search',

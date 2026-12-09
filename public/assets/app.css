@@ -958,8 +958,8 @@ html[data-layout="c"] .search-page .search-options .segmented button { height: 4
   .tool-body .delete-confirm .btn { flex: 1 1 0; justify-content: center; }
 }
 
-.first-run { max-width: 680px; margin: 32px auto; padding: 24px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; }
+.first-run { max-width: 680px; margin: 32px auto; padding: 24px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); }
 .first-run p { line-height: 1.55; }
 .first-run .state-actions { justify-content: flex-start; }
 .first-run-places { padding-left: 24px; overflow-wrap: anywhere; }
-@media (max-width: 640px) { .first-run { margin: 12px 0; padding: 18px; } }
+@media (max-width: 640px) { .first-run { margin: 0; padding: 18px; } }

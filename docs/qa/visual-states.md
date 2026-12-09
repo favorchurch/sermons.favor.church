@@ -6,7 +6,7 @@ Every state the visual review needs for the location-first UI, in Office state-s
 
 ## How these were verified
 
-385 states, run against the theme preview at 1280x800 and 390x844 as described below. The first 373 include the 34 added by T5 under Search page scopes, snippets and quick-filter jump, and the 38 added by T6 under People & Access invitations, Trash and sermon delete (the sermon merge, merged-address and location-history states were also captured at 1440x900):
+391 states, run against the theme preview at 1280x800 and 390x844 as described below. The first 373 include the 34 added by T5 under Search page scopes, snippets and quick-filter jump, and the 38 added by T6 under People & Access invitations, Trash and sermon delete (the sermon merge, merged-address and location-history states were also captured at 1440x900):
 
 ```sh
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
@@ -47,7 +47,13 @@ first-run-welcome = navigate /?preview=blank&preview_layout=a&state=first-run-we
 first-run-places = navigate /?preview=first-run-places&preview_layout=a&state=first-run-places#/welcome?step=places ;; wait [data-first-run=places] -> expect [data-first-run=places]
 first-run-next = navigate /?preview=blank&preview_layout=a&state=first-run-next#/welcome?step=next ;; wait [data-first-run=next] -> expect [data-first-run=next]
 first-run-editor = navigate /?preview=blank-editor&preview_layout=a&state=first-run-editor#/welcome ;; wait [data-first-run=welcome] -> expect [data-first-run=welcome]
-first-run-viewer = navigate /?preview=blank-viewer&preview_layout=a&state=first-run-viewer#/welcome ;; wait .state-empty -> expect .state-empty
+first-run-viewer = navigate /?preview=blank-viewer&preview_layout=a&state=first-run-viewer#/welcome ;; wait [data-view=locations] -> expect [data-view=locations]
+first-run-places-empty = navigate /?preview=blank&preview_layout=a&state=first-run-places-empty#/welcome?step=places ;; wait [data-first-run=places] -> expect [data-first-run=places]
+first-run-places-dialog = navigate /?preview=first-run-places&preview_layout=a&state=first-run-places-dialog#/welcome?step=places ;; wait [data-first-run-action=add-location] ;; click [data-first-run-action=add-location] -> expect [data-dialog=new-location]
+library-blank = navigate /?preview=blank&preview_layout=a&state=library-blank#/library ;; wait [data-action=first-run-setup] -> expect [data-action=first-run-setup]
+first-run-welcome-original = navigate /?preview=blank&preview_layout=original&state=first-run-welcome-original#/welcome ;; wait [data-first-run=welcome] -> expect [data-first-run=welcome]
+first-run-next-c = navigate /?preview=blank&preview_layout=c&state=first-run-next-c#/welcome?step=next ;; wait [data-first-run=next] -> expect [data-first-run=next]
+first-run-new-sermon = navigate /?preview=blank&preview_layout=a&state=first-run-new-sermon#/welcome?step=next ;; wait [data-first-run-action=sermon] ;; click [data-first-run-action=sermon] -> expect [data-dialog=new-sermon]
 # Library: the location directory
 library-covers = navigate /?preview=default&preview_layout=a&state=library-covers#/library ;; wait [data-view-option=covers] ;; click [data-view-option=covers] -> expect .library-covers
 library-quick-rows = navigate /?preview=default&preview_layout=a&state=library-quick-rows#/library ;; wait [data-view-option=rows] ;; click [data-view-option=rows] -> expect .library-rows

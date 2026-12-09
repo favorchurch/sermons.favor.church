@@ -2574,7 +2574,7 @@ test('first run creates locations, offers next steps, and excludes Viewer', asyn
     }
     action('continue').dispatch('click');
     step('next');
-    assert.ok(textOf(dom.root).includes('Connect Google Docs (coming soon)'));
+    assert.ok(textOf(dom.root).includes('Google Docs import is coming soon.'));
     action('import').dispatch('click');
     assert.equal(dom.hash(), '#/settings/import');
     dom.go('#/welcome?step=next');
@@ -2586,9 +2586,11 @@ test('first run creates locations, offers next steps, and excludes Viewer', asyn
     assert.equal(dom.hash(), '#/library');
     clearWorkspace(f, ids.w1);
     const blank = await mountApp(f, 'editor', { hash: '#/library' });
-    one(blank.root, e => e.getAttribute('data-empty-action') === 'add-location').dispatch('click');
+    assert.equal(one(blank.root, e => e.getAttribute('data-action') === 'first-run-setup').getAttribute('href'), '#/welcome?step=places');
+    blank.go('#/welcome?step=places');
     one(blank.root, e => e.getAttribute('data-first-run') === 'places');
     const viewer = await mountApp(f, 'viewer', { hash: '#/welcome?step=places' });
+    assert.equal(viewer.hash(), '#/library');
     assert.equal(all(viewer.root, e => e.hasAttribute('data-first-run')).length, 0);
     assert.equal(all(viewer.root, e => e.hasAttribute('data-first-run-action')).length, 0);
   } finally { f.db.close(); }
