@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture, ids } from './helpers/library-fixture.mjs';
 
-// Place aliases: POST /places/:id/aliases and DELETE /places/:id/aliases?alias=. Synthetic data only.
+// Place aliases: POST /places/:id/aliases and POST /places/:id/aliases/remove. Synthetic data only.
 
 const uuid = n => `c4000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const P = (id, tail = '') => `/places/${id}${tail}`;
@@ -14,7 +14,7 @@ async function withFixture(run) {
 }
 const add = (f, alias, who = 'editor', place = ids.place1) => f.call('POST', f.w(P(place, '/aliases')), who, { alias });
 const remove = (f, alias, who = 'editor', place = ids.place1) =>
-  f.call('DELETE', f.w(P(place, '/aliases' + (alias === undefined ? '' : '?alias=' + encodeURIComponent(alias)))), who);
+  f.call('POST', f.w(P(place, '/aliases/remove')), who, alias === undefined ? {} : { alias });
 const aliasRows = f => f.db.query('SELECT workspace_id, place_id, alias FROM place_aliases ORDER BY alias').map(r => ({ ...r }));
 const otherPlace = f => f.db.execute('INSERT INTO places(id,workspace_id,display_name) VALUES (?,?,?)', [OTHER, ids.w1, 'Other Chapel']);
 
@@ -98,6 +98,9 @@ test('remove deletes the alias ignoring case, audits once, and frees the name; a
     assert.deepEqual(f.auditActions(), audits);
     assert.equal((await remove(f, undefined)).status, 400);
     assert.equal((await remove(f, '   ')).status, 400);
+    assert.equal((await f.call('POST', f.w(P(ids.place1, '/aliases/remove')), 'editor', { alias: 'Anchor', extra: 1 })).status, 400);
+    // The removal is a POST body: the old DELETE-with-query form has no route.
+    assert.equal((await f.call('DELETE', f.w(P(ids.place1, '/aliases?alias=Anchor')), 'editor')).status, 404);
     // The freed name can be used again, by a place or an alias.
     assert.equal((await add(f, 'Anchor', 'editor', OTHER)).status, 201);
   });
