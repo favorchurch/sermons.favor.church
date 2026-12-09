@@ -1109,6 +1109,33 @@ html[data-layout="a"] .panel-body > .muted[role="status"], html[data-layout="c"]
   50% { opacity: 0.6; }
 }
 
+/* T10 loading splash. The boot HTML (.splash) and the library loading state (.state-splash) are the same box: the logo
+   centred on the viewport. It is fixed, so nothing in the flow moves when the app replaces the boot screen, and it takes
+   no pointer events. The logo is the app icon (/assets/icon.svg); its colours are the icon's own. Every theme selector is
+   layout-scoped (ui-themes.test.mjs), so the rules name layouts A and C. */
+html[data-layout="a"] .splash, html[data-layout="c"] .splash,
+html[data-layout="a"] .state-splash, html[data-layout="c"] .state-splash {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  max-width: none;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+html[data-layout="a"] .splash-logo, html[data-layout="c"] .splash-logo { display: block; width: 64px; height: 64px; }
+@media (prefers-reduced-motion: no-preference) {
+  html[data-layout="a"] .splash-logo, html[data-layout="c"] .splash-logo { animation: splashPulse 2.4s ease-in-out infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-layout="a"] .splash-logo, html[data-layout="c"] .splash-logo { animation: none; }
+}
+@keyframes splashPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.05); }
+}
+
 /* Responsive: tablet */
 @media (max-width: 1120px) {
   html[data-layout="a"] .cards-grid, html[data-layout="c"] .cards-grid {
