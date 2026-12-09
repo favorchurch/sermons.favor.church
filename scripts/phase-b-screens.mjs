@@ -45,7 +45,7 @@ try {
         await new Promise(resolve => requestAnimationFrame(resolve));
       });
       await page.screenshot({path:`${root}/docs/qa/phase-b/${name}-${width}.png`, fullPage:!name.startsWith('place-tools-') && name !== 'delete-confirm' && name !== 'location-merge-preview'});
-      if (['place-tools-modal','place-tools-aliases-expanded','place-tools-merge-expanded','location-merge-preview'].includes(name)) {
+      if (name === 'place-tools-modal') {
         await page.evaluate(() => document.querySelector('[data-place-tools]')?.scrollTo(0, 100000));
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
         await page.screenshot({path:`${root}/docs/qa/phase-b/${name}-lower-${width}.png`});

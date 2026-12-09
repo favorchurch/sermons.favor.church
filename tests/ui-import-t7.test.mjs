@@ -77,8 +77,8 @@ test('review shows each match count and each row label and reason', async () => 
   assert.match(textOf(one(node, e => e.hasClass('import-counts'))), /Flagged: 0.*Permission confirmed: 0.*Approved: 0/);
   assert.match(textOf(one(node, e => e.hasClass('import-legend'))), /New:.*Matched:.*Duplicate:.*Error:/);
   assert.equal(all(node, e => e.hasClass('flags-empty')).length, 4);
-  assert.match(textOf(node), /New place/);
-  assert.match(textOf(node), /Existing sermon at this place/);
+  assert.match(textOf(node), /New location/);
+  assert.match(textOf(node), /Existing sermon at this location/);
   assert.match(textOf(node), /Already preached on this date/);
   assert.match(textOf(node), /Title required/);
 });
@@ -110,6 +110,11 @@ test('phone review layout has labelled rows, readable pills and two-column summa
   assert.match(css, /\.check input \{ width: 24px; height: 24px/);
   // The table scrolls inside its panel, never the page: the grid children must be allowed to shrink.
   assert.match(css, /\.review > \* \{ min-width: 0; \}/);
+  assert.match(css, /\.import-scroll \{ background: linear-gradient/, 'edge shadows show where the table has more to scroll to');
+  assert.match(css, /\.import-filter \{ flex-wrap: nowrap; overflow-x: auto; \}/, 'the phone filter is one scrolling row');
+  assert.match(css, /#import-prompt \{ max-height: 14lh/, 'the phone prompt does not push the upload below the fold');
+  const other = readFileSync(new URL('../public/assets/themes/other.css', import.meta.url), 'utf8');
+  assert.match(other, /\.search-page \.btn-sm:where\(:not\(\.layout-option\)\) \{ min-height: 44px;/, 'Open location on Search is a 44px target in Layouts A and C');
 });
 
 test('review filter is an accessible segmented control and selects rows without a native select', async () => {

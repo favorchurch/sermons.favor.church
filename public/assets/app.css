@@ -582,9 +582,12 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 .review-status:focus-visible { outline: 3px solid var(--focus); }
 .flag-list { display: flex; gap: 4px; flex-wrap: wrap; }
 .import-table td, .import-table th { font-size: 13.5px; }
-.import-table :is(th[data-label='Row'], td[data-label='Date'], td[data-label='Place']) { white-space: nowrap; overflow-wrap: normal; }
-.import-table td[data-label='Place'] { min-width: 10ch; }
-.import-table .check { min-width: 44px; min-height: 44px; justify-content: center; cursor: pointer; }
+.import-table :is(th[data-label='Row'], td[data-label='Date'], td[data-label='Location']) { white-space: nowrap; overflow-wrap: normal; }
+.import-table td[data-label='Location'] { min-width: 10ch; }
+.import-table .check { min-width: 44px; min-height: 44px; justify-content: center; align-items: flex-start; cursor: pointer; }
+/* A table wider than its panel scrolls inside the panel. The edge shadows show only where more is hidden. */
+.import-scroll { background: linear-gradient(to right, #fff 30%, #fff0), linear-gradient(to left, #fff 30%, #fff0) 100% 0, radial-gradient(farthest-side at 0 50%, #1d2f2224, #1d2f2200), radial-gradient(farthest-side at 100% 50%, #1d2f2224, #1d2f2200) 100% 0; background-repeat: no-repeat; background-size: 40px 100%, 40px 100%, 14px 100%, 14px 100%; background-attachment: local, local, scroll, scroll; }
+.import-scroll:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 @media (min-width: 721px) {
   .import-table thead th { white-space: nowrap; }
   .import-table td[data-label='Sermon'] { min-width: 16ch; }
@@ -611,7 +614,10 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
   .import-summary [data-count='total'] { grid-column: 1 / -1; }
   .import-table th[data-label='Row']::before { content: 'Row: '; color: var(--muted); }
   .import-table td.flags-empty { display: none; }
-  .import-table td[data-label='Place'] { overflow-x: auto; }
+  .import-filter { flex-wrap: nowrap; overflow-x: auto; }
+  .import-filter button { flex: none; white-space: nowrap; }
+  #import-prompt { max-height: 14lh; overflow-y: auto; }
+  .import-table td[data-label='Location'] { overflow-x: auto; }
   /* Compact single-row icon top bar on phones. */
   .header-inner { gap: 6px; padding: 8px 12px; min-height: 0; flex-wrap: wrap; }
   /* The workspace and sign-out controls drop to a second row instead of pushing the page wider than the screen. */

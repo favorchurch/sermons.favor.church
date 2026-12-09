@@ -182,7 +182,7 @@ function reviewPanel(ctx, batchId) {
       h('th', { scope: 'row', 'data-label': 'Row' }, String(row.source_row)),
       h('td', { 'data-label': 'Sermon' }, row.proposed_title || h('span', { class: 'muted' }, 'No title')),
       h('td', { 'data-label': 'Date' }, row.proposed_date ? formatDay(row.proposed_date) : h('span', { class: 'muted' }, 'No date')),
-      h('td', { 'data-label': 'Place' }, row.proposed_place || h('span', { class: 'muted' }, 'No place')),
+      h('td', { 'data-label': 'Location' }, row.proposed_place || h('span', { class: 'muted' }, 'No location')),
       h('td', { 'data-label': 'Match' }, h('span', { 'data-match': row.match, class: `pill ${row.match === 'duplicate' ? 'pill-warn' : row.match === 'error' ? 'pill-bad pill-danger' : 'pill-neutral'}` }, MATCH_LABELS[row.match] || 'Unknown'),
         MATCH_REASONS[row.match_reason] ? h('p', { class: 'hint' }, MATCH_REASONS[row.match_reason]) : null),
       h('td', { 'data-label': 'Flags', class: row.flags?.length ? null : 'flags-empty' }, h('ul', { class: 'flag-list' }, ...(row.flags || []).map(flag => h('li', { class: 'pill pill-warn', 'data-flag': flag }, flagLabel(flag))))),
@@ -213,11 +213,11 @@ function reviewPanel(ctx, batchId) {
     mount(tableBox,
       h('p', { class: 'result-count' }, `${plural(page.total, 'row')}${view.filter === 'all' ? '' : ' match this filter'}`),
       page.total
-        ? h('div', { class: 'table-wrap' }, h('table', { class: 'sermon-table import-table' },
+        ? h('div', { class: 'table-wrap import-scroll', role: 'region', 'aria-label': 'Rows staged for review', tabindex: '0' }, h('table', { class: 'sermon-table import-table' },
           h('caption', { class: 'sr-only' }, 'Rows staged for review'),
           h('thead', null, h('tr', null,
             h('th', { scope: 'col' }, h('label', { class: 'check' }, allBox)),
-            ...['Row', 'Sermon', 'Date', 'Place', 'Match', 'Flags', 'Status', 'Actions'].map(label => h('th', { scope: 'col' }, label)))),
+            ...['Row', 'Sermon', 'Date', 'Location', 'Match', 'Flags', 'Status', 'Actions'].map(label => h('th', { scope: 'col' }, label)))),
           h('tbody', null, ...body)))
         : h('p', { class: 'muted' }, 'No rows to show.'),
       page.pages > 1 ? h('div', { class: 'pager' },
