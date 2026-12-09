@@ -547,8 +547,9 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   }
 
   /**
-   * A place page's place when it is not in the loaded list: the API answers a merged-away id with its survivor (the
-   * address is replaced by the survivor's), a place another person just added (the list is fetched again) or not found.
+   * A place page's place when it is not in the loaded list: the API answers a merged-away id with 200 {merged_into: the
+   * survivor} (the address is replaced by the survivor's, here, not by following a redirect), a place another person just
+   * added (the list is fetched again) or not found.
    */
   async function resolvePlace(id) {
     const lookup = { id, phase: 'loading' };
@@ -558,11 +559,13 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       if (placeLookup !== lookup) return;
       await refreshLibrary();
       if (placeLookup !== lookup) return;
-      if (found?.id && found.id !== id) {
+      const survivorId = typeof found?.merged_into === 'string' ? found.merged_into : found?.merged_into?.id;
+      if (survivorId && survivorId !== id) {
         placeLookup = null;
         if (currentRoute().id === id) {
-          toast(`That place was merged. Showing “${found.display_name}”.`);
-          redirect(locationHref(found.id));
+          const survivor = state.places.find(p => p.id === survivorId);
+          toast(survivor ? `That place was merged. Showing “${survivor.display_name}”.` : 'That place was merged.');
+          redirect(locationHref(survivorId));
         }
       } else if (state.places.some(p => p.id === id)) placeLookup = null;
       else lookup.phase = 'missing';
