@@ -50,11 +50,9 @@ test('the boot HTML shows the logo in a status splash with a visually hidden lab
   const open = html.indexOf('<div class="splash-status" role="status">');
   assert.ok(open > box, 'the splash carries role=status inside the box');
   const inside = html.slice(open, html.indexOf('</div>', open));
-  assert.match(inside, /<img class="splash-logo" src="\/assets\/icon\.svg" width="64" height="64" alt="">/, 'the status region holds the decorative logo');
-  assert.doesNotMatch(inside, /Loading/, 'the status region holds no text, so the label is not read a second time');
-  const label = html.indexOf('<p class="sr-only">Loading your library&hellip;</p>');
-  assert.ok(label > box && label < html.indexOf('<noscript>'), 'the visually hidden label sits inside the splash box');
-  assert.ok(label < open || label > html.indexOf('</div>', open), 'the label is outside the status region');
+  assert.match(inside, /<p class="sr-only">Loading your library&hellip;<\/p>/, 'the status region holds the visually hidden label');
+  assert.match(inside, /<img class="splash-logo" src="\/assets\/icon\.svg" width="64" height="64" alt="">/, 'and the decorative logo');
+  assert.equal(html.split('Loading your library').length - 1, 1, 'the label appears once in the boot HTML');
   assert.doesNotMatch(html, /<p class="boot" role="status">/, 'the text-only line is gone (the noscript message stays text)');
   assert.match(html, /<link rel="stylesheet" href="\/assets\/themes\/browse\.css">/, 'the splash styles load with the page');
   assert.ok(html.indexOf('class="splash"') > html.indexOf('<main'), 'the splash sits in main, where the app renders');
@@ -71,13 +69,12 @@ test('the library and boot loading state is the logo splash: heading kept, no sk
       const screen = one(page, n => n.hasClass('state-splash'));
       assert.ok(screen.hasClass('state-loading'), 'the loading hook QA12 and the app rely on');
       assert.equal(screen.getAttribute('aria-busy'), 'true');
-      assert.equal(screen.getAttribute('role'), null, 'the loading section has no role (QA12); the role=status is on the logo inside it');
+      assert.equal(screen.getAttribute('role'), null, 'the loading section has no role (QA12); the role=status region is inside it');
       const status = one(screen, n => n.getAttribute('role') === 'status', 'the splash carries role=status');
-      assert.equal(textOf(status), '', 'the status region holds the logo only, so it adds no second reading of the label');
-      assert.equal(all(status, n => n.hasClass('sr-only')).length, 0, 'the visually hidden label is not inside the status region');
+      assert.equal(textOf(one(status, n => n.hasClass('sr-only'))), 'Loading your library…', 'the status region holds the visually hidden label');
       assert.equal(one(status, n => n.hasClass('splash-logo')).getAttribute('alt'), '', 'the logo is decorative');
       assert.equal(screen.getAttribute('aria-live'), null);
-      assert.equal(textOf(one(screen, n => n.hasClass('sr-only'))), 'Loading your library…');
+      assert.equal(all(screen, n => n.hasClass('sr-only')).length, 1, 'one visually hidden label in the splash');
       const logo = one(screen, n => n.hasClass('splash-logo'));
       assert.equal(logo.tag, 'img');
       assert.equal(logo.getAttribute('src'), '/assets/icon.svg');
@@ -131,12 +128,12 @@ test('the app shows the splash while the library loads, and the label is announc
     assert.equal(one(screen, n => n.hasClass('splash-logo')).getAttribute('src'), '/assets/icon.svg');
     assert.equal(screen.getAttribute('role'), null, 'the loading section has no role (QA12)');
     const region = one(screen, n => n.getAttribute('role') === 'status', 'the rendered splash carries role=status');
-    assert.equal(textOf(region), '', 'the rendered status region holds no text');
+    assert.equal(textOf(region), 'Loading your library…', 'the rendered status region holds the label');
     assert.equal(textOf(announcer), 'Loading your library…');
     app.render();
     assert.equal(textOf(announcer), 'Loading your library…', 'a re-render while loading does not announce again');
-    const repeated = all(main, n => n.getAttribute('role') === 'status' && /Loading your library/.test(textOf(n)));
-    assert.equal(repeated.length, 0, 'no status region on the page repeats the label, before or after a re-render');
+    const labelled = all(main, n => n.getAttribute('role') === 'status' && /Loading your library/.test(textOf(n)));
+    assert.equal(labelled.length, 1, 'after a re-render the page has one labelled status region, not one per render');
   } finally { delete globalThis.document; }
 });
 

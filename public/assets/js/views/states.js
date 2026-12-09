@@ -33,12 +33,13 @@ export function loadingState(label = 'Loading…', title = null, { splash = fals
 
 // The library and boot loading state: the logo centred on the viewport in place of the skeleton. It is the same box as
 // the boot HTML's .splash (index.html), so the logo does not move when the app replaces the boot screen. A heading keeps
-// its place above it, as on the other loading pages. The label is read once, through #announcer (QA12). The status
-// region holds only the logo: text inserted into a status region can be read again on top of #announcer.
+// its place above it, as on the other loading pages. The section has no role (QA12). The role=status region inside it
+// holds the visually hidden label and the logo (F4). #announcer also sets the label once, so a screen reader may read it
+// from both (T10.md, C11).
 function splashState(label, title) {
   const screen = h('section', { class: 'state state-loading state-splash', 'aria-busy': 'true' },
-    h('p', { class: 'sr-only' }, label),
     h('div', { class: 'splash-status', role: 'status' },
+      h('p', { class: 'sr-only' }, label),
       h('img', { class: 'splash-logo', src: '/assets/icon.svg', alt: '', width: 64, height: 64 })));
   if (!title) return screen;
   return h('div', { class: isThemed() ? 'browse-page loading-page' : 'loading-page' }, loadingHeading(title), screen);
