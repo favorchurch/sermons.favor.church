@@ -263,6 +263,7 @@ test('trash: Restore returns the sermon to the Library with its tags, preachings
     const dom = await mountApp(f, 'owner', { hash: '#/settings/trash' });
     await until(() => trashRows(dom).length === 1, 'row');
     assert.deepEqual(libraryTitles(dom), ['Second Sermon'], 'not in the Library while in Trash');
+    assert.match(textOf(trashRows(dom)[0]), /Deleted Dec 2, 2026Restore$/, 'no audit row, so no "by" and never "by undefined"');
     byAction(trashRows(dom)[0], 'restore')[0].dispatch('click');
     await until(() => all(dom.root, e => e.hasAttribute('data-trash-empty')).length === 1, 'Trash is empty again');
     assert.match(textOf(dom.toast), /Restored “Alpha Hope Sermon” to the Library\.$/);
