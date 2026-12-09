@@ -515,6 +515,68 @@ test('the worker installs the real hand-off and runs the sweep on its cron trigg
   });
 });
 
+// ---- generated tags live in the tag model ------------------------------------------------------------------------
+
+const tagRows = f => f.db.query("SELECT t.name, st.status FROM sermon_tags st JOIN tags t ON t.id = st.tag_id WHERE st.sermon_id = ? ORDER BY st.position", [SERMON]).map(r => r.name + ':' + r.status);
+
+test('generated tags are accepted rows of the tag model, with the tags_json cache following', async () => {
+  await withFixture(async f => {
+    await f.upload(NOTE);
+    await sweepNoteJobs(f.env);
+    const rows = tagRows(f);
+    assert.ok(rows.includes('covenant:accepted') && rows.every(r => r.endsWith(':accepted')), rows.join());
+    assert.deepEqual(f.sermon().tags, rows.map(r => r.split(':')[0]), 'cache lists the active tags in position order');
+    assert.equal(f.db.query("SELECT COUNT(*) AS n FROM sermon_generated_metadata WHERE kind = 'tag' AND state = 'applied'")[0].n, rows.length);
+    assert.deepEqual(await sweepNoteJobs(f.env), { done: 0, failed: 0, skipped: 0, gone: 0, busy: 0 });
+    await f.upload(NOTE);
+    await sweepNoteJobs(f.env);
+    assert.deepEqual(tagRows(f), rows, 'a second note with the same text changes nothing');
+  });
+});
+
+test('a tag the owner removed or dismissed in the tag model is never generated back, even with no marker', async () => {
+  await withFixture(async f => {
+    for (const [name, status] of [['covenant', 'removed'], ['faithfulness', 'hidden']]) {
+      f.db.execute('INSERT INTO tags(id, workspace_id, name, name_key) VALUES (?, ?, ?, ?)', ['t-' + name, ids.w1, name, name]);
+      f.db.execute('INSERT INTO sermon_tags(workspace_id, sermon_id, tag_id, status, position) VALUES (?, ?, ?, ?, 0)', [ids.w1, SERMON, 't-' + name, status]);
+    }
+    await f.upload(NOTE);
+    await sweepNoteJobs(f.env);
+    const rows = tagRows(f);
+    assert.ok(rows.includes('covenant:removed') && rows.includes('faithfulness:hidden'), rows.join());
+    assert.ok(!f.sermon().tags.includes('covenant') && !f.sermon().tags.includes('faithfulness'));
+    assert.ok(f.sermon().tags.length > 0, 'other generated tags are still applied');
+  });
+});
+
+test('a stored suggestion the job generates becomes accepted, and the owner removing it later sticks', async () => {
+  await withFixture(async f => {
+    f.db.execute("INSERT INTO tags(id, workspace_id, name, name_key) VALUES ('t-cov', ?, 'Covenant', 'covenant')", [ids.w1]);
+    f.db.execute("INSERT INTO sermon_tags(workspace_id, sermon_id, tag_id, status, position) VALUES (?, ?, 't-cov', 'suggested', 0)", [ids.w1, SERMON]);
+    await f.upload(NOTE);
+    await sweepNoteJobs(f.env);
+    assert.ok(tagRows(f).includes('Covenant:accepted'), tagRows(f).join());
+    // The owner takes it off through the sermon page (the tag model keeps the row as removed).
+    const kept = f.sermon().tags.filter(tag => tag !== 'Covenant');
+    assert.equal((await f.owner({ tags: kept })).status, 200);
+    assert.ok(tagRows(f).includes('Covenant:removed'));
+    await f.upload(NOTE + '\nCovenant covenant covenant.');
+    await sweepNoteJobs(f.env);
+    assert.ok(tagRows(f).includes('Covenant:removed') && !f.sermon().tags.includes('Covenant'));
+    assert.equal(f.db.query("SELECT state FROM sermon_generated_metadata WHERE kind = 'tag' AND value = 'covenant'")[0].state, 'removed');
+  });
+});
+
+test('generated tags respect the 20 tag limit of the tag model', async () => {
+  await withFixture(async f => {
+    await f.owner({ tags: Array.from({ length: 19 }, (_, i) => 'tag' + i) });
+    await f.upload(NOTE);
+    await sweepNoteJobs(f.env);
+    assert.equal(f.sermon().tags.length, 20, 'one generated tag fits, the rest do not');
+    assert.equal(f.db.query("SELECT COUNT(*) AS n FROM sermon_tags WHERE sermon_id = ? AND status IN ('manual', 'accepted')", [SERMON])[0].n, 20);
+  });
+});
+
 // ---- races, failures and recovery -------------------------------------------------------------------------------
 
 const SERMON_B = 'c0000000-0000-4000-8000-0000000000b1';
@@ -539,6 +601,12 @@ test('an owner edit between the read and the write is respected by the write its
     const tags = Array.from({ length: 19 }, (_, i) => 'tag' + i).concat('HOPE');
     const refs = Array.from({ length: 20 }, (_, i) => 'Psalms ' + (i + 100));
     await applyWithRace(f, () => {
+      f.db.execute('DELETE FROM sermon_tags WHERE sermon_id = ?', [SERMON]);
+      tags.forEach((name, i) => {
+        f.db.execute('INSERT OR IGNORE INTO tags(id, workspace_id, name, name_key) VALUES (?, ?, ?, ?)', ['t' + i, ids.w1, name, name.toLowerCase()]);
+        f.db.execute("INSERT INTO sermon_tags(workspace_id, sermon_id, tag_id, status, position) SELECT ?, ?, id, 'manual', ? FROM tags WHERE workspace_id = ? AND name_key = ?",
+          [ids.w1, SERMON, i, ids.w1, name.toLowerCase()]);
+      });
       f.db.execute('UPDATE sermons SET tags_json = ? WHERE id = ?', [JSON.stringify(tags), SERMON]);
       f.db.execute('DELETE FROM sermon_scripture_refs WHERE sermon_id = ?', [SERMON]);
       refs.forEach((text, i) => f.db.execute('INSERT INTO sermon_scripture_refs(workspace_id, sermon_id, position, reference_text) VALUES (?, ?, ?, ?)', [ids.w1, SERMON, i, text]));
@@ -551,6 +619,19 @@ test('an owner edit between the read and the write is respected by the write its
       { tags: ['hope'], references: [ref('Romans', 8, 28)] });
     assert.deepEqual(f.sermon(), { tags: [], refs: ['John 3:16'], passage: 'John 3:16' }, 'nothing written to a sermon deleted meanwhile');
   });
+});
+
+test('a tag the owner removes or dismisses between the read and the write is not generated back', async () => {
+  for (const status of ['removed', 'hidden']) {
+    await withFixture(async f => {
+      await applyWithRace(f, () => {
+        f.db.execute("INSERT INTO tags(id, workspace_id, name, name_key) VALUES ('t-hope', ?, 'hope', 'hope')", [ids.w1]);
+        f.db.execute('INSERT INTO sermon_tags(workspace_id, sermon_id, tag_id, status, position) VALUES (?, ?, ?, ?, 0)', [ids.w1, SERMON, 't-hope', status]);
+      }, { tags: ['hope', 'grace'] });
+      assert.deepEqual(f.sermon().tags, ['grace'], status);
+      assert.deepEqual(tagRows(f).sort(), ['grace:accepted', 'hope:' + status]);
+    });
+  }
 });
 
 test('an old run that finishes after its job was taken over cannot overwrite the newer result', async () => {

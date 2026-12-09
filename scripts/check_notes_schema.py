@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Verify migration 0012 (preaching_notes): the PDF backfill, its guards and that the source column is kept."""
+"""Verify migration 0017 (preaching_notes): the PDF backfill, its guards and that the source column is kept."""
 import sqlite3
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
 migrations = sorted((root / 'migrations').glob('*.sql'))
-target = root / 'migrations' / '0012_preaching_notes.sql'
-assert target in migrations, '0012_preaching_notes.sql is missing'
+target = root / 'migrations' / '0017_preaching_notes.sql'
+assert target in migrations, '0017_preaching_notes.sql is missing'
 
 c = sqlite3.connect(':memory:')
 c.execute('PRAGMA foreign_keys=ON')
@@ -14,7 +14,7 @@ for path in migrations:
     if path.name < target.name:
         c.executescript(path.read_text())
 
-# Data that exists before 0012: a PDF version used by two preachings, a PDF with no stored file, a link version.
+# Data that exists before 0017: a PDF version used by two preachings, a PDF with no stored file, a link version.
 c.execute("INSERT INTO user_accounts(id,email_normalized,display_name) VALUES('u1','a@example.test','A')")
 c.execute("INSERT INTO workspaces(id,name,owner_account_id) VALUES('w1','One','u1'),('w2','Two','u1')")
 c.execute("INSERT INTO sermons(id,workspace_id,title) VALUES('s1','w1','S1'),('s2','w2','S2')")

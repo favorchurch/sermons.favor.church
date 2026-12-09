@@ -9,7 +9,7 @@ another workspace's ids or text produce `404 {"error":"not_found"}` or empty arr
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/search?q=` | deep pass over indexed notes. `archived=exclude\|include` (default exclude) or `include_archived=true`, `limit` 1-50 (default 20) |
+| GET | `/search?q=` | search by scope: places, sermons, note text or everything (default). `scope=places\|sermons\|note_text\|everything`, `archived=exclude\|include` (default exclude) or `include_archived=true`, `limit` 1-50 (default 20). See [Scopes](#scopes) |
 | GET | `/search/quick?q=` | quick pass over sermon metadata, same parameters, never reads note text |
 | GET | `/sermons/:sermonId/find-in-notes?q=` | per-version status for one sermon (archived sermons allowed) |
 
@@ -60,6 +60,32 @@ sermons never appear. Results are newest first.
 - A reference query with no overlapping passage still runs as text, so `John 3:16` also finds a sermon whose
   Scripture text contains "3:16".
 
+## Scopes
+
+`GET /search` takes `scope`, one of `places`, `sermons`, `note_text` or `everything`. A missing `scope` is `everything`. The old
+Search page names `bible` and `notes` are accepted: `bible` answers as `sermons` and `notes` as `note_text`, and the body
+always echoes the canonical name in `scope`. Any other value is `400 {"error","field":"scope"}`. `q`, `archived` and `limit`
+work as before in every scope, and deleted sermons never appear in any of them.
+
+| `scope` | Keys besides `query`, `scope`, `limit` | Reads |
+|---|---|---|
+| `places` | `locations` | places and aliases only |
+| `sermons` | `sermonMatches`, `metadataMatches` | sermon metadata and passages only, never note text |
+| `note_text` | `notesMatches` | `note_texts`, `note_fts`, `note_reference_tokens` only |
+| `everything` | `locations`, `sermonMatches`, `metadataMatches`, `notesMatches` | all of the above |
+
+A scope runs only the queries it needs: `places` never touches `note_fts`, and `sermons` and `places` never read note text.
+A key a scope does not return is absent, not empty. `everything` is the union of the other three, so every part equals the
+same part from its own scope. It keeps every key `GET /search` returned before scopes existed (`query`, `locations`,
+`metadataMatches`, `notesMatches`, `limit`) and adds `scope` and `sermonMatches`.
+
+- **Sermons** returns `sermonMatches`, the same items and rules as [`GET /search/quick`](#get-searchquick) (every term in the
+  title, series, Scripture or tags, plus passage overlap for a reference query). `metadataMatches` is the passage overlaps
+  alone and exists only for reference queries (an empty array otherwise).
+- **Note text** returns `notesMatches`. Each item's `excerpt` is the snippet: its `highlights` are offsets inside `excerpt.text`.
+- **Bible reference matching** works in all three: by passage overlap in `sermons`, by reference tokens in `note_text`, and in
+  both parts of `everything`.
+
 ## `GET /search`
 
 ```json
@@ -82,7 +108,7 @@ sermons never appear. Results are newest first.
 }
 ```
 
-- `metadataMatches` come from the sermon's own scripture references and only exist for reference queries. They never
+- `metadataMatches` come from the sermon's own scripture references and are empty unless the query is a reference. They never
   read note text. The search page no longer reads this list: it takes sermons from `/search/quick`.
 - `notesMatches` come from indexed note text, one entry per version, best match first.
 - A sermon whose passage overlaps the query but whose notes do not contain it appears only in `metadataMatches`.
@@ -144,6 +170,15 @@ the same time and shows each answer as it arrives:
 - Result items link to the sermon's notes tab as before. The count line ("5 results for “grace”") counts what is
   shown. While the deep pass is pending it reads "N results so far for …" and updates when the deep pass lands. The
   page's live region speaks once per stage that lands (and once on a scope change), not on every render.
+
+## Library search box
+
+The Library's search box (`#location-search`) uses `GET /search/quick` for its **Sermons** group (`sermonMatches` and their `occasions`). It
+sends `limit=50` and `include_archived` from the Include archived switch, only after typing pauses, never for an empty query or one over
+12 words, and drops an answer that is no longer the newest. Its **Locations** group is that response's `locations` array (mapped to the loaded directory by `place_id`, then
+narrowed and sorted by the page's place filters and sort). While the answer is pending, or if the request fails or the query is over 12
+words, the page filters the loaded directory instead so the box stays responsive. Isolation, operator handling and archived rules are the ones above, and
+`tests/library-search.test.mjs` checks them with two workspaces. See [ui.md](ui.md) (Library search).
 
 ## `GET /sermons/:sermonId/find-in-notes`
 

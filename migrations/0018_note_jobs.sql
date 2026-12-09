@@ -1,5 +1,5 @@
 -- Background note job: text extraction, Scripture detection, keywords and suggested tags for preaching notes.
--- Additive only: nothing in migrations 0001-0012 changes, so rolling the app code back loses nothing. Every row is
+-- Additive only: nothing in migrations 0001-0017 changes, so rolling the app code back loses nothing. Every row is
 -- workspace-scoped through a composite foreign key and goes away with its note, sermon or workspace.
 PRAGMA foreign_keys = ON;
 
@@ -33,7 +33,8 @@ CREATE INDEX idx_note_keywords_lookup ON note_keywords(workspace_id, keyword);
 
 -- The generated marker. A tag or Scripture reference the job added (or found already on the sermon) is recorded as
 -- 'applied'. When an owner later removes it, the next job records 'removed' and never adds that value again.
--- Sermon tags and references themselves stay plain values, so owner edits through the sermon page are untouched.
+-- Sermon tags live in the tag model (0016, sermon_tags) and references stay plain values, so owner edits through the
+-- sermon page are untouched. A generated tag is an 'accepted' sermon_tags row plus a marker here.
 CREATE TABLE sermon_generated_metadata (
   workspace_id TEXT NOT NULL,
   sermon_id TEXT NOT NULL,
@@ -45,5 +46,5 @@ CREATE TABLE sermon_generated_metadata (
   FOREIGN KEY(workspace_id, sermon_id) REFERENCES sermons(workspace_id, id) ON DELETE CASCADE
 );
 
--- Notes that already exist (including the PDFs copied by 0012) are picked up by the next sweep.
+-- Notes that already exist (including the PDFs copied by 0017) are picked up by the next sweep.
 INSERT INTO note_jobs(workspace_id, note_id) SELECT workspace_id, id FROM preaching_notes;

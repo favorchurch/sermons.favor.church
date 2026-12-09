@@ -6,6 +6,8 @@ import {
 } from './http.ts';
 import { eventsForSermon } from './events.ts';
 import { notesForSermon } from '../sources/note-rows.ts';
+import { tagList } from '../tags/names.ts';
+import { replaceTagStatements } from '../tags/store.ts';
 
 type SermonRow = {
   id: string; title: string; series_name: string | null; description?: string | null;
@@ -109,13 +111,15 @@ export async function createSermon(c: Ctx): Promise<Response> {
   const body = await readBody(c.request, SERMON_FIELDS);
   const title = line(body.title, 'title', 200);
   const refs = lineList(body.scripture_references, 'scripture_references', 20, 120);
+  const tags = tagList(body.tags);
   const id = crypto.randomUUID();
   await c.env.DB.batch([
-    c.env.DB.prepare(`INSERT INTO sermons(id, workspace_id, title, scripture_passage, series_name, description, tags_json)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`)
+    c.env.DB.prepare(`INSERT INTO sermons(id, workspace_id, title, scripture_passage, series_name, description)
+      VALUES (?, ?, ?, ?, ?, ?)`)
       .bind(id, c.workspaceId, title, refs.join('; ') || null, optionalLine(body.series_name, 'series_name', 200),
-        multiline(body.description, 'description', 4000), JSON.stringify(lineList(body.tags, 'tags', 20, 40, true))),
+        multiline(body.description, 'description', 4000)),
     ...refStatements(c, id, refs),
+    ...replaceTagStatements(c, id, tags),
     auditStatement(c, 'sermon.create', 'sermon', id)
   ]);
   return reply(201, sermonDto((await loadSermon(c, id))!));
@@ -124,26 +128,27 @@ export async function createSermon(c: Ctx): Promise<Response> {
 export async function updateSermon(c: Ctx): Promise<Response> {
   const body = await readBody(c.request, SERMON_FIELDS);
   const sets: string[] = [], args: unknown[] = [];
-  let refs: string[] | null = null;
+  let refs: string[] | null = null, tags: string[] | null = null;
   if ('title' in body) { sets.push('title = ?'); args.push(line(body.title, 'title', 200)); }
   if ('series_name' in body) { sets.push('series_name = ?'); args.push(optionalLine(body.series_name, 'series_name', 200)); }
   if ('description' in body) { sets.push('description = ?'); args.push(multiline(body.description, 'description', 4000)); }
-  if ('tags' in body) { sets.push('tags_json = ?'); args.push(JSON.stringify(lineList(body.tags, 'tags', 20, 40, true))); }
+  if ('tags' in body) tags = tagList(body.tags);
   if ('scripture_references' in body) {
     refs = lineList(body.scripture_references, 'scripture_references', 20, 120);
     sets.push('scripture_passage = ?'); args.push(refs.join('; ') || null);
   }
-  if (!sets.length) throw new Invalid('body', 'empty_update');
+  if (!sets.length && !tags) throw new Invalid('body', 'empty_update');
   const id = c.params.sermonId;
   if (!(await loadSermon(c, id))) return notFound();
   const results = await c.env.DB.batch([
-    c.env.DB.prepare(`UPDATE sermons SET ${sets.join(', ')}, updated_at = CURRENT_TIMESTAMP
+    c.env.DB.prepare(`UPDATE sermons SET ${[...sets, 'updated_at = CURRENT_TIMESTAMP'].join(', ')}
       WHERE workspace_id = ? AND id = ? AND deleted_at IS NULL`).bind(...args, c.workspaceId, id),
     auditStatement(c, 'sermon.update', 'sermon', id, { fields: Object.keys(body) }, true),
     ...(refs ? [
       c.env.DB.prepare(`DELETE FROM sermon_scripture_refs WHERE workspace_id = ? AND sermon_id = ?`).bind(c.workspaceId, id),
       ...refStatements(c, id, refs)
-    ] : [])
+    ] : []),
+    ...(tags ? replaceTagStatements(c, id, tags) : [])
   ]);
   if (changes(results[0]) !== 1) return notFound();
   return reply(200, sermonDto((await loadSermon(c, id))!));

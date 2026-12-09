@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Verify migration 0013 (note jobs): the backfill of existing notes, status and kind guards, cascades and scoping."""
+"""Verify migration 0018 (note jobs): the backfill of existing notes, status and kind guards, cascades and scoping."""
 import sqlite3
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
 migrations = sorted((root / 'migrations').glob('*.sql'))
-target = root / 'migrations' / '0013_note_jobs.sql'
-assert target in migrations, '0013_note_jobs.sql is missing'
+target = root / 'migrations' / '0018_note_jobs.sql'
+assert target in migrations, '0018_note_jobs.sql is missing'
 
 c = sqlite3.connect(':memory:')
 c.execute('PRAGMA foreign_keys=ON')
@@ -14,7 +14,7 @@ for path in migrations:
     if path.name < target.name:
         c.executescript(path.read_text())
 
-# Notes that exist before 0013: a copied PDF and a pasted text note, in two workspaces.
+# Notes that exist before 0018: a copied PDF and a pasted text note, in two workspaces.
 c.execute("INSERT INTO user_accounts(id,email_normalized,display_name) VALUES('u1','a@example.test','A')")
 c.execute("INSERT INTO workspaces(id,name,owner_account_id) VALUES('w1','One','u1'),('w2','Two','u1')")
 c.execute("INSERT INTO sermons(id,workspace_id,title) VALUES('s1','w1','S1'),('s2','w2','S2')")
