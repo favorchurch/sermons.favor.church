@@ -151,7 +151,7 @@ function locationGroupSection(group, route) {
     h('div', { class: 'search-group-head' },
       lineIcon('pin', 18),
       h('div', { class: 'search-group-title' },
-        h('h2', { id: headingId }, group.placeName, ' ', h('span', { class: 'count' }, `(${hitCount})`)),
+        h('h2', { id: headingId }, group.placeName, hitCount > 0 ? [' ', h('span', { class: 'count' }, `(${hitCount})`)] : null),
         subParts.length ? h('p', { class: 'muted' }, subParts.join(' · ')) : null),
       h('a', { class: 'btn btn-sm', href: locationHref(group.placeId) }, 'Open location')),
     hitCount === 0

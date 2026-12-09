@@ -3,13 +3,13 @@
 // answer so far ({ phase, data, error }) and the callbacks that change a choice. Reading only: no control here writes
 // sermon data, so a Viewer sees the same page as an Owner (an editor's empty state also offers Add sermon).
 import { h } from '../dom.js';
-import { sermonHref } from '../router.js';
+import { cleanQuery, sermonHref } from '../router.js';
 import { describeError } from '../api.js';
 import { formatWhenShort, plural } from '../format.js';
 import { canEdit } from '../permissions.js';
 import {
-  GROUPINGS, LIST_SORTS, groupingNote, lastPreachedText, listSummary, nextSort, preachedAgainText, tagNames, timelineSections,
-  timelineSummary, timesPreachedText
+  GROUPINGS, LIST_SORTS, filterEntries, filterRows, filterSummary, groupingNote, lastPreachedText, listSummary, nextSort, preachedAgainText, tagNames,
+  timelineSections, timelineSummary, timesPreachedText
 } from '../all-sermons-model.js';
 import { lineIcon } from './covers.js';
 import { archivedSwitch } from './library.js';
@@ -17,6 +17,7 @@ import { emptyState, errorState, loadingState } from './states.js';
 
 const SORT_LABELS = Object.fromEntries(LIST_SORTS);
 const VIEWS = [['list', 'List', 'rows'], ['timeline', 'Timeline', 'timeline']];
+const FILTER_LABEL = 'Filter sermons';
 
 /** A tag as a button: choosing it adds it to the filter, choosing it again takes it off. */
 function tagChip(tag, active, toggleTag) {
@@ -146,8 +147,15 @@ function tagBar(ctx) {
     h('button', { type: 'button', class: 'btn btn-quiet btn-sm btn-touch', 'data-action': 'clear-tags', onclick: () => ctx.clearTags() }, 'Clear tags'));
 }
 
-function results(ctx, active) {
-  const { phase, data, error } = ctx.answer;
+/** The filtered rows (or entries) and the list's or timeline's answer narrowed to them. */
+function narrowed(ctx, data, query) {
+  if (ctx.state.view === 'list') { const rows = filterRows(data.sermons, query); return { total: data.sermons.length, shown: rows.length, data: { ...data, sermons: rows } }; }
+  const entries = filterEntries(data.entries, query, ctx.scriptureOf);
+  return { total: data.entries.length, shown: entries.length, data: { ...data, entries } };
+}
+
+function results(ctx, active, query, narrow) {
+  const { phase, error } = ctx.answer;
   const { state } = ctx;
   if (phase === 'loading') return loadingState('Loading sermons\u2026');
   if (phase === 'failed') {
@@ -156,7 +164,8 @@ function results(ctx, active) {
       actions: [h('button', { type: 'button', class: 'btn btn-primary', 'data-action': 'retry', onclick: () => ctx.retry() }, 'Try again')]
     });
   }
-  const empty = state.view === 'list' ? data.sermons.length === 0 : data.entries.length === 0;
+  const { data } = narrow;
+  const empty = narrow.total === 0;
   if (empty && state.tags.length) {
     return emptyState({
       title: state.tags.length === 1 ? 'No sermons have this tag' : 'No sermons have all of these tags',
@@ -172,6 +181,17 @@ function results(ctx, active) {
       actions: editor ? [h('button', { type: 'button', class: 'btn btn-primary btn-touch', 'data-empty-action': 'add-sermon', onclick: () => ctx.newSermon() }, lineIcon('plus', 16), 'Add sermon')] : []
     });
   }
+  if (narrow.shown === 0) {
+    const noun = state.view === 'list' ? 'sermons' : 'preachings';
+    return emptyState({
+      title: `No ${noun} match your filter`,
+      body: `Nothing in this list matches “${query}”. Try other words, or search everything, which also reads notes and locations.`,
+      actions: [
+        h('button', { type: 'button', class: 'btn btn-primary btn-touch', 'data-action': 'search-everything', onclick: () => ctx.searchEverything(query) }, lineIcon('book', 16), `Search everything for '${query}'`),
+        h('button', { type: 'button', class: 'btn btn-touch', 'data-action': 'clear-filter', onclick: () => ctx.clearFilter() }, 'Clear filter')
+      ]
+    });
+  }
   const cut = data.truncated
     ? h('p', { class: 'notice', role: 'status', 'data-truncated': '' }, `Showing the first ${data.limit.toLocaleString('en-US')} ${state.view === 'list' ? 'sermons' : 'preachings'}. Choose a tag to narrow the list.`)
     : null;
@@ -179,9 +199,30 @@ function results(ctx, active) {
     state.view === 'list' ? sermonTable(data.sermons, ctx, active) : timelineView(data, ctx, active, ctx.scriptureOf));
 }
 
+/** The box that filters this page, and the toggle that sends the same words to the Search page. */
+function quickFilter(ctx, refresh) {
+  const input = h('input', {
+    id: 'all-sermons-search', class: 'input', type: 'search', placeholder: FILTER_LABEL, value: ctx.state.q || '', autocomplete: 'off',
+    'aria-controls': 'all-sermons-results', 'data-focus-key': 'all-sermons-search',
+    oninput: event => { ctx.setQuery(event.target.value); refresh(true); }
+  });
+  const modeButton = (mode, label, icon, onclick) => h('button', {
+    type: 'button', 'data-search-mode': mode, 'aria-pressed': String(mode === 'sermons'), 'aria-label': label, title: label, onclick
+  }, lineIcon(icon, 16), h('span', { class: 'mode-label' }, label));
+  const mode = h('div', { class: 'segmented search-mode', role: 'group', 'aria-label': 'Search in' },
+    modeButton('sermons', 'Sermons', 'allSermons', () => {}),
+    modeButton('everything', 'Everything', 'book', () => ctx.searchEverything(input.value)));
+  return {
+    input,
+    bar: h('div', { class: 'filter-bar' }, h('div', { class: 'filter-left' },
+      h('div', { class: 'search-input-wrap filter-search' }, h('label', { class: 'sr-only', for: 'all-sermons-search' }, FILTER_LABEL), lineIcon('search', 16), input, mode)))
+  };
+}
+
 /**
- * ctx: { state: { view, sort, dir, grouping, tags }, role, includeArchived, answer: { phase, data?, error? }, scriptureOf(id),
- * navigate, setView, setSort({ sort, dir }), setGrouping, toggleTag({ id, name }), clearTags, setIncludeArchived, retry, newSermon }
+ * ctx: { state: { view, sort, dir, grouping, tags, q }, role, includeArchived, answer: { phase, data?, error? }, scriptureOf(id),
+ * navigate, setView, setSort({ sort, dir }), setGrouping, toggleTag({ id, name }), clearTags, setIncludeArchived, retry, newSermon,
+ * setQuery(text) (remembers the filter without redrawing), searchEverything(text) (opens the Search page with it), clearFilter, announce }
  */
 export function allSermonsPage(ctx) {
   const { state } = ctx;
@@ -192,6 +233,20 @@ export function allSermonsPage(ctx) {
     ? h('p', { class: 'grouping-note', 'data-grouping-note': '', 'data-default': state.grouping === 'default' ? '' : null }, groupingNote(data, state.grouping),
       state.grouping !== 'default' ? [' ', h('button', { type: 'button', class: 'btn btn-quiet btn-sm btn-touch', 'data-action': 'use-default-grouping', onclick: () => ctx.setGrouping('default') }, 'Use default')] : null)
     : null;
+
+  // Typing redraws only what is below the box, so the box keeps its focus and caret.
+  const body = h('div', { id: 'all-sermons-results' });
+  const filter = quickFilter(ctx, refresh);
+  function refresh(typing = false) {
+    const query = cleanQuery(filter.input.value);
+    const narrow = data ? narrowed(ctx, data, query) : null;
+    const count = data && query && narrow.total > 0
+      ? h('p', { class: 'result-count', id: 'all-sermons-count' }, filterSummary(narrow.shown, narrow.total, query, state.view))
+      : null;
+    body.replaceChildren(...[count, results(ctx, active, query, narrow)].filter(Boolean));
+    if (typing && count) ctx.announce?.(count.textContent); // not on a redraw: a tag or sort change is announced by its own control
+  }
+  refresh();
   return h('div', { class: `browse-page all-sermons all-sermons-${state.view}`, 'data-view': 'all-sermons', 'data-mode': state.view },
     h('header', { class: 'page-head' },
       h('div', { class: 'page-head-left' },
@@ -199,8 +254,9 @@ export function allSermonsPage(ctx) {
         h('div', { class: 'page-head-copy' },
           h('h1', { class: 'page-title', id: 'page-title', tabindex: '-1' }, 'All Sermons'),
           h('p', { class: 'page-summary', id: 'all-sermons-summary' }, summary)))),
+    filter.bar,
     toolbar(ctx, data),
     tagBar(ctx),
     note,
-    results(ctx, active));
+    body);
 }

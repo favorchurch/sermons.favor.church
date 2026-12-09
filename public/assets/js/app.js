@@ -46,7 +46,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     locationView: 'covers', historyView: 'table', historyQueries: {},
     query: '', archive: 'active', sort: 'recent', series: 'all', error: null,
     // All Sermons: the saved view, sort and grouping (see loadViewPrefs), and the tags being filtered on (not saved, like Include archived).
-    allSermons: { view: 'list', ...DEFAULT_SORT, grouping: 'default', tags: [] },
+    allSermons: { view: 'list', ...DEFAULT_SORT, grouping: 'default', tags: [], q: '' },
     includeArchived: false // the "Include archived" switch; off until someone turns it on, and not saved
   };
   // The saved choices that sit on the page state, read again whenever the account's copy is taken in.
@@ -270,7 +270,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     state.includeArchived = false;
     state.archive = 'active';
     state.series = 'all';
-    state.allSermons = { ...state.allSermons, tags: [] }; // a tag belongs to one workspace
+    state.allSermons = { ...state.allSermons, tags: [], q: '' }; // a tag belongs to one workspace
     prefs.set({ workspaceId: id, archive: 'active', series: 'all' });
     search = null;
     allSermons = null;
@@ -630,7 +630,11 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       setView: view => { if (VIEW_CHOICES.includes(view) && view !== state.allSermons.view) setAllSermons({ view }, { allSermonsView: view }); },
       setSort: ({ sort, dir }) => setAllSermons({ sort, dir }, { allSermonsSort: sortChoice({ sort, dir }) }),
       setGrouping: grouping => setAllSermons({ grouping }, { allSermonsGrouping: grouping }),
-      toggleTag: toggleAllSermonsTag,
+      toggleTag: toggleAllSermonsTag, announce,
+      // The quick filter is only the words in the box (never saved, never sent to the server): the page filters what it loaded.
+      setQuery: q => { state.allSermons = { ...state.allSermons, q }; },
+      clearFilter: () => { setAllSermons({ q: '' }); root.querySelector('#all-sermons-search')?.focus(); },
+      searchEverything: q => setHash(hrefFor({ name: 'search', q: cleanQuery(q), scope: 'everything', archived: state.includeArchived })),
       clearTags: () => { setAllSermons({ tags: [] }); root.querySelector('#all-sermons-tags')?.focus(); },
       retry: () => { allSermons = null; render(); }
     });

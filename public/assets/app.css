@@ -894,3 +894,17 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
   .timeline-entry { padding: 12px; }
   .timeline-entry::before { left: -27px; }
 }
+
+/* All Sermons quick filter (#all-sermons-search): the Library's search box and Everything toggle, on this page. */
+.all-sermons .filter-bar { padding-top: 0; border-top: 0; }
+.all-sermons .filter-search { flex: 1 1 420px; max-width: 560px; }
+.all-sermons .filter-bar + .all-toolbar { margin-top: 0; }
+@media (max-width: 640px) {
+  .all-sermons .filter-bar { flex-wrap: nowrap; padding: 0 0 8px; }
+  .all-sermons .filter-left { flex-wrap: nowrap; width: 100%; }
+  .all-sermons .search-input-wrap .search-mode { position: absolute; right: 1px; top: 1px; bottom: 1px; border: 0; border-left: 1px solid var(--control-edge); border-radius: 0 7px 7px 0; background: transparent; }
+  .all-sermons .search-input-wrap .search-mode button { width: 40px; min-height: 0; height: auto; padding: 0; justify-content: center; }
+  .all-sermons .search-input-wrap .search-mode .mode-label { display: none; }
+  .all-sermons .search-input-wrap .input { padding-right: 90px; }
+  .all-sermons .filter-search { flex: 1 1 0; min-width: 0; max-width: none; }
+}
