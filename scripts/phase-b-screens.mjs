@@ -3,7 +3,7 @@
 const fs = await import('node:fs/promises');
 const root = '/Users/rico/.local/state/auto-office/worktrees/ca03a333/T9';
 // Screenshots are evidence for Rico's sign-off and are never committed: they go outside the repository.
-const shots = '/Users/rico/.claude/skills/rico-mode/state/evidence/sermons-phase-b';
+const shots = '/Users/rico/.claude/skills/rico-mode/state/evidence/sermons-phaseb';
 await fs.mkdir(shots, {recursive:true});
 const names = ['nav-all-sermons-selected','place-page-owner','place-tools-modal','place-tools-aliases-expanded','place-tools-merge-expanded','location-merge-preview','all-sermons-list','all-sermons-timeline-tag','tag-editor-default','search-scope-everything','search-scope-places','search-scope-sermons','search-scope-note-text','search-snippet-middle','people-pending-list','people-invite-copy-link','delete-confirm','trash-list','pdf-retry-owner','import-start-owner','import-review-owner','first-run-welcome','first-run-places','first-run-next'];
 const doc = await fs.readFile(`${root}/docs/qa/visual-states.md`, 'utf8');
