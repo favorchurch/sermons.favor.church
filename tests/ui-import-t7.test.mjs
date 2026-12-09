@@ -108,6 +108,8 @@ test('phone review layout has labelled rows, readable pills and two-column summa
   assert.match(css, /td\[data-label='Actions'\]\) \{ width: 240px; min-width: 240px; white-space: nowrap/);
   assert.match(css, /\.import-table \.check \{ min-width: 44px; min-height: 44px/);
   assert.match(css, /\.check input \{ width: 24px; height: 24px/);
+  // The table scrolls inside its panel, never the page: the grid children must be allowed to shrink.
+  assert.match(css, /\.review > \* \{ min-width: 0; \}/);
 });
 
 test('review filter is an accessible segmented control and selects rows without a native select', async () => {

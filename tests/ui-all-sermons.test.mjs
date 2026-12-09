@@ -588,4 +588,5 @@ test('phone and keyboard rules in the style sheets: 16px sort select, no hidden 
   assert.match(browse, /\.sort-controls \.select, html\[data-layout="c"\] \.sort-controls \.select \{ font-size: 16px/, 'Layouts A and C set 14px selects, so the phone rule must reach them');
   assert.match(browse, /\.btn\.icon-toggle, html\[data-layout="c"\] \.btn\.icon-toggle \{ padding: 0; \}/, 'A and C button padding would squeeze the arrow');
   assert.match(app, /\.grouping-note\[data-default\] \{ display: none; \}/, 'the default-grouping note folds away on a phone');
+  assert.match(app, /html\[data-layout\] \.all-sermons \.all-toolbar \.filter-left \{[^}]*min-width: 0/, 'the shared max-content minimum would push the phone toolbar past 390px');
 });
