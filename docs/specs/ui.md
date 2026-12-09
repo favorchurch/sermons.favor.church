@@ -14,7 +14,7 @@ Build notes for the easy Add preaching flow once it runs on the real APIs. The v
 
 ## Sermon choosers
 
-Add preaching, Merge into and Docs & Privacy list sermons from one endpoint, `GET /sermon-choices` (any member, this workspace only, archived included unless `archived=exclude`). Each row carries the title, series, Scripture, tags, preaching count, version count and the latest dated preaching (date, precision, place). Choosers open with the library list for a first paint and swap to the endpoint's list when it arrives.
+Add preaching, Merge into and Docs & Privacy list sermons from one endpoint, `GET /sermon-choices` (any member, this workspace only, archived included unless `archived=exclude`). Each row carries the title, series, Scripture, tags, preaching count, version count and the latest dated preaching (date, precision, place). Choosers open with the library list for a first paint and swap to the endpoint's list when it arrives. These three are the only sermon choosers: there is no separate Move flow (a preaching is never moved to another sermon), so there is no move chooser to capture.
 
 ## Sermon page
 
