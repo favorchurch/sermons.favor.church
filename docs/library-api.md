@@ -28,7 +28,7 @@ All routes live under `/api/workspaces/:workspaceId`. Ids are UUIDs.
 | GET/PATCH/DELETE | `/events/:eid` | |
 | GET | `/places` | places in name order (ignoring case, then id), empty ones included, plus `fallback` (see Locations) and `next_cursor`. At most 500 per page: `limit` (1 to 500, default 500) sets the page size and `cursor` continues from a previous `next_cursor`. `next_cursor` is a string while more places remain and `null` on the last page, so a caller that needs every place must follow it until it is `null`. A malformed `limit` or `cursor` is `400`. The cursor is opaque and stays valid when places are added or renamed between pages. `include_archived=true` counts archived sermons too |
 | POST | `/places` | `display_name` (required, 120), optional `city` (120), `country` (120), `cover` (integer 0-5, a preset colour theme). A blank `city` or `country` is stored as null |
-| GET | `/places/:id` | one place, same shape as a list entry; takes `include_archived` like the list |
+| GET | `/places/:id` | one place, same shape as a list entry; takes `include_archived` like the list. A place that was merged away answers `307` to the surviving place (see Place aliases and merged places) |
 | PATCH | `/places/:id` | any of `display_name`, `city`, `country`, `cover` (`null` clears the last three); `400 empty_update` for an empty body. Changes metadata in place: the place id, its aliases and its events are untouched. A name that matches another place's name or alias (any case) is `409 name_in_use`. A name-only edit audits as `place.rename`, anything else as `place.update` |
 | POST | `/places/:id/thumbnail` | raw image body, Editor and above. See Place thumbnails |
 | | | The web app's Locations to complete list uses no endpoint of its own. It lists places whose `country` is empty (null or blank) from `GET /places` and fills them with `PATCH /places/:id` `{country, city}`, which a Viewer cannot call (`403`) and which cannot reach a place of another workspace (`404`) |
@@ -36,6 +36,10 @@ All routes live under `/api/workspaces/:workspaceId`. Ids are UUIDs.
 | DELETE | `/places/:id/thumbnail` | Editor and above; `404` when the place has none |
 | GET | `/places/:id/merge-preview?target=:id` | events and aliases that would move; changes nothing |
 | POST | `/places/:id/merge` | body `{"target_place_id"}`; source is deleted, its name becomes an alias, history goes to `place_merges` |
+| POST | `/places/:id/aliases` | Editor and above. Body `{"alias"}`; `201` with the place. See Place aliases and merged places |
+| DELETE | `/places/:id/aliases?alias=NAME` | Editor and above; `200` with the place, `404` when the place has no such alias |
+| GET | `/trash` | Editor and above (Viewer `403`). Soft-deleted sermons, never merged-away ones. See Trash |
+| POST | `/sermons/:id/undelete` | Editor and above. Brings a soft-deleted sermon back; `409 not_deleted` when it is not deleted. See Trash |
 | POST | `/sermons/:id/merge` | Editor and above. Body `{"target_sermon_id", "dry_run"?}`. Folds this sermon into the target; see Merging sermons |
 | GET | `/sermon-merges/:mergeId` | any member; the record of one merge |
 | POST | `/sermon-merges/:mergeId/unmerge` | Editor and above. Body `{"dry_run"?}`. Puts a merge back; see Merging sermons |
@@ -118,6 +122,24 @@ The real merge adds `merged: true`, `merge_id` and the updated `target` sermon. 
 **Merge record.** `GET /sermon-merges/:mergeId` returns `{id, source_sermon_id, target_sermon_id, created_at, unmerged_at, active, moved_version_count, moved_event_count, moved_reference_count, renamed_versions[{version_id, from, to}]}`. The row keeps exactly what moved (`plan_json`), which is what makes a merge reversible.
 
 **Unmerge.** `POST /sermon-merges/:mergeId/unmerge` moves the recorded rows back, restores renamed labels (only a label still equal to the one the merge gave it), makes the source live again and ends the alias. The pair can be merged again afterwards. Work done since the merge is never undone or forced: events created on the survivor stay, an event the user repointed or a version that an event still uses stays on the survivor (a version and its events go back together or not at all, so no reference breaks), and references edited away are skipped. `dry_run` shows `versions_to_restore`, `versions_left_on_target`, `events_to_restore`, `events_left_on_target` and `references_to_restore`. Already unmerged is `409 already_unmerged`. If the survivor was itself merged away since, unmerge that merge first: `409 target_merged`. If the target or source sermon was soft-deleted after the merge, unmerge returns `409` without reviving a deleted sermon. A second merge on top of another one unwinds in reverse order. Unmerge also removes the tags the merge copied (not ones a person has since taken over) and rebuilds both sermons' `tags`.
+
+## Place aliases and merged places
+
+An alias is a second name for a place. It is matched ignoring case by bulk import (a row whose place is an alias lands on that place), exactly like the alias a place merge leaves behind, and it can never equal any place's name or any alias in the workspace.
+
+- `POST /places/:id/aliases` with `{"alias"}` (one line, at most 120 characters, whitespace collapsed). Owner, Admin and Editor. Answers `201` with the place, aliases in name order. An alias equal (any case) to any place's display name or any alias, this place's own included, is `409 name_in_use`. A blank or non-string alias, or an unknown field, is `400`. Audit: `place.alias_add`.
+- `DELETE /places/:id/aliases?alias=NAME` matches `NAME` ignoring case among this place's aliases. `200` with the place. A name the place does not have as an alias (its display name, another place's alias, one already removed) is the bare `404` and writes nothing. A missing or blank `alias` is `400`. Audit: `place.alias_remove`.
+- Viewer `403` before the body is read; a non-member or another workspace's place is the bare `404`. Audit rows carry the place id only, never the alias text.
+
+**Merged places.** A place merged into another no longer exists, but its id keeps resolving. `GET /places/:id` for such an id answers `307` with `Location` set to the same path and query under the survivor's id, `Cache-Control: no-store` and a body `{"merged_into", "redirect"}`. A chain (A into B, B into C) resolves A to C. Clients that follow redirects (`fetch` does) receive the survivor and can read `response.url` or `merged_into` for its id. An id that was merged away in another workspace, never existed, or whose survivor is gone is the bare `404`. A live place returns its normal DTO. Only `GET /places/:id` resolves merged ids.
+
+## Trash
+
+`DELETE /sermons/:id` soft-deletes by setting `deleted_at`. The Trash lists those sermons and undelete clears the flag. Both are for Owner, Admin and Editor (a Viewer gets `403`, the list included).
+
+- `GET /trash?limit=&offset=` returns `{sermons[], total, limit, offset}`, most recently deleted first (`limit` 1-100, default 50). Each sermon is `{id, title, series_name, scripture_references[], tags[], event_count, created_at, archived_at, deleted_at}`. It never lists a live sermon, a sermon of another workspace or a merged-away sermon (a merge also hides its source through `deleted_at`; undo it with unmerge).
+- `POST /sermons/:id/undelete` clears `deleted_at` and returns `{sermon_id, deleted: false, sermon}`. A sermon that is not deleted is `409 not_deleted`. A merged-away id is `409 sermon_merged` like any write through an alias, and nothing changes. A missing or other workspace's id is the bare `404`. Audit: `sermon.undelete`.
+- Delete and undelete touch only `deleted_at` (and `updated_at`). `tags_json` and the `sermon_tags` rows are never written, so an undeleted sermon returns with its tags, in `/sermons`, `/all-sermons`, search, `/tags` counts and place counts. An archived sermon stays archived.
 
 ## Place thumbnails
 

@@ -1,5 +1,5 @@
 /** Places, case-insensitive aliases, and merges with an impact preview and durable history. */
-import { reply, isUuid } from '../auth/security.ts';
+import { reply, isUuid, noStoreHeaders } from '../auth/security.ts';
 import { deleteThumbnailObject } from './place-thumbnails.ts';
 
 /** Highest preset cover theme index (0 to 5 inclusive). Matches the CHECK in migration 0010. */
@@ -126,9 +126,41 @@ export async function listPlaces(c: Ctx): Promise<Response> {
   });
 }
 
+/** Longest merge chain followed. place_merges re-points older merges on every merge, so real chains are one hop. */
+const MAX_PLACE_CHAIN = 50;
+
+/**
+ * The live place a merged-away place id resolves to (A merged into B, B into C resolves A to C), or null when the
+ * id was never merged away in this workspace or the end of its chain is gone. Scoped to the workspace, so an id
+ * merged in another workspace resolves to nothing.
+ */
+export async function resolveMergedPlace(env: Env, workspaceId: string, placeId: string): Promise<string | null> {
+  const row = await env.DB.prepare(`WITH RECURSIVE chain(id, depth) AS (
+      SELECT ?2, 0
+      UNION ALL
+      SELECT m.target_place_id, chain.depth + 1 FROM chain
+        JOIN place_merges m ON m.workspace_id = ?1 AND m.source_place_id = chain.id
+      WHERE chain.depth < ${MAX_PLACE_CHAIN})
+    SELECT chain.id FROM chain JOIN places p ON p.workspace_id = ?1 AND p.id = chain.id
+    WHERE chain.depth > 0 ORDER BY chain.depth DESC LIMIT 1`).bind(workspaceId, placeId).first<{ id: string }>();
+  return row?.id ?? null;
+}
+
+/**
+ * GET /places/:id. A place that was merged away answers 307 to the survivor (never cached, same query), with
+ * {merged_into, redirect} in the body, like a merged sermon. Clients that follow redirects get the survivor.
+ */
 export async function getPlace(c: Ctx): Promise<Response> {
   const row = await loadPlace(c, c.params.placeId, boolParam(c.url, 'include_archived'));
-  return row ? reply(200, placeDto(row)) : notFound();
+  if (row) return reply(200, placeDto(row));
+  const survivor = await resolveMergedPlace(c.env, c.workspaceId, c.params.placeId);
+  if (!survivor) return notFound();
+  const target = new URL(c.url);
+  target.pathname = target.pathname.split('/').map(part => (part === c.params.placeId ? survivor : part)).join('/');
+  const redirect = target.pathname + target.search;
+  const headers = noStoreHeaders();
+  headers.set('location', redirect);
+  return new Response(JSON.stringify({ merged_into: survivor, redirect }), { status: 307, headers });
 }
 
 /** A name must not collide with another place's name or alias (ignoring case). */
@@ -183,6 +215,43 @@ export async function updatePlace(c: Ctx): Promise<Response> {
       .bind(...args, c.workspaceId, id),
     auditStatement(c, fields.length === 1 && fields[0] === 'display_name' ? 'place.rename' : 'place.update', 'place', id,
       fields.length === 1 && fields[0] === 'display_name' ? {} : { fields }, true)
+  ]);
+  if (changes(results[0]) !== 1) return notFound();
+  return reply(200, placeDto((await loadPlace(c, id))!));
+}
+
+/**
+ * POST /places/:placeId/aliases, body {alias}. Adds a case-insensitive alias that import matching reads like the
+ * aliases a merge leaves behind. An alias equal to any place's name or any alias, this place's own included, is
+ * 409 name_in_use. Returns 201 with the place.
+ */
+export async function addPlaceAlias(c: Ctx): Promise<Response> {
+  const body = await readBody(c.request, ['alias']);
+  const alias = line(body.alias, 'alias', 120);
+  const id = c.params.placeId;
+  if (!(await loadPlace(c, id))) return notFound();
+  await assertNameFree(c, alias, null);
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare(`INSERT INTO place_aliases(workspace_id, place_id, alias)
+      SELECT workspace_id, id, ? FROM places WHERE workspace_id = ? AND id = ?`).bind(alias, c.workspaceId, id),
+    auditStatement(c, 'place.alias_add', 'place', id, {}, true)
+  ]);
+  if (changes(results[0]) !== 1) return notFound();
+  return reply(201, placeDto((await loadPlace(c, id))!));
+}
+
+/**
+ * DELETE /places/:placeId/aliases?alias=NAME. Removes that alias of this place, matched ignoring case. A name the
+ * place does not have as an alias (its display name, another place's alias) is 404 and nothing changes.
+ */
+export async function removePlaceAlias(c: Ctx): Promise<Response> {
+  const alias = line(c.url.searchParams.get('alias'), 'alias', 120);
+  const id = c.params.placeId;
+  if (!(await loadPlace(c, id))) return notFound();
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM place_aliases WHERE workspace_id = ? AND place_id = ? AND alias = ? COLLATE NOCASE`)
+      .bind(c.workspaceId, id, alias),
+    auditStatement(c, 'place.alias_remove', 'place', id, {}, true)
   ]);
   if (changes(results[0]) !== 1) return notFound();
   return reply(200, placeDto((await loadPlace(c, id))!));
