@@ -92,6 +92,6 @@ export const ROUTES: Route[] = [
   route('GET', '/trash', listTrash),
   route('POST', '/sermons/:sermonId/undelete', undeleteSermon),
   route('POST', '/places/:placeId/aliases', addPlaceAlias),
-  route('DELETE', '/places/:placeId/aliases', removePlaceAlias),
+  route('POST', '/places/:placeId/aliases/remove', removePlaceAlias),
   // --- append new routes above this line ---
 ];
