@@ -245,9 +245,13 @@ test('the many fixture pages the places list in name order, past the 500th locat
 test('preview_motion=reduce links each stylesheet with the flag, and the flagged stylesheet applies the reduced-motion queries', async () => {
   await withPreview({}, async ({ get }) => {
     const page = await (await get('/?preview=loading&preview_motion=reduce')).text();
-    assert.match(page, /href="\/assets\/app\.css\?preview_motion=reduce"/);
-    assert.match(page, /href="\/assets\/themes\/layout\.css\?preview_motion=reduce"/);
+    const sheets = [...page.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(match => match[1]);
+    assert.equal(sheets.length, 4, 'the page links four stylesheets');
+    for (const sheet of sheets) assert.match(sheet, /^\/assets\/.+\.css\?preview_motion=reduce$/, sheet + ' carries the flag');
     const css = await (await get('/assets/app.css?preview_motion=reduce')).text();
+    const browse = await (await get('/assets/themes/browse.css?preview_motion=reduce')).text();
+    assert.doesNotMatch(browse, /prefers-reduced-motion:\s*reduce/, 'a theme stylesheet is rewritten too');
+    assert.equal(await (await get('/assets/icon.svg?preview_motion=reduce')).text(), await (await get('/assets/icon.svg')).text(), 'a flagged image is served unchanged');
     assert.doesNotMatch(css, /prefers-reduced-motion:\s*reduce/);
     assert.doesNotMatch(css, /prefers-reduced-motion:\s*no-preference/);
     assert.match(css, /@media \(min-width: 0px\) \{\s*\.splash-logo \{ animation: none; \}/, 'the reduce block now applies');
@@ -276,4 +280,6 @@ test('emulateReducedMotion matches each reduce query, never matches each no-pref
   assert.equal(emulateReducedMotion('@media (prefers-reduced-motion: reduce) and (min-width: 600px) {}'), '@media (min-width: 0px) and (min-width: 600px) {}');
   assert.equal(emulateReducedMotion('@media (prefers-reduced-motion:no-preference){a{}}'), '@media (max-width: 0px){a{}}');
   assert.equal(emulateReducedMotion('a{color:red}'), 'a{color:red}');
+  assert.equal(emulateReducedMotion('@media (Prefers-Reduced-Motion : REDUCE) {}'), '@media (min-width: 0px) {}', 'feature names and values are case- and space-insensitive');
+  assert.equal(emulateReducedMotion('@media (PREFERS-REDUCED-MOTION:NO-PREFERENCE) {}'), '@media (max-width: 0px) {}');
 });

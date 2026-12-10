@@ -158,8 +158,8 @@ export const MOTION_STATES = ['reduce'];
  *  rules apply and the rest of the CSS is unchanged. */
 export function emulateReducedMotion(css) {
   return css
-    .replace(/\(\s*prefers-reduced-motion:\s*reduce\s*\)/g, '(min-width: 0px)')
-    .replace(/\(\s*prefers-reduced-motion:\s*no-preference\s*\)/g, '(max-width: 0px)');
+    .replace(/\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)/gi, '(min-width: 0px)')
+    .replace(/\(\s*prefers-reduced-motion\s*:\s*no-preference\s*\)/gi, '(max-width: 0px)');
 }
 
 const SERMON_MERGE = /^\/api\/workspaces\/[^/]+\/sermons\/[^/]+\/merge\/?$/;
