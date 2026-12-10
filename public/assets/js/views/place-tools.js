@@ -50,16 +50,22 @@ export function aliasTool({ place, addAlias, removeAlias }) {
     error.textContent = message;
     if (message) { error.removeAttribute('hidden'); input.setAttribute('aria-invalid', 'true'); } else { error.setAttribute('hidden', ''); input.removeAttribute('aria-invalid'); }
   };
+  let busy = false;
+  const setBusy = value => {
+    busy = value;
+    for (const button of [submit, ...list.querySelectorAll('[data-action="remove-alias"]')]) {
+      if (value) button.setAttribute('disabled', ''); else button.removeAttribute('disabled');
+    }
+  };
   const draw = () => {
     if (!aliases.length) { list.replaceChildren(h('p', { class: 'muted', 'data-alias-empty': '' }, 'No other names yet.')); return; }
     list.replaceChildren(h('ul', { class: 'alias-list', 'aria-label': 'Other names for this location' },
       ...aliases.map(alias => {
         const remove = h('button', {
           type: 'button', class: 'btn btn-sm btn-touch', 'data-action': 'remove-alias', 'data-alias': alias, 'aria-label': `Remove alias ${alias}`,
-          // A second press while the first is saving would ask the server to remove a name that is already gone.
           onclick: async () => {
-            if (remove.hasAttribute('disabled')) return;
-            remove.setAttribute('disabled', '');
+            if (busy) return;
+            setBusy(true);
             show('');
             try {
               aliases = (await removeAlias(alias))?.aliases ?? aliases.filter(a => a !== alias);
@@ -68,19 +74,18 @@ export function aliasTool({ place, addAlias, removeAlias }) {
               show(describeError(failure));
             }
             draw();
+            setBusy(false);
           }
         }, lineIcon('close', 14), 'Remove');
         return h('li', { class: 'alias-row', 'data-alias': alias }, h('span', { class: 'alias-name' }, alias), remove);
       })));
   };
-  let busy = false;
   const add = async () => {
     if (busy) return;
     const cleaned = cleanAlias(input.value);
     show(cleaned.error || '');
     if (cleaned.error) { input.focus(); return; }
-    busy = true;
-    submit.setAttribute('disabled', '');
+    setBusy(true);
     try {
       aliases = (await addAlias(cleaned.alias))?.aliases ?? [...aliases, cleaned.alias];
       input.value = '';
@@ -88,8 +93,7 @@ export function aliasTool({ place, addAlias, removeAlias }) {
     } catch (failure) {
       show(describeError(failure));
     } finally {
-      busy = false;
-      submit.removeAttribute('disabled');
+      setBusy(false);
       input.focus();
     }
   };

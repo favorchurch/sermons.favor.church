@@ -97,6 +97,25 @@ test('preparation is open for a new import and collapses for an existing review'
   }
 });
 
+test('desktop review table keeps title and actions readable inside a scrollable wrapper', async () => {
+  const { node } = page('owner', 'batch');
+  await tick();
+  const table = one(node, e => e.hasClass('import-table'));
+  assert.ok(table.parent.hasClass('table-wrap'));
+  assert.ok(one(table, e => e.getAttribute('data-label') === 'Sermon'));
+  assert.ok(one(table, e => e.getAttribute('data-label') === 'Flags'));
+  assert.ok(one(table, e => e.getAttribute('data-label') === 'Actions'));
+  const css = readFileSync(new URL('../public/assets/app.css', import.meta.url), 'utf8');
+  const desktop = css.split('@media (min-width: 721px) {')[1].split('\n}')[0];
+  assert.match(css, /\.table-wrap \{[^}]*overflow-x: auto/);
+  assert.match(desktop, /\.review \.table-box \{ min-width: 0; \}/);
+  assert.match(desktop, /\.import-table \{ min-width: 72rem; \}/);
+  assert.match(desktop, /\.import-table td\[data-label='Sermon'\] \{ min-width: 16rem; \}/);
+  assert.match(desktop, /thead th:nth-child\(2\).*th\[data-label='Row'\].*td\[data-label='Date'\].*td\[data-label='Status'\].*td\[data-label='Actions'\] \.btn\) \{ white-space: nowrap; \}/);
+  assert.match(desktop, /\.import-table td\[data-label='Status'\] p \{ white-space: normal; \}/);
+  assert.match(desktop, /\.import-table td\[data-label='Flags'\] \{ width: 1%; \}/);
+});
+
 test('phone review layout has labelled rows, readable pills and two-column summary', () => {
   const css = readFileSync(new URL('../public/assets/app.css', import.meta.url), 'utf8');
   assert.match(css, /\.import-summary \{ grid-template-columns: repeat\(2/);

@@ -242,9 +242,11 @@ test('hiding a suggestion removes it, adds no tag, and it stays gone after a rel
   seed(f);
   const dom = await mountApp(f, 'owner');
   await ready(dom);
+  const reads = sermonReads(dom).length;
   hideButton(dom, 'Mercy').dispatch('click');
   await until(() => !suggestions(dom).includes('Mercy'), 'Mercy hidden');
   await settled(dom);
+  assert.equal(sermonReads(dom).length, reads, 'hide does not reload the sermon');
   assert.deepEqual(pills(dom), ['grace', 'trust']);
   assert.deepEqual(headerTags(dom), ['grace', 'trust']);
   assert.deepEqual(suggestions(dom), ['Compassion']);
@@ -261,10 +263,12 @@ test('typing a tag and pressing Add (or Enter) adds it, clears the box and keeps
   seed(f);
   const dom = await mountApp(f, 'owner');
   await ready(dom);
+  const reads = sermonReads(dom).length;
   type(dom, '  Prayer   Walks ');
   submit(dom);
   await until(() => pills(dom).includes('Prayer Walks'), 'the typed tag, with its spaces collapsed');
   await settled(dom);
+  assert.equal(sermonReads(dom).length, reads, 'add does not reload the sermon');
   assert.deepEqual(headerTags(dom), ['grace', 'trust', 'Prayer Walks']);
   assert.equal(input(dom).value, '', 'the box is empty again');
   assert.equal(focusKey(dom), 'tag-add-input');
@@ -285,9 +289,11 @@ test('removing a tag takes it off at once, from the list, the header and the ser
   seed(f);
   const dom = await mountApp(f, 'owner');
   await ready(dom);
+  const reads = sermonReads(dom).length;
   removeButton(dom, 'grace').dispatch('click');
   await until(() => !pills(dom).includes('grace'), 'grace removed');
   await settled(dom);
+  assert.equal(sermonReads(dom).length, reads, 'remove does not reload the sermon');
   assert.deepEqual(pills(dom), ['trust']);
   assert.deepEqual(headerTags(dom), ['trust']);
   assert.equal(count(dom), null, 'the count line is not shown far from the limit');
@@ -494,6 +500,28 @@ test('a write that was saved but whose list could not be read again says so, and
   one(section(dom), e => e.getAttribute('data-action') === 'retry-tags').dispatch('click');
   await ready(dom);
   assert.ok(pills(dom).includes('Compassion'));
+  assert.ok(headerTags(dom).includes('Compassion'));
+  assert.ok(dom.app.state.items.find(item => item.id === A).tags.includes('Compassion'));
+}));
+
+test('returning to the same sermon while a write is pending refreshes the new editor', () => withFixture(async f => {
+  seed(f);
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  let holding = false;
+  const dom = await mountApp(f, 'owner', { hold: async method => { if (holding && method === 'POST') await gate; } });
+  await ready(dom);
+  holding = true;
+  acceptButton(dom, 'Compassion').dispatch('click');
+  dom.go('#/library');
+  dom.go(`#/sermons/${A}`);
+  await ready(dom);
+  assert.ok(!pills(dom).includes('Compassion'));
+  release();
+  await until(() => pills(dom).includes('Compassion'), 'the returned editor refreshes');
+  await dom.app.idle();
+  assert.ok(headerTags(dom).includes('Compassion'));
+  assert.ok(dom.app.state.items.find(item => item.id === A).tags.includes('Compassion'));
 }));
 
 test('a write still running when the person leaves the page changes nothing on the page they went to', () => withFixture(async f => {

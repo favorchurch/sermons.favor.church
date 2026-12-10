@@ -572,6 +572,7 @@ test('a failed load shows an error with Try again, and a cut list says how many 
   const dom = await mountApp(f, 'owner', { api });
   await until(() => all(dom.root, e => e.hasClass('state-error')).length === 1, 'the error state');
   assert.match(textOf(one(dom.root, e => e.hasClass('state-error'))), /The sermons could not be loaded/);
+  assert.doesNotMatch(textOf(one(dom.root, e => e.getAttribute('id') === 'all-sermons-summary')), /Loading/);
   assert.equal(all(dom.root, e => e.tag === 'h1').length, 1, 'the heading stays while the error shows');
   byAttr(dom, 'data-action', 'retry').dispatch('click');
   await ready(dom, 4);

@@ -45,10 +45,14 @@ const selectorsOf = rule => rule.selector.split(/,\s*/).map(s => s.replace(/^htm
 
 test('the boot HTML shows the logo in a status splash with a visually hidden label, not the text-only line', () => {
   const html = read('public/index.html');
-  const splash = /<div class="splash" role="status">([\s\S]*?)<\/div>/.exec(html);
-  assert.ok(splash, 'the splash is a role=status box');
-  assert.match(splash[1], /<img class="splash-logo" src="\/assets\/icon\.svg" width="64" height="64" alt="">/, 'the logo is decorative; the label carries the words');
-  assert.match(splash[1], /<p class="sr-only">Loading your library&hellip;<\/p>/, 'the label is visually hidden');
+  const box = html.indexOf('<div class="splash">');
+  assert.ok(box > 0, 'the splash is a box in main');
+  const open = html.indexOf('<div class="splash-status" role="status">');
+  assert.ok(open > box, 'the splash carries role=status inside the box');
+  const inside = html.slice(open, html.indexOf('</div>', open));
+  assert.match(inside, /<p class="sr-only">Loading your library&hellip;<\/p>/, 'the status region holds the visually hidden label');
+  assert.match(inside, /<img class="splash-logo" src="\/assets\/icon\.svg" width="64" height="64" alt="">/, 'and the decorative logo');
+  assert.equal(html.split('Loading your library').length - 1, 1, 'the label appears once in the boot HTML');
   assert.doesNotMatch(html, /<p class="boot" role="status">/, 'the text-only line is gone (the noscript message stays text)');
   assert.match(html, /<link rel="stylesheet" href="\/assets\/themes\/browse\.css">/, 'the splash styles load with the page');
   assert.ok(html.indexOf('class="splash"') > html.indexOf('<main'), 'the splash sits in main, where the app renders');
@@ -65,9 +69,12 @@ test('the library and boot loading state is the logo splash: heading kept, no sk
       const screen = one(page, n => n.hasClass('state-splash'));
       assert.ok(screen.hasClass('state-loading'), 'the loading hook QA12 and the app rely on');
       assert.equal(screen.getAttribute('aria-busy'), 'true');
-      assert.equal(screen.getAttribute('role'), null, 'not a status node inserted with its text (QA12)');
+      assert.equal(screen.getAttribute('role'), null, 'the loading section has no role (QA12); the role=status region is inside it');
+      const status = one(screen, n => n.getAttribute('role') === 'status', 'the splash carries role=status');
+      assert.equal(textOf(one(status, n => n.hasClass('sr-only'))), 'Loading your library…', 'the status region holds the visually hidden label');
+      assert.equal(one(status, n => n.hasClass('splash-logo')).getAttribute('alt'), '', 'the logo is decorative');
       assert.equal(screen.getAttribute('aria-live'), null);
-      assert.equal(textOf(one(screen, n => n.hasClass('sr-only'))), 'Loading your library…');
+      assert.equal(all(screen, n => n.hasClass('sr-only')).length, 1, 'one visually hidden label in the splash');
       const logo = one(screen, n => n.hasClass('splash-logo'));
       assert.equal(logo.tag, 'img');
       assert.equal(logo.getAttribute('src'), '/assets/icon.svg');
@@ -111,6 +118,12 @@ test('the app shows the splash while the library loads, and the label is announc
     const main = doc.createElement('main');
     const headerRoot = doc.createElement('header');
     const announcer = doc.createElement('div');
+    const textContent = Object.getOwnPropertyDescriptor(FakeElement.prototype, 'textContent');
+    const announcements = [];
+    Object.defineProperty(announcer, 'textContent', {
+      get() { return textContent.get.call(this); },
+      set(value) { announcements.push(value); textContent.set.call(this, value); }
+    });
     const toastRoot = doc.createElement('div');
     doc.body.append(main, headerRoot, announcer, toastRoot);
     const api = { get: () => new Promise(() => {}), post: () => new Promise(() => {}) };
@@ -119,9 +132,15 @@ test('the app shows the splash while the library loads, and the label is announc
     await settle();
     const screen = one(main, n => n.hasClass('state-splash'), 'the library loading state is the splash');
     assert.equal(one(screen, n => n.hasClass('splash-logo')).getAttribute('src'), '/assets/icon.svg');
+    assert.equal(screen.getAttribute('role'), null, 'the loading section has no role (QA12)');
+    const region = one(screen, n => n.getAttribute('role') === 'status', 'the rendered splash carries role=status');
+    assert.equal(textOf(region), 'Loading your library…', 'the rendered status region holds the label');
     assert.equal(textOf(announcer), 'Loading your library…');
     app.render();
     assert.equal(textOf(announcer), 'Loading your library…', 'a re-render while loading does not announce again');
+    assert.deepEqual(announcements, ['Loading your library…'], 'loading is written to the announcer only once');
+    const labelled = all(main, n => n.getAttribute('role') === 'status' && /Loading your library/.test(textOf(n)));
+    assert.equal(labelled.length, 1, 'after a re-render the page has one labelled status region, not one per render');
   } finally { delete globalThis.document; }
 });
 
