@@ -16,22 +16,18 @@ const { createApi } = await import(J('api.js'));
 
 let inFlight = 0;
 
-/** Real Worker handler as `actor`. Like a browser, it follows the 307 a merged-away place answers with. */
+
+/** Real Worker handler as `actor`. */
 function realApi(f, actor, calls = []) {
   const fetchImpl = async (path, init) => {
     inFlight++;
     try {
-      for (let hops = 0; ; hops++) {
-        calls.push(init.method + ' ' + path);
-        const response = await handleRequest(new Request(origin + path, {
-          method: init.method,
-          headers: { ...init.headers, cookie: SESSION_COOKIE + '=' + f.tokens[actor], ...(init.method === 'GET' ? {} : { origin }) },
-          body: init.body
-        }), f.env);
-        const location = response.headers.get('location');
-        if (response.status !== 307 || !location || hops >= 5) return response;
-        path = location;
-      }
+      calls.push(init.method + ' ' + path);
+      return await handleRequest(new Request(origin + path, {
+        method: init.method,
+        headers: { ...init.headers, cookie: SESSION_COOKIE + '=' + f.tokens[actor], ...(init.method === 'GET' ? {} : { origin }) },
+        body: init.body
+      }), f.env);
     } finally { inFlight--; }
   };
   return createApi({ fetchImpl });
@@ -202,6 +198,7 @@ test('a merged id that is not in the loaded list is looked up once, not on every
   dom.go(placePage(survivor));
   await settle();
   assert.equal(calls.filter(c => c === `GET /api/workspaces/${ids.w1}/places/${ids.place1}`).length, 1);
+  assert.equal(calls.filter(c => c === `GET /api/workspaces/${ids.w1}/places/${survivor}`).length, 0, 'the 200 {merged_into} answer is read, no second request follows a redirect');
 }));
 
 test('an old address for a place that never existed ends on Location not found', () => withFixture(async f => {
