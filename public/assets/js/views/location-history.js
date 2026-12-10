@@ -1,4 +1,5 @@
-// Location preaching history (#/locations/<id> and #/locations/none).
+// A Library place page (#/library/places/<id>, and #/library/places/none for No location): the place's preaching history.
+// Owner, Admin and Editor get Edit location, whose modal holds the place tools (name, thumbnail, aliases, merge).
 // Opens in Table by default and persists historyView independently of Library's locationView.
 import { h } from '../dom.js';
 import { VIEWS, libraryHref, sermonHref } from '../router.js';
@@ -181,7 +182,7 @@ export function locationHistoryPage(ctx) {
     ? formatWhenShort(loc.last_preached_on, loc.last_date_precision)
     : '—';
 
-  const page = h('div', { class: `location-history history-${activeView} browse-page`, 'data-view': 'location-history', 'data-location-id': loc.id },
+  const page = h('div', { class: `location-history history-${activeView} browse-page`, 'data-view': 'location-history', 'data-place-page': '', 'data-location-id': loc.id },
     h('div', { class: 'back-bar' },
       h('a', { class: 'back-link', href: libraryHref(state.locationFilters) }, lineIcon('arrowLeft', 16), 'Library')),
     h('header', { class: 'location-hero' },
@@ -191,7 +192,7 @@ export function locationHistoryPage(ctx) {
         subtitle ? h('p', { class: 'page-summary' }, subtitle) : null),
       h('div', { class: 'page-head-actions' },
         editor && !loc.isFallback
-          ? h('button', { type: 'button', class: 'btn', 'data-action': 'edit-location', onclick: () => ctx.editLocation(loc) }, lineIcon('edit', 16), 'Edit location')
+          ? h('button', { type: 'button', class: 'btn', 'data-action': 'edit-location', 'data-location-id': loc.id, onclick: () => ctx.editLocation(loc) }, lineIcon('edit', 16), 'Edit location')
           : null,
         editor
           ? h('button', { type: 'button', class: 'btn btn-primary', 'data-action': 'add-preaching', onclick: () => ctx.addPreaching(loc.id) }, lineIcon('plus', 16), 'Add preaching')

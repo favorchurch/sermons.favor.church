@@ -44,10 +44,10 @@ const railStubPath = state => `/__preview/rail-${state}.js`;
 export const FOCUS_TARGETS = {
   'nav-library': '[data-nav=library]',
   'nav-search': '[data-nav=search]',
-  'nav-locations': '[data-nav=locations]',
+  'nav-all-sermons': '[data-nav=all-sermons]',
   'nav-settings': '[data-nav=settings]',
   'rail-toggle': '[data-action=toggle-rail]',
-  'library-location': '[data-view=locations] a[href^="#/locations/"]',
+  'library-location': '[data-view=locations] a[href^="#/library/places/"]',
   'history-row': '[data-view=location-history] a[href^="#/sermons/"]',
   // Settings > Layout: the first card that is not the chosen one, and the chosen one, so selected and focused can be told apart.
   'layout-card': '[data-layout-option][aria-pressed="false"]',

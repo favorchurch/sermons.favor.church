@@ -751,3 +751,25 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
   .latest-float .lf-row { min-height: 44px; padding: 6px 10px; }
   .latest-float .lf-status { padding: 8px 14px; }
 }
+
+/* Place tools in the Edit location modal (Owner, Admin and Editor): collapsible groups. Tokens only: paper, line, accent. */
+.place-tool { display: grid; gap: 4px; align-content: start; min-width: 0; padding-top: 4px; border-top: 1px solid var(--theme-line, var(--line)); }
+.place-tool .sub-heading, .place-tool .hint { margin: 0; }
+.tool-toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 4px; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: left; cursor: pointer; border-radius: 6px; }
+.tool-toggle:hover { background: var(--theme-active, var(--accent-soft)); }
+.tool-chev { display: grid; flex: none; }
+.tool-toggle[aria-expanded="true"] .tool-chev { transform: rotate(90deg); }
+.tool-body { display: grid; gap: 8px; align-content: start; min-width: 0; padding: 0 4px 4px; }
+.tool-body[hidden] { display: none; }
+.tool-body > .btn { justify-self: start; }
+.alias-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.alias-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.alias-name { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.alias-form { display: grid; gap: 6px; }
+.alias-form-row { display: flex; gap: 8px; align-items: stretch; }
+.alias-form-row .input { flex: 1 1 auto; min-height: 44px; }
+.alias-form .btn { flex: none; }
+@media (max-width: 640px) {
+  .alias-form-row { flex-wrap: wrap; }
+  .alias-form-row .input { flex-basis: 100%; font-size: 16px; }  .tool-body > .btn, .tool-body [data-action="preview"], .tool-body [data-action="merge-location"], .alias-form .btn { width: 100%; justify-content: center; }
+}

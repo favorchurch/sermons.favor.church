@@ -8,6 +8,7 @@ import { PRECISION_OPTIONS, localToday, plural } from '../format.js';
 import { COVER_PALETTES, NO_LOCATION_ID, locationCover, validateThumbnailFile } from '../locations-model.js';
 import { lineIcon, thumbnailSrc } from './covers.js';
 import { placeCombobox, NEW_PLACE } from './place-combobox.js';
+import { aliasTool, disclosure } from './place-tools.js';
 
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
 
@@ -516,7 +517,12 @@ export function editEventDialog({ client, event, places = [], versions = [], onS
 }
 
 /** Create or edit a location: name, city, country, illustrated cover swatch, and optional thumbnail upload/remove. */
-export function locationDialog({ client, place = null, onSaved, onPartial }) {
+/**
+ * Create or edit a location. Editing can carry the place tools (`tools`, for Owner, Admin and Editor): the modal's
+ * groups are collapsible sections, with the details (name, city, country, thumbnail) open and the aliases and the merge
+ * closed. `tools` is { others, addAlias, removeAlias, onMerged }.
+ */
+export function locationDialog({ client, place = null, onSaved, onPartial, tools = null }) {
   const editing = Boolean(place);
   const name = field({ label: 'Location name', name: 'display_name', value: place?.display_name || '', required: true, maxlength: 120, autofocus: true });
   const city = field({ label: 'City', name: 'city', value: place?.city || '', maxlength: 120 });
@@ -616,11 +622,35 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
     h('div', { class: 'cover-swatches', role: 'group', 'aria-label': 'Illustrated cover styles' }, ...swatches),
     removeButton);
 
-  const form = h('form', { novalidate: true },
+  const detailFields = [
     h('p', { class: 'hint' }, editing ? 'Existing preaching history will be preserved.' : 'Create a location even if it has no sermons yet.'),
-    name.wrapper, city.wrapper, country.wrapper, coverGroup, thumbInput.wrapper, dialogFooter(formError, node));
+    name.wrapper, city.wrapper, country.wrapper, coverGroup, thumbInput.wrapper
+  ];
+  const withTools = editing && Boolean(tools);
+  const detailsGroup = withTools ? disclosure({ name: 'details', title: 'Name and thumbnail', open: true, children: detailFields }) : null;
+  let merging = false; // a merge is running: Save must not write to the place it is deleting
+  const form = h('form', { novalidate: true },
+    ...(withTools
+      ? [
+        detailsGroup,
+        disclosure({ name: 'aliases', title: 'Also known as', children: aliasTool({ place, addAlias: tools.addAlias, removeAlias: tools.removeAlias }) }),
+        disclosure({
+          name: 'merge', title: 'Merge into another place',
+          children: mergeTool({
+            client, place, others: tools.others || [],
+            isSaving: () => form.getAttribute('aria-busy') === 'true',
+            onBusy: on => { merging = on; if (on) submit.setAttribute('disabled', ''); else if (!thumbGuard.invalid()) submit.removeAttribute('disabled'); },
+            onMerged: async targetId => { opened.close(); await tools.onMerged?.({ target_place_id: targetId }); }
+          })
+        })
+      ]
+      : detailFields),
+    dialogFooter(formError, node));
   const opened = openDialog({ title: editing ? 'Edit location' : 'New location', body: form, name: editing ? 'edit-location' : 'new-location' });
+  if (withTools) opened.dialog.setAttribute('data-place-tools', '');
   dialogApi.close = opened.close;
+  // Save shows any field message, so a collapsed details group opens first (the message would be hidden in it).
+  form.addEventListener('submit', () => detailsGroup?.expand());
 
   let savedPlace = place;
   let wrote = false;
@@ -629,7 +659,7 @@ export function locationDialog({ client, place = null, onSaved, onPartial }) {
   opened.dialog.addEventListener('close', () => { if (wrote && !completed && form.getAttribute('aria-busy') !== 'true') onPartial?.(savedPlace); });
 
   wireForm({
-    form, submit, formError, dialog: opened, blocked: thumbGuard.invalid,
+    form, submit, formError, dialog: opened, blocked: () => merging || thumbGuard.invalid(),
     fields: { display_name: name, city, country, thumbnail: thumbInput },
     save: async () => {
       if (!name.control.value.trim()) {
@@ -716,26 +746,30 @@ function impactBox(impact, place, targetPlace) {
     h('p', { class: 'hint' }, 'The history of the merge is kept, but the merge cannot be undone here.'));
 }
 
-/** Merge one location into another, requiring an impact preview for the chosen target first. */
-export function mergeLocationDialog({ client, place, others, onDone }) {
+/**
+ * The merge group of the Edit location modal: pick the place to keep, show the impact preview, then confirm. The merge
+ * needs a preview for the chosen target first, and changing the choice drops it. `onMerged` gets the surviving place's id.
+ */
+function mergeTool({ client, place, others, onMerged, isSaving = () => false, onBusy = () => {} }) {
+  if (!others.length) return [h('p', { class: 'hint' }, 'There is no other place to merge into yet.')];
   const target = field({
-    label: 'Merge into', name: 'target_place_id', required: true, autofocus: true,
+    label: 'Merge into', name: 'target_place_id',
     hint: 'Choose the location to keep. The one you are merging away is deleted.',
     children: [h('option', { value: '' }, 'Choose a location…'), ...others.map(p => h('option', { value: p.id }, p.display_name))]
   });
   const preview = h('div', { class: 'impact-slot' });
-  const formError = formErrorBox();
-  const dialogApi = { close: () => {} };
-  const { submit, node } = actions(dialogApi, 'Merge locations', { danger: true });
-  submit.setAttribute('disabled', '');
-  const previewButton = h('button', { type: 'button', class: 'btn', 'data-action': 'preview' }, 'Show what will change');
+  const error = h('p', { class: 'form-error', id: 'merge-error', role: 'alert', hidden: true });
+  const confirm = h('button', { type: 'button', class: 'btn btn-danger btn-touch', 'data-action': 'merge-location', 'data-location-id': place.id, disabled: true }, lineIcon('merge', 16), 'Merge locations');
+  const previewButton = h('button', { type: 'button', class: 'btn btn-touch', 'data-action': 'preview' }, 'Show what will change');
   let previewed = null;
-  const reset = () => { previewed = null; preview.replaceChildren(); submit.setAttribute('disabled', ''); };
+  let busy = false;
+  const fail = message => { error.textContent = message; setHidden(error, !message); };
+  const reset = () => { previewed = null; preview.replaceChildren(); confirm.setAttribute('disabled', ''); fail(''); };
   target.control.addEventListener('change', reset);
   previewButton.addEventListener('click', async () => {
     const chosen = target.control.value;
     target.setError('');
-    formError.setAttribute('hidden', '');
+    fail('');
     if (!chosen) { target.setError('Choose the location to merge into.'); target.control.focus(); return; }
     previewButton.setAttribute('disabled', '');
     try {
@@ -743,25 +777,36 @@ export function mergeLocationDialog({ client, place, others, onDone }) {
       if (target.control.value !== chosen) return;
       previewed = chosen;
       preview.replaceChildren(impactBox(impact, place, others.find(p => p.id === chosen)));
-      submit.removeAttribute('disabled');
-    } catch (error) {
-      formError.textContent = describeError(error);
-      setHidden(formError, false);
+      confirm.removeAttribute('disabled');
+      // On a phone the preview and the confirm button sit below the sticky footer, so bring them into view.
+      confirm.scrollIntoView?.({ block: 'nearest' });
+    } catch (failure) {
+      fail(describeError(failure));
     } finally { previewButton.removeAttribute('disabled'); }
   });
-  const form = h('form', { novalidate: true },
-    h('p', null, `Merge “${place.display_name}” (${plural(place.event_count, 'preaching')}) into another location.`),
-    target.wrapper, h('div', null, previewButton), preview, dialogFooter(formError, node));
-  const opened = openDialog({ title: 'Merge locations', body: form, name: 'merge-location' });
-  dialogApi.close = opened.close;
-  wireForm({
-    form, submit, formError, dialog: opened, onDone, fields: { target_place_id: target },
-    save: async () => {
-      if (!previewed || previewed !== target.control.value) { target.setError('Show what will change first.'); throw new Handled(); }
-      await client.mergePlaces(place.id, previewed);
+  confirm.addEventListener('click', async () => {
+    if (busy || isSaving()) return;
+    if (!previewed || previewed !== target.control.value) { target.setError('Show what will change first.'); return; }
+    busy = true;
+    onBusy(true);
+    confirm.setAttribute('disabled', '');
+    previewButton.setAttribute('disabled', '');
+    const chosen = previewed;
+    try {
+      await client.mergePlaces(place.id, chosen);
+      await onMerged(chosen);
+    } catch (failure) {
+      busy = false;
+      onBusy(false);
+      previewButton.removeAttribute('disabled');
+      if (previewed === target.control.value) confirm.removeAttribute('disabled');
+      fail(describeError(failure));
     }
   });
-  return opened;
+  return [
+    h('p', { class: 'hint' }, `Merge “${place.display_name}” (${plural(place.event_count, 'preaching')}) into another location. Merging closes this window and drops unsaved changes to the name and thumbnail.`),
+    target.wrapper, h('div', null, previewButton), preview, error, h('div', null, confirm)
+  ];
 }
 
 function sermonImpactBox(impact, source, target, places) {

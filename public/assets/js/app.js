@@ -6,7 +6,7 @@ import { ApiError, describeError } from './api.js';
 import { applyLayout, isLayout, LAYOUT_LABELS, readLayoutCookie } from './layout.js';
 import { createLibraryClient } from './data.js';
 import {
-  LIBRARY_HREF, libraryHref, parseRoute, hrefFor, locationHref, sermonHref, notesHref, cleanQuery, hasLibraryView, hasSearchScope
+  LIBRARY_HREF, libraryHref, parseRoute, hrefFor, legacyRedirect, locationHref, sermonHref, notesHref, cleanQuery, hasLibraryView, hasSearchScope
 } from './router.js';
 import { createPrefs } from './prefs.js';
 import { summarise } from './library-model.js';
@@ -16,7 +16,6 @@ import { hideTip } from './tooltip.js';
 import { libraryPage } from './views/library.js';
 import { latestFloat } from './views/latest-float.js';
 import { locationHistoryPage } from './views/location-history.js';
-import { locationsManagePage } from './views/locations.js';
 import { locationsCompletePage } from './views/locations-complete.js';
 import { sermonPage } from './views/sermon.js';
 import { searchPage, notesPanel } from './views/search.js';
@@ -27,13 +26,13 @@ import { loadingState, emptyState, errorState, deniedState } from './views/state
 import { canEdit } from './permissions.js';
 import {
   addPreachingDialog, confirmArchiveDialog, editEventDialog, editSermonDialog, locationDialog, mergeSermonDialog,
-  mergeLocationDialog, newDraftDialog, newWorkspaceDialog, workspaceNameError, workspaceNameField
+  newDraftDialog, newWorkspaceDialog, workspaceNameError, workspaceNameField
 } from './views/dialogs.js';
 
 // Pages whose heading stays on screen while their data loads.
-const LOADING_TITLES = { library: 'Library', locations: 'Locations', 'locations-complete': 'Locations to complete' };
+const LOADING_TITLES = { library: 'Library', 'all-sermons': 'All Sermons', 'locations-complete': 'Locations to complete' };
 
-export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, replaceHash = setHash, today, navigate, initialLayout, scrollToTop, prefs = createPrefs({ api }) }) {
+export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, replaceHash = setHash, redirect = replaceHash, today, navigate, initialLayout, scrollToTop, prefs = createPrefs({ api }) }) {
   const savedLayout = prefs.get('layout');
   const bootLayout = isLayout(savedLayout) ? savedLayout : isLayout(initialLayout) ? initialLayout : readLayoutCookie();
   const state = {
@@ -58,6 +57,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   let detail = null;
   let search = null; // { key, scope, quick, deep } for the search page; each stage is { phase, data?, error? }
   let notes = null; // the same, for a sermon's Find in notes tab
+  let placeLookup = null; // { id, phase } for a place page whose place is not in the loaded list (merged away, new, or gone)
   let lastSignature = null;
   let headerSignature = null;
   let needsFocus = false;
@@ -93,7 +93,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
 
   /** The route for the current address. An address that leaves out a view or search scope gets the saved one. */
   function currentRoute() {
-    const hash = getHash();
+    const hash = legacyRedirect(getHash()) ?? getHash();
     const route = parseRoute(hash);
     if (route.name === 'library' && !hasLibraryView(hash)) {
       return { ...route, view: state.locationView || prefs.get('locationView') || 'covers' };
@@ -261,6 +261,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     prefs.set({ workspaceId: id, archive: 'active', series: 'all' });
     search = null;
     notes = null;
+    placeLookup = null;
     setHash(LIBRARY_HREF);
     loadWorkspace();
   }
@@ -290,6 +291,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       // A newer refresh, or a switch to another workspace, makes this answer stale.
       if (seq === refreshSeq && workspaceId === state.workspaceId) {
         setLibrary(library);
+        return true;
       }
     } catch {
       toast(failure);
@@ -475,6 +477,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     return locationDialog({
       client,
       place,
+      tools: place ? placeTools(place) : null,
       onPartial: refreshAndRender,
       onSaved: async saved => {
         const name = saved?.display_name || place?.display_name;
@@ -500,17 +503,69 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     track(refreshLibrary());
   }
 
-  function openMergeLocationDialog(place, others) {
-    return mergeLocationDialog({
-      client,
-      place,
-      others,
-      onDone: async () => {
+  /**
+   * The place tools of the Edit location modal. An alias change shows in the lists at once and is fetched again behind
+   * it; a refused one throws to the modal, which shows it. A merge removes the place, so when its own page is open the
+   * address is replaced by the survivor's.
+   */
+  function placeTools(place) {
+    const changeAlias = async (change, message) => {
+      const workspaceId = state.workspaceId;
+      const saved = await change();
+      if (state.workspaceId !== workspaceId) return saved;
+      state.places = state.places.map(p => (p.id === place.id
+        ? { ...p, aliases: Array.isArray(saved?.aliases) ? saved.aliases : p.aliases, updated_at: saved?.updated_at ?? p.updated_at }
+        : p));
+      toast(message);
+      announce(message);
+      track(refreshLibrary());
+      return saved;
+    };
+    return {
+      others: state.places.filter(p => p.id !== place.id),
+      addAlias: alias => changeAlias(() => client.addPlaceAlias(place.id, alias), `Alias “${alias}” added.`),
+      removeAlias: alias => changeAlias(() => client.removePlaceAlias(place.id, alias), `Alias “${alias}” removed.`),
+      onMerged: async merged => {
         toast('Locations merged.');
         await refreshLibrary();
+        const route = currentRoute();
+        if (route.name === 'location' && route.id === place.id && merged?.target_place_id) redirect(locationHref(merged.target_place_id));
         render();
       }
-    });
+    };
+  }
+
+  /**
+   * A place page's place when it is not in the loaded list: the API answers a merged-away id with 200 {merged_into: the
+   * survivor} (the address is replaced by the survivor's, here, not by following a redirect), a place another person just
+   * added (the list is fetched again) or not found.
+   */
+  async function resolvePlace(id) {
+    const lookup = { id, phase: 'loading' };
+    placeLookup = lookup;
+    try {
+      const found = await client.getPlace(id);
+      if (placeLookup !== lookup) return;
+      const refreshed = await refreshLibrary('The location list could not be refreshed. Try again.');
+      if (placeLookup !== lookup) return;
+      if (!refreshed && !state.places.some(p => p.id === id)) throw new Error('Location list refresh failed');
+      const survivorId = typeof found?.merged_into === 'string' ? found.merged_into : found?.merged_into?.id;
+      if (survivorId && survivorId !== id) {
+        placeLookup = null;
+        if (currentRoute().id === id) {
+          const survivor = state.places.find(p => p.id === survivorId);
+          toast(survivor ? `That place was merged. Showing “${survivor.display_name}”.` : 'That place was merged.');
+          redirect(locationHref(survivorId));
+        }
+      } else if (state.places.some(p => p.id === id)) placeLookup = null;
+      else lookup.phase = 'missing';
+    } catch (error) {
+      if (placeLookup !== lookup) return;
+      if (error instanceof ApiError && error.status === 404) lookup.phase = 'missing';
+      else { lookup.phase = 'failed'; lookup.error = error; }
+    }
+    const current = currentRoute();
+    if (current.name === 'location' && current.id === id) render();
   }
 
   function sermonView(route) {
@@ -569,6 +624,14 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       ? fallbackLocation(state.fallback)
       : state.places.find(p => p.id === route.id);
     if (!loc) {
+      if (placeLookup?.id !== route.id) resolvePlace(route.id);
+      if (placeLookup?.phase === 'loading') return loading('Loading location…');
+      if (placeLookup?.phase === 'failed') {
+        return errorState({
+          title: 'This location could not be loaded', body: describeError(placeLookup.error),
+          actions: [h('button', { type: 'button', class: 'btn btn-primary', onclick: () => { placeLookup = null; render(); } }, 'Try again')]
+        });
+      }
       document.title = 'Location not found · Sermon Bank';
       return emptyState({
         title: 'Location not found',
@@ -576,6 +639,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
         actions: [h('a', { class: 'btn btn-primary', href: LIBRARY_HREF }, 'Back to the library')]
       });
     }
+    placeLookup = null;
     document.title = `${loc.display_name} · Sermon Bank`;
     return locationHistoryPage({
       location: loc,
@@ -631,14 +695,16 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       document.title = 'Locations to complete · Sermon Bank';
       return locationsCompletePage({ state, announce, save: completeLocation });
     }
-    if (route.name === 'locations') {
-      document.title = 'Locations · Sermon Bank';
-      return locationsManagePage({
-        state, client, announce,
-        newLocation: () => openLocationDialog(null),
-        editLocation: target => openLocationDialog(target),
-        mergeLocation: (target, others) => openMergeLocationDialog(target, others)
-      });
+    if (route.name === 'all-sermons') {
+      document.title = 'All Sermons · Sermon Bank';
+      return h('div', { class: 'browse-page', 'data-view': 'all-sermons' },
+        h('header', { class: 'page-head' }, h('div', { class: 'page-head-left' },
+          h('div', { class: 'page-head-copy' }, h('h1', { class: 'page-title', id: 'page-title', tabindex: '-1' }, 'All Sermons')))),
+        emptyState({
+          title: 'The full list is coming',
+          body: 'The index of every sermon is not ready yet. Use the Library or Search to find a sermon.',
+          actions: [h('a', { class: 'btn btn-primary', href: LIBRARY_HREF }, 'Go to the library')]
+        }));
     }
     if (route.name === 'search') return searchView(route);
     if (route.name === 'settings') {
@@ -685,6 +751,9 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   }
 
   function render() {
+    // An address from before the place pages is replaced (not pushed) by its current one, so Back never returns to it.
+    const legacy = legacyRedirect(getHash());
+    if (legacy) redirect(legacy);
     const route = currentRoute();
     const signature = `${route.name}|${route.id || ''}|${route.section || ''}|${route.tab || ''}`;
     // Leaving the page a modal was opened on (Back, a typed address) closes it, so it never floats over another view.

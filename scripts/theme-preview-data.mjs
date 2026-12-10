@@ -8,6 +8,8 @@ export const PREVIEW_PDF_KEY = 'preview/grace-enough-for-today.pdf';
 export const PREVIEW_OWNER = { id: 'a1000000-0000-4000-8000-000000000001', email: 'preview@example.test', name: 'Preview Owner' };
 /** Locations the many fixture adds in front of Riverbend Chapel in name order. */
 export const MANY_FILLER_PLACES = 600;
+/** A place already merged into Riverbend Chapel: opening its old address lands on Riverbend Chapel. */
+export const PREVIEW_MERGED_PLACE_ID = 'd1000000-0000-4000-8000-000000000010';
 const uuid = n => `b1000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 /** Walking on Water, already merged into Grace Enough for Today: hidden, and its old address redirects to the survivor. */
 export const PREVIEW_MERGED_SERMON_ID = uuid(2);
@@ -62,6 +64,11 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
     db.execute('INSERT INTO places(id,workspace_id,display_name,city,country,cover) VALUES (?,?,?,?,?,?)', [id, workspaceId, name, city, country, cover]);
   }
   db.execute('INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES (?,?,?)', [workspaces[0].id, places[0][0], 'Riverbend Main']);
+  // A place merged into Riverbend Chapel before this data starts: its old id still resolves to Riverbend Chapel (the API
+  // answers 200 with merged_into), and the name it had stays on the survivor as an alias, as a real merge leaves it.
+  db.execute('INSERT INTO place_merges(id,workspace_id,source_place_id,source_display_name,target_place_id,moved_event_count,moved_aliases_json) VALUES (?,?,?,?,?,0,?)',
+    ['d2000000-0000-4000-8000-000000000001', workspaces[0].id, PREVIEW_MERGED_PLACE_ID, 'Riverbend Annex', places[0][0], '[]']);
+  db.execute('INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES (?,?,?)', [workspaces[0].id, places[0][0], 'Riverbend Annex']);
   // The many fixture: 600 more empty locations in the first workspace, named so that they sort between Lakeside Hall and
   // Riverbend Chapel. A name-ordered list is then 4 + 600 long before Riverbend Chapel, so it and the sermons preached
   // there sit past the 500th location (the first page of the old, unpaged list).
