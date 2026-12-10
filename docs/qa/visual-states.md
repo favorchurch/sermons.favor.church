@@ -6,7 +6,7 @@ Every state the visual review needs for the location-first UI, in Office state-s
 
 ## How these were verified
 
-391 states, run against the theme preview at 1280x800 and 390x844 as described below. The first 373 include the 34 added by T5 under Search page scopes, snippets and quick-filter jump, and the 38 added by T6 under People & Access invitations, Trash and sermon delete (the sermon merge, merged-address and location-history states were also captured at 1440x900):
+392 states, run against the theme preview at 1280x800 and 390x844 as described below. They include the 34 added by T5 under Search page scopes, snippets and quick-filter jump, and the 38 added by T6 under People & Access invitations, Trash and sermon delete (the sermon merge, merged-address and location-history states were also captured at 1440x900):
 
 ```sh
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
@@ -29,6 +29,7 @@ The seven T7 `pdf-retry-*` and `import-*` states were run at 1280x800 and 390x84
 - **`&state=<name>`** is ignored by the app. It makes the address unique, so the browser loads a fresh document and a dialog left open by an earlier state cannot carry over. Keep it.
 - **`&preview_rail=<collapsed|expanded>`** sets the stored side rail choice before the app starts, so a navigation state does not depend on the state before it.
 - **`&preview_focus=<target>`** puts keyboard-style focus on one control (see below). Unknown targets are refused.
+- **`&preview_motion=reduce`** emulates `prefers-reduced-motion: reduce` for the page. A state cannot set the browser's preference, so each stylesheet the page links is served with its reduce query matching and its no-preference query never matching, and the real reduced-motion rules apply. Any other value is refused. Use it only in a state that needs reduced motion.
 - **`&preview_filters=<open|archived>`** works the Library's Filters sheet once the page has rendered. On a phone the sort, Include archived and place controls sit in that sheet, behind a button the steps cannot count on at every width, so a state that needs them carries this flag: `open` opens the sheet (the controls are then visible at 390px, and already on the page at 1280px), `archived` turns Include archived on and closes the sheet again. Both finish by setting `data-preview-filters="done"` on `<html>`: a state that types afterwards starts with `wait html[data-preview-filters=done]`, because a modal sheet leaves its inputs behind it unable to take typing. A place filter needs no sheet when it is set from the address (`#/library?continent=oceania`). Unknown values are refused.
 - **`&preview_file=<kind>`** chooses a synthetic file for the next thumbnail or PDF notes field that opens in a dialog and fires its change event, so the app's own checks run (a thumbnail or PDF is checked at once, a thumbnail is previewed at once, and Save stays off while the file is refused). It fills the first matching field of the page load only: `thumb-bad-type` (a GIF), `thumb-too-large` (a PNG over 2 MB), `thumb-valid` (a 16x16 PNG), `pdf-bad-type` (a Word file), `pdf-too-large` (a PDF over 10 MB) and `pdf-valid` (a one-page PDF). Unknown kinds are refused.
 - **`navigate`** takes a path with query and hash (`/?preview=...#/library`). A bare hash (`#/library`) works only when the fixture and layout are already right.
@@ -338,6 +339,7 @@ loading-original-library = navigate /?preview=loading&preview_layout=original&st
 splash-library-side-rail = navigate /?preview=loading&preview_layout=a&state=splash-library-side-rail#/library ;; wait .state-splash .splash-logo -> expect .state-splash .splash-logo
 splash-library-top-bar = navigate /?preview=loading&preview_layout=c&state=splash-library-top-bar#/library ;; wait .state-splash .splash-logo -> expect .state-splash .splash-logo
 splash-library-original = navigate /?preview=loading&preview_layout=original&state=splash-library-original#/library ;; wait .state-splash .splash-logo -> expect .state-splash .splash-logo
+splash-library-reduced-motion = navigate /?preview=loading&preview_layout=a&preview_motion=reduce&state=splash-library-reduced-motion#/library ;; wait .state-splash .splash-logo -> expect .state-splash .splash-logo
 original-header-one-line = navigate /?preview=default&preview_layout=original&state=original-header-one-line#/library -> expect [data-view=locations]
 original-scroll-reset-on-navigation = navigate /?preview=many&preview_layout=original&state=original-scroll-reset-on-navigation#/library ;; wait [data-view-option=table] ;; click [data-view-option=table] ;; type #location-search Mission Site 0 ;; scroll 1500 ;; click [data-nav=search] -> expect [data-view=search]
 top-bar-library-top-padding = navigate /?preview=default&preview_layout=c&state=top-bar-library-top-padding#/library -> expect [data-view=locations]
@@ -916,6 +918,7 @@ Run on 2026-12-09 at 1280x800 and 390x844 (68 runs) with a throwaway Chrome DevT
 | `loading-side-rail-library`, `loading-side-rail-locations` | Side rail loading: the Library and Locations heading stays at the top and six skeleton rows fill the full width of the same column. The bars are visible on the white rows. |
 | `loading-top-bar-library` | Top bar loading: heading kept, and the logo centred on the viewport in place of the skeleton rows. |
 | `splash-library-side-rail`, `splash-library-top-bar`, `splash-library-original` | Library loading splash in each layout: the app logo centred on the viewport in a fixed box, the page heading kept above it, and no skeleton rows. The box is the same one the boot HTML shows, so the logo does not move when the app replaces the boot screen. |
+| `splash-library-reduced-motion` | The Library loading splash with reduced motion (`preview_motion=reduce`): the same box, logo and heading, with the logo still (no pulse). |
 | `loading-original-library` | Original loading: the Library heading stays at the top and eight skeleton cards fill the page below it, in the same colour as the side-rail and top-bar bars. |
 | `original-header-one-line` | Original header, Library: on a phone the mark, the Sermon Bank wordmark and the navigation icons share one row and the wordmark never wraps. The Original navigation icons show the same green keyboard focus ring as the other layouts (see `nav-focus-original-*`). |
 | `original-scroll-reset-on-navigation` | Original layout, a long filtered table scrolled down, then Search chosen: Search opens. A full-page capture cannot show the scroll position, so the reset to the top is asserted by `tests/ui-shell.test.mjs` (moving to another page scrolls to the top once) and was measured at both widths (scrollY 1500 before, 0 after). |
@@ -997,7 +1000,7 @@ Every state below runs at 1280x800 and 390x844. Re-checked on 2026-12-04 with th
 | --- | --- |
 | Settings > Layout cards: chosen vs focused, green focus ring, chosen card tinted, others plain | `settings-layout-side-rail`, `settings-layout-top-bar` (only the chosen card is tinted), `settings-layout-original`, `settings-layout-focus-other`, `settings-layout-focus-selected`, `settings-layout-focus-top-bar` |
 | Loading skeleton, header kept, full-width rows | `loading-side-rail-library`, `loading-original-library` |
-| Library loading splash: logo centred, header kept | `loading-top-bar-library`, `splash-library-side-rail`, `splash-library-top-bar`, `splash-library-original` |
+| Library loading splash: logo centred, header kept, reduced motion | `loading-top-bar-library`, `splash-library-side-rail`, `splash-library-top-bar`, `splash-library-original`, `splash-library-reduced-motion` |
 | Settings > Workspace role matrix on a phone: values left-aligned under their labels | `layout-settings-column` |
 | C top padding, Original mobile header, Original scroll reset | `top-bar-library-top-padding`, `original-header-one-line`, `original-scroll-reset-on-navigation` (the page was at scrollY 1500 before Search was chosen and at 0 after, at both widths) |
 | More than 500 locations: picker and search to detail | `many-add-preaching-picker-501`, `many-add-preaching-picker-last`, `many-search-501-opens-detail`, `many-library-last-location`, `many-library-count-table`, `many-place-page-501` |
