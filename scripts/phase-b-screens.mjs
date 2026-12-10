@@ -5,7 +5,7 @@ const root = '/Users/rico/.local/state/auto-office/worktrees/ca03a333/T9';
 // Screenshots are evidence for Rico's sign-off and are never committed: they go outside the repository.
 const shots = '/Users/rico/.claude/skills/rico-mode/state/evidence/sermons-phaseb';
 await fs.mkdir(shots, {recursive:true});
-const names = ['nav-all-sermons-selected','place-page-owner','place-tools-modal','place-tools-aliases-expanded','place-tools-merge-expanded','location-merge-preview','all-sermons-list','all-sermons-timeline-tag','tag-editor-default','search-scope-everything','search-scope-places','search-scope-sermons','search-scope-note-text','search-snippet-middle','people-pending-list','people-invite-copy-link','delete-confirm','trash-list','pdf-retry-owner','import-start-owner','import-review-owner','first-run-welcome','first-run-places','first-run-next'];
+const names = ['nav-all-sermons-selected','place-page-owner','place-tools-modal','place-tools-aliases-expanded','place-tools-merge-expanded','location-merge-preview','all-sermons-list','all-sermons-timeline-tag','tag-editor-default','search-scope-everything','search-scope-places','search-scope-sermons','search-scope-note-text','search-snippet-middle','people-pending-list','people-invite-copy-link','delete-confirm','trash-list','pdf-retry-owner','import-start-owner','import-review-owner','import-review-editor','first-run-welcome','first-run-places','first-run-next'];
 const doc = await fs.readFile(`${root}/docs/qa/visual-states.md`, 'utf8');
 const lines = new Map(doc.split('\n').filter(line => line.includes(' = navigate ')).map(line => [line.split(' = ')[0], line.split(' = ')[1]]));
 const missing = names.filter(name => !lines.has(name));
@@ -45,6 +45,10 @@ try {
       }
       await page.waitForSelector(expected, {state:'visible', timeout:15000});
       if (name === 'people-invite-copy-link') await page.waitForFunction(() => !document.querySelector('#toast')?.textContent?.trim(), undefined, {timeout:10000});
+      if (name === 'import-review-owner' || name === 'import-review-editor') {
+        await page.click('.import-table thead input[type=checkbox]');
+        await page.waitForSelector('.import-table thead input:checked', {state:'visible', timeout:15000});
+      }
       if (name === 'nav-all-sermons-selected') await page.mouse.move(1, 1);
       if (name === 'delete-confirm') { await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab'); }
 
