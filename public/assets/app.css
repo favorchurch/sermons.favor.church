@@ -930,6 +930,8 @@ html[data-layout="c"] .search-page .search-options .segmented button { height: 4
 .invite-copy-row .btn { flex: none; }
 .trash-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .trash-row .form-error { grid-column: 1 / -1; }
+/* A sticky footer covers the Delete disclosure at some viewport heights; keep it in the scroll flow. */
+.dialog[data-dialog="edit-sermon"] .dialog-footer { position: static; }
 .delete-confirm { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--o-bad-edge, #efc9c9); border-radius: 10px; background: var(--o-bad-bg, var(--danger-bg)); overflow-wrap: anywhere; }
 .tool-body .delete-confirm .dialog-actions { justify-content: flex-start; flex-wrap: wrap; }
 .delete-confirm .form-status { flex-basis: 100%; }

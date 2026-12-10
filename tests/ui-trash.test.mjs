@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { handleRequest } from '../src/auth/app.ts';
 import { SESSION_COOKIE } from '../src/auth/security.ts';
 import { fixture, ids, origin } from './helpers/library-fixture.mjs';
@@ -73,6 +74,11 @@ async function openEditSermon(dom) {
   byAction(dom.root, 'edit')[0].dispatch('click');
   return openDialog(dom);
 }
+
+test('the Edit sermon footer stays in the scroll flow so it cannot cover Delete', async () => {
+  const css = await readFile(new URL('../public/assets/app.css', import.meta.url), 'utf8');
+  assert.ok(/\.dialog\[data-dialog=["']edit-sermon["']\]\s+\.dialog-footer\s*\{\s*position:\s*static\s*;/.test(css), 'the footer must not cover the disclosure');
+});
 
 for (const role of ['owner', 'admin', 'editor']) {
   test(`delete: ${role} sees the Delete group closed in Edit sermon, and Cancel-style Keep sermon leaves the sermon alone`, async () => {
