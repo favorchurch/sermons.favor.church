@@ -6,7 +6,7 @@ Every state the visual review needs for the location-first UI, in Office state-s
 
 ## How these were verified
 
-373 states, run against the theme preview (the 34 added by T5 are described under Search page scopes, snippets and quick-filter jump, and the 38 added by T6 under People & Access invitations, Trash and sermon delete) at 1280x800 and 390x844 (the sermon merge, merged-address and location-history states were also captured at 1440x900):
+374 states, run against the theme preview (the 34 added by T5 are described under Search page scopes, snippets and quick-filter jump, and the 38 added by T6 under People & Access invitations, Trash and sermon delete) at 1280x800 and 390x844 (the sermon merge, merged-address and location-history states were also captured at 1440x900):
 
 ```sh
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
