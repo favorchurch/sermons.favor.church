@@ -5,7 +5,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handleRequest } from '../src/auth/app.ts';
-import { ROUTES } from '../src/api/routes.ts';
 import { SESSION_COOKIE } from '../src/auth/security.ts';
 import { fixture, ids, origin } from './helpers/library-fixture.mjs';
 import { FakeDocument, FakeElement, all, one, textOf } from './helpers/fake-dom.mjs';
@@ -18,39 +17,18 @@ const { createApi } = await import(J('api.js'));
 let inFlight = 0;
 
 
-/**
- * The T1 place contract on top of whatever the worktree's server speaks: alias removal is POST .../aliases/remove with
- * {alias}, and a merged-away place answers GET with 200 {merged_into: survivor id}, never a redirect. Once the server
- * itself has the new route and answer, both branches pass straight through.
- */
-const SERVER_HAS_REMOVE_ROUTE = ROUTES.some(r => r.method === 'POST' && r.pattern.join('/') === 'places/:placeId/aliases/remove');
-async function placeContract(path, init, send) {
-  const remove = /^(.*\/places\/[^/?]+\/aliases)\/remove$/.exec(path);
-  if (!SERVER_HAS_REMOVE_ROUTE && init.method === 'POST' && remove) {
-    return send(`${remove[1]}?alias=${encodeURIComponent(JSON.parse(init.body).alias)}`, { ...init, method: 'DELETE', body: undefined });
-  }
-  const response = await send(path, init);
-  if (init.method === 'GET' && response.status === 307 && /\/places\/[^/?]+/.test(path)) {
-    const { merged_into } = await response.json();
-    return new Response(JSON.stringify({ merged_into }), { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
-  }
-  return response;
-}
-
-/** Real Worker handler as `actor`, through the place contract above. */
+/** Real Worker handler as `actor`. */
 function realApi(f, actor, calls = [], hold = () => null) {
   const fetchImpl = async (path, init) => {
     inFlight++;
     try {
-      calls.push(init.method + ' ' + path); // what the client sent, before the contract shim
-      return await placeContract(path, init, async (to, req) => {
-        await hold(to, req);
-        return handleRequest(new Request(origin + to, {
-          method: req.method,
-          headers: { ...req.headers, cookie: SESSION_COOKIE + '=' + f.tokens[actor], ...(req.method === 'GET' ? {} : { origin }) },
-          body: req.body
-        }), f.env);
-      });
+      calls.push(init.method + ' ' + path);
+      await hold(path, init);
+      return await handleRequest(new Request(origin + path, {
+        method: init.method,
+        headers: { ...init.headers, cookie: SESSION_COOKIE + '=' + f.tokens[actor], ...(init.method === 'GET' ? {} : { origin }) },
+        body: init.body
+      }), f.env);
     } finally { inFlight--; }
   };
   return createApi({ fetchImpl });
@@ -308,6 +286,35 @@ test('aliases: pressing Remove twice sends one request, so the second press cann
   assert.equal(calls.filter(c => c.endsWith('/aliases/remove')).length, 1, 'one removal request');
   assert.ok(textOf(dom.toast).includes('removed'), 'told it was removed, not that it failed');
   assert.ok(aliasError(dialog).hasAttribute('hidden'), 'no error shown');
+}));
+
+test('aliases: another change waits until the current removal finishes', () => withFixture(async f => {
+  f.db.execute("INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES (?,?,'The Harbor'),(?,?,?)", [ids.w1, ids.place1, ids.w1, ids.place1, 'Old Dock']);
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const calls = [];
+  const api = realApi(f, 'editor', calls, (path) => path.endsWith('/aliases/remove') ? gate : null);
+  const dom = await mountApp(f, 'editor', { hash: placePage(ids.place1), api });
+  const dialog = await openEdit(dom);
+  open(dialog, 'aliases');
+  const removes = byAction(dialog, 'remove-alias');
+  removes[0].dispatch('click');
+  const removeDisabled = removes[1].hasAttribute('disabled');
+  const addDisabled = byAction(dialog, 'add-alias')[0].hasAttribute('disabled');
+  removes[1].dispatch('click');
+  aliasInput(dialog).value = 'New name';
+  byAction(dialog, 'add-alias')[0].dispatch('click');
+  const pendingCalls = calls.filter(c => c.includes('/aliases')).length;
+  release();
+  await until(() => inFlight === 0, 'pending requests finish');
+  assert.ok(removeDisabled);
+  assert.ok(addDisabled);
+  assert.equal(pendingCalls, 1);
+  await until(() => aliasRows(dialog).length === 1, 'first removal finishes');
+  assert.ok(!byAction(dialog, 'add-alias')[0].hasAttribute('disabled'));
+  byAction(dialog, 'add-alias')[0].dispatch('click');
+  await until(() => aliasRows(dialog).length === 2, 'subsequent add finishes');
+  assert.ok(aliasRows(dialog).some(row => row.getAttribute('data-alias') === 'New name'));
 }));
 
 test('aliases: removing one that is already gone shows the refusal and drops it from the list', () => withFixture(async f => {
