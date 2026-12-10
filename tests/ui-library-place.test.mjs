@@ -16,23 +16,19 @@ const { createApi } = await import(J('api.js'));
 
 let inFlight = 0;
 
-/** Real Worker handler as `actor`. Like a browser, it follows the 307 a merged-away place answers with. */
+
+/** Real Worker handler as `actor`. */
 function realApi(f, actor, calls = [], hold = () => null) {
   const fetchImpl = async (path, init) => {
     inFlight++;
     try {
-      for (let hops = 0; ; hops++) {
-        calls.push(init.method + ' ' + path);
-        await hold(path, init);
-        const response = await handleRequest(new Request(origin + path, {
-          method: init.method,
-          headers: { ...init.headers, cookie: SESSION_COOKIE + '=' + f.tokens[actor], ...(init.method === 'GET' ? {} : { origin }) },
-          body: init.body
-        }), f.env);
-        const location = response.headers.get('location');
-        if (response.status !== 307 || !location || hops >= 5) return response;
-        path = location;
-      }
+      calls.push(init.method + ' ' + path);
+      await hold(path, init);
+      return await handleRequest(new Request(origin + path, {
+        method: init.method,
+        headers: { ...init.headers, cookie: SESSION_COOKIE + '=' + f.tokens[actor], ...(init.method === 'GET' ? {} : { origin }) },
+        body: init.body
+      }), f.env);
     } finally { inFlight--; }
   };
   return createApi({ fetchImpl });
@@ -262,12 +258,15 @@ test('aliases: a name another place already uses is refused by the server, shown
 
 test('aliases: remove deletes one name and leaves the others', () => withFixture(async f => {
   f.db.execute("INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES (?,?,'The Harbor'),(?,?,?)", [ids.w1, ids.place1, ids.w1, ids.place1, 'Old Dock']);
-  const dom = await mountApp(f, 'editor', { hash: placePage(ids.place1) });
+  const calls = [];
+  const dom = await mountApp(f, 'editor', { hash: placePage(ids.place1), api: realApi(f, 'editor', calls) });
   const dialog = await openEdit(dom);
   open(dialog, 'aliases');
   assert.equal(aliasRows(dialog).length, 2);
   byAction(aliasRows(dialog).find(e => e.getAttribute('data-alias') === 'Old Dock'), 'remove-alias')[0].dispatch('click');
   await until(() => aliasRows(dialog).length === 1, 'one alias left');
+  const removal = `/api/workspaces/${ids.w1}/places/${ids.place1}/aliases/remove`;
+  assert.deepEqual(calls.filter(c => /\/aliases/.test(c) && c.startsWith('POST ') || c.startsWith('DELETE ')), ['POST ' + removal], 'POST .../aliases/remove with {alias}, never DELETE');
   assert.deepEqual(aliasesOf(f, ids.place1), ['The Harbor']);
   assert.match(textOf(dom.toast), /Alias “Old Dock” removed/);
   assert.equal(aliasRows(dialog)[0].getAttribute('data-alias'), 'The Harbor');
@@ -284,9 +283,38 @@ test('aliases: pressing Remove twice sends one request, so the second press cann
   remove.dispatch('click');
   await until(() => aliasRows(dialog).length === 0, 'removed');
   await settle();
-  assert.equal(calls.filter(c => c.startsWith('POST ') && c.endsWith('/aliases/remove')).length, 1, 'one remove request');
+  assert.equal(calls.filter(c => c.endsWith('/aliases/remove')).length, 1, 'one removal request');
   assert.ok(textOf(dom.toast).includes('removed'), 'told it was removed, not that it failed');
   assert.ok(aliasError(dialog).hasAttribute('hidden'), 'no error shown');
+}));
+
+test('aliases: another change waits until the current removal finishes', () => withFixture(async f => {
+  f.db.execute("INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES (?,?,'The Harbor'),(?,?,?)", [ids.w1, ids.place1, ids.w1, ids.place1, 'Old Dock']);
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const calls = [];
+  const api = realApi(f, 'editor', calls, (path) => path.endsWith('/aliases/remove') ? gate : null);
+  const dom = await mountApp(f, 'editor', { hash: placePage(ids.place1), api });
+  const dialog = await openEdit(dom);
+  open(dialog, 'aliases');
+  const removes = byAction(dialog, 'remove-alias');
+  removes[0].dispatch('click');
+  const removeDisabled = removes[1].hasAttribute('disabled');
+  const addDisabled = byAction(dialog, 'add-alias')[0].hasAttribute('disabled');
+  removes[1].dispatch('click');
+  aliasInput(dialog).value = 'New name';
+  byAction(dialog, 'add-alias')[0].dispatch('click');
+  const pendingCalls = calls.filter(c => c.includes('/aliases')).length;
+  release();
+  await until(() => inFlight === 0, 'pending requests finish');
+  assert.ok(removeDisabled);
+  assert.ok(addDisabled);
+  assert.equal(pendingCalls, 1);
+  await until(() => aliasRows(dialog).length === 1, 'first removal finishes');
+  assert.ok(!byAction(dialog, 'add-alias')[0].hasAttribute('disabled'));
+  byAction(dialog, 'add-alias')[0].dispatch('click');
+  await until(() => aliasRows(dialog).length === 2, 'subsequent add finishes');
+  assert.ok(aliasRows(dialog).some(row => row.getAttribute('data-alias') === 'New name'));
 }));
 
 test('aliases: removing one that is already gone shows the refusal and drops it from the list', () => withFixture(async f => {

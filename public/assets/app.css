@@ -585,6 +585,13 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 /* Centred values are the desktop table. At phone width the shared stacked rule (max-width: 720px) left-aligns them under their labels. */
 @media (min-width: 721px) {
   .abilities td, .abilities th { text-align: center; }
+  /* Keep the review readable inside its scrollable table wrapper. */
+  .review .table-box { min-width: 0; }
+  .import-table { min-width: 72rem; }
+  .import-table td[data-label='Sermon'] { min-width: 16rem; }
+  .import-table :is(thead th:nth-child(2), th[data-label='Row'], td[data-label='Date'], td[data-label='Status'], td[data-label='Actions'] .btn) { white-space: nowrap; }
+  .import-table td[data-label='Status'] p { white-space: normal; }
+  .import-table td[data-label='Flags'] { width: 1%; }
 }
 .abilities th[scope='row'] { text-align: left; }
 .abilities caption { text-align: left; padding: 12px 14px; font-weight: 700; }
@@ -943,6 +950,8 @@ html[data-layout="c"] .search-page .search-options .segmented button { height: 4
 .invite-copy-row .btn { flex: none; }
 .trash-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .trash-row .form-error { grid-column: 1 / -1; }
+/* A sticky footer covers the Delete disclosure at some viewport heights; keep it in the scroll flow. */
+.dialog[data-dialog="edit-sermon"] .dialog-footer { position: static; }
 .delete-confirm { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--o-bad-edge, #efc9c9); border-radius: 10px; background: var(--o-bad-bg, var(--danger-bg)); overflow-wrap: anywhere; }
 .tool-body .delete-confirm .dialog-actions { justify-content: flex-start; flex-wrap: wrap; }
 .delete-confirm .form-status { flex-basis: 100%; }
