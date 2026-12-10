@@ -26,6 +26,12 @@ Every fix has a UI test (names in the test files noted) and no `src/**` file cha
 
 Not changed, as the gate said: the Edit sermon dialog's comma Tags field, tag suggestion generation, and the merge-target native select. They are Q1 to Q3 in captions.md.
 
+## T8 restack: import review repair
+
+T7's desktop minimum width crossed into T9's card breakpoint when the branches were merged. The table-only rules now apply above 1500 px; the 72rem table minimum is removed. At 390, 1280 and 1500 px the fictional preview measured zero wrapper and page overflow and all 7 row actions reachable. At 1501 px the readable 256 px sermon column uses the existing scroll wrapper (556 px overflow), with no page overflow. `tests/ui-import-t7.test.mjs` fails on the pre-repair stylesheet and passes with the repair.
+
+UI/UX Pro Max's responsive-table check and DESIGN.md rules 4, 14 and 15 favor readable cards without sideways scrolling. The in-session impeccable finish check found no new tokens, copy or interaction changes; the detector flagged pre-existing stylesheet warnings outside this repair. No screenshots were recaptured in this restack-only round: the existing images, including the already noted stale Trash frames, are not evidence of this restacked head and must not be represented as such to Rico.
+
 ## Recaptures
 
 - **R-a** Dialogs are captured at viewport size (1280x800, 390x844), not full page.

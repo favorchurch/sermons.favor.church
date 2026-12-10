@@ -591,12 +591,15 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 .import-table :is(th[data-label='Row'], td[data-label='Date'], td[data-label='Location']) { white-space: nowrap; overflow-wrap: normal; }
 .import-table td[data-label='Location'] { min-width: 10ch; }
 .import-table .check { min-width: 44px; min-height: 44px; justify-content: center; align-items: flex-start; cursor: pointer; }
-/* The review is a table only where it fits without sideways scrolling (a content area of about 1100px, a 1500px window). Below that each row is a card, so Confirm permission and Ignore are always on screen. */
+/* Above 1500px the review is a table that can scroll inside its wrapper; below that each row is a card. */
 @media (min-width: 1501px) {
   .import-table thead th { white-space: nowrap; }
-  .import-table td[data-label='Sermon'] { min-width: 16ch; }
+  .import-table td[data-label='Sermon'] { min-width: 16rem; }
   .import-table :is(th:last-child, td[data-label='Actions']) { width: 240px; min-width: 240px; white-space: nowrap; overflow-wrap: normal; }
   .import-table .row-actions { flex-wrap: nowrap; }
+  .import-table :is(thead th:nth-child(2), th[data-label='Row'], td[data-label='Date'], td[data-label='Status'], td[data-label='Actions'] .btn) { white-space: nowrap; }
+  .import-table td[data-label='Status'] p { white-space: normal; }
+  .import-table td[data-label='Flags'] { width: 1%; }
 }
 @media (max-width: 1500px) {
   .import-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
@@ -626,13 +629,7 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 /* Centred values are the desktop table. At phone width the shared stacked rule (max-width: 720px) left-aligns them under their labels. */
 @media (min-width: 721px) {
   .abilities td, .abilities th { text-align: center; }
-  /* Keep the review readable inside its scrollable table wrapper. */
   .review .table-box { min-width: 0; }
-  .import-table { min-width: 72rem; }
-  .import-table td[data-label='Sermon'] { min-width: 16rem; }
-  .import-table :is(thead th:nth-child(2), th[data-label='Row'], td[data-label='Date'], td[data-label='Status'], td[data-label='Actions'] .btn) { white-space: nowrap; }
-  .import-table td[data-label='Status'] p { white-space: normal; }
-  .import-table td[data-label='Flags'] { width: 1%; }
 }
 .abilities th[scope='row'] { text-align: left; }
 .abilities caption { text-align: left; padding: 12px 14px; font-weight: 700; }

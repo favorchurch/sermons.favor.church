@@ -106,14 +106,22 @@ test('desktop review table keeps title and actions readable inside a scrollable 
   assert.ok(one(table, e => e.getAttribute('data-label') === 'Flags'));
   assert.ok(one(table, e => e.getAttribute('data-label') === 'Actions'));
   const css = readFileSync(new URL('../public/assets/app.css', import.meta.url), 'utf8');
-  const desktop = css.split('@media (min-width: 721px) {')[1].split('\n}')[0];
+  const desktop = css.split('@media (min-width: 1501px) {')[1].split('\n}')[0];
   assert.match(css, /\.table-wrap \{[^}]*overflow-x: auto/);
-  assert.match(desktop, /\.review \.table-box \{ min-width: 0; \}/);
-  assert.match(desktop, /\.import-table \{ min-width: 72rem; \}/);
+  assert.match(css.split('@media (min-width: 721px) {')[1].split('\n}')[0], /\.review \.table-box \{ min-width: 0; \}/);
   assert.match(desktop, /\.import-table td\[data-label='Sermon'\] \{ min-width: 16rem; \}/);
   assert.match(desktop, /thead th:nth-child\(2\).*th\[data-label='Row'\].*td\[data-label='Date'\].*td\[data-label='Status'\].*td\[data-label='Actions'\] \.btn\) \{ white-space: nowrap; \}/);
   assert.match(desktop, /\.import-table td\[data-label='Status'\] p \{ white-space: normal; \}/);
   assert.match(desktop, /\.import-table td\[data-label='Flags'\] \{ width: 1%; \}/);
+});
+
+test('1280px card mode has no table-only minimum width', () => {
+  const css = readFileSync(new URL('../public/assets/app.css', import.meta.url), 'utf8');
+  // Remove the wide-table media block; everything left includes the rules active at 1280px.
+  const wideBlock = /@media \(min-width: 1501px\) \{[\s\S]*?\n\}/;
+  assert.match(css, wideBlock);
+  assert.doesNotMatch(css.replace(wideBlock, ''), /\.import-table\s*\{[^}]*\bmin-width\s*:/,
+    'the card table must fit its wrapper without a table-only minimum width');
 });
 
 test('phone review layout has labelled rows, readable pills and two-column summary', () => {
@@ -123,7 +131,7 @@ test('phone review layout has labelled rows, readable pills and two-column summa
   assert.match(css, /th\[data-label='Row'\]::before \{ content: 'Row'/);
   assert.match(css, /td\.flags-empty \{ display: none/);
   assert.match(css, /#import-prompt \{[^}]*field-sizing: content/);
-  assert.match(css, /td\[data-label='Sermon'\] \{ min-width: 16ch/);
+  assert.match(css, /td\[data-label='Sermon'\] \{ min-width: 16rem/);
   assert.match(css, /td\[data-label='Actions'\]\) \{ width: 240px; min-width: 240px; white-space: nowrap/);
   assert.match(css, /\.import-table \.check \{ min-width: 44px; min-height: 44px/);
   assert.match(css, /\.check input \{ width: 24px; height: 24px/);
