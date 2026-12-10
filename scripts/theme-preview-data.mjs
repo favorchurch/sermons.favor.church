@@ -121,7 +121,7 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
   }
   db.execute('INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES (?,?,?)', [workspaces[0].id, places[0][0], 'Riverbend Main']);
   // A place merged into Riverbend Chapel before this data starts: its old id still resolves to Riverbend Chapel (the API
-  // answers 307), and the name it had stays on the survivor as an alias, as a real merge leaves it.
+  // answers 200 with merged_into), and the name it had stays on the survivor as an alias, as a real merge leaves it.
   db.execute('INSERT INTO place_merges(id,workspace_id,source_place_id,source_display_name,target_place_id,moved_event_count,moved_aliases_json) VALUES (?,?,?,?,?,0,?)',
     ['d2000000-0000-4000-8000-000000000001', workspaces[0].id, PREVIEW_MERGED_PLACE_ID, 'Riverbend Annex', places[0][0], '[]']);
   db.execute('INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES (?,?,?)', [workspaces[0].id, places[0][0], 'Riverbend Annex']);
