@@ -1,5 +1,5 @@
 /** Places, case-insensitive aliases, and merges with an impact preview and durable history. */
-import { reply, isUuid, noStoreHeaders } from '../auth/security.ts';
+import { reply, isUuid } from '../auth/security.ts';
 import { deleteThumbnailObject } from './place-thumbnails.ts';
 
 /** Highest preset cover theme index (0 to 5 inclusive). Matches the CHECK in migration 0010. */
@@ -147,20 +147,14 @@ export async function resolveMergedPlace(env: Env, workspaceId: string, placeId:
 }
 
 /**
- * GET /places/:id. A place that was merged away answers 307 to the survivor (never cached, same query), with
- * {merged_into, redirect} in the body, like a merged sermon. Clients that follow redirects get the survivor.
+ * GET /places/:id. A place that was merged away answers 200 {merged_into: survivor id} with no-store (no place DTO,
+ * no redirect), so a client can tell it from a live place by the missing `id` and send the user to the survivor.
  */
 export async function getPlace(c: Ctx): Promise<Response> {
   const row = await loadPlace(c, c.params.placeId, boolParam(c.url, 'include_archived'));
   if (row) return reply(200, placeDto(row));
   const survivor = await resolveMergedPlace(c.env, c.workspaceId, c.params.placeId);
-  if (!survivor) return notFound();
-  const target = new URL(c.url);
-  target.pathname = target.pathname.split('/').map(part => (part === c.params.placeId ? survivor : part)).join('/');
-  const redirect = target.pathname + target.search;
-  const headers = noStoreHeaders();
-  headers.set('location', redirect);
-  return new Response(JSON.stringify({ merged_into: survivor, redirect }), { status: 307, headers });
+  return survivor ? reply(200, { merged_into: survivor }) : notFound();
 }
 
 /** A name must not collide with another place's name or alias (ignoring case). */
@@ -241,11 +235,12 @@ export async function addPlaceAlias(c: Ctx): Promise<Response> {
 }
 
 /**
- * DELETE /places/:placeId/aliases?alias=NAME. Removes that alias of this place, matched ignoring case. A name the
- * place does not have as an alias (its display name, another place's alias) is 404 and nothing changes.
+ * POST /places/:placeId/aliases/remove, body {alias}. Removes that alias of this place, matched ignoring case. A name
+ * the place does not have as an alias (its display name, another place's alias) is 404 and nothing changes.
  */
 export async function removePlaceAlias(c: Ctx): Promise<Response> {
-  const alias = line(c.url.searchParams.get('alias'), 'alias', 120);
+  const body = await readBody(c.request, ['alias']);
+  const alias = line(body.alias, 'alias', 120);
   const id = c.params.placeId;
   if (!(await loadPlace(c, id))) return notFound();
   const results = await c.env.DB.batch([
