@@ -150,6 +150,18 @@ window.fetch = (input, init) => {
 };
 `;
 
+// ?preview_motion=reduce emulates prefers-reduced-motion: reduce for the page. A URL cannot set the browser's preference,
+// and the state runner cannot emulate it, so the stylesheets that the page links are rewritten instead.
+export const MOTION_STATES = ['reduce'];
+/** The stylesheet a page sees under prefers-reduced-motion: reduce. Each reduce query is made to match, and each
+ *  no-preference query is made never to match (max-width: 0px only matches a zero-width viewport), so the reduced-motion
+ *  rules apply and the rest of the CSS is unchanged. */
+export function emulateReducedMotion(css) {
+  return css
+    .replace(/\(\s*prefers-reduced-motion:\s*reduce\s*\)/g, '(min-width: 0px)')
+    .replace(/\(\s*prefers-reduced-motion:\s*no-preference\s*\)/g, '(max-width: 0px)');
+}
+
 const SERMON_MERGE = /^\/api\/workspaces\/[^/]+\/sermons\/[^/]+\/merge\/?$/;
 /** True for the dry-run POST that previews a sermon merge (`dry_run: true`), which writes nothing. */
 export function isSermonMergePreview(method, pathname, body) {
@@ -247,7 +259,9 @@ export async function createPreviewServer(options = {}) {
       if (!path.startsWith(root + sep) && path !== resolve(root, 'index.html')) return new Response(null, { status: 404 });
       try {
         const content = await readFile(path);
-        return new Response(content, { headers: { 'content-type': mime[extname(path)] || 'application/octet-stream' } });
+        // A page linked with ?preview_motion=reduce gets each stylesheet with the reduced-motion queries applied.
+        const reduced = url.searchParams.get('preview_motion') === 'reduce' && extname(path) === '.css';
+        return new Response(reduced ? emulateReducedMotion(content.toString('utf8')) : content, { headers: { 'content-type': mime[extname(path)] || 'application/octet-stream' } });
       } catch { return new Response(null, { status: 404 }); }
     } }
   });
@@ -266,6 +280,8 @@ export async function createPreviewServer(options = {}) {
       if (queryLayout !== null && !LAYOUTS.includes(queryLayout)) return plain(outgoing, 400, 'Unknown preview layout');
       const queryRail = url.searchParams.get('preview_rail');
       if (queryRail !== null && !RAIL_STATES.includes(queryRail)) return plain(outgoing, 400, 'Unknown preview rail state');
+      const queryMotion = url.searchParams.get('preview_motion');
+      if (queryMotion !== null && !MOTION_STATES.includes(queryMotion)) return plain(outgoing, 400, 'Unknown preview motion state');
       const queryFocus = url.searchParams.get('preview_focus');
       if (queryFocus !== null && !Object.hasOwn(FOCUS_TARGETS, queryFocus)) return plain(outgoing, 400, 'Unknown preview focus target');
       const queryFilters = url.searchParams.get('preview_filters');
@@ -362,6 +378,7 @@ export async function createPreviewServer(options = {}) {
       if ((response.headers.get('content-type') || '').startsWith('text/html')) {
         const stubs = [fixtureName === 'loading' ? LOADING_STUB_PATH : null, queryRail ? railStubPath(queryRail) : null, queryFocus ? focusStubPath(queryFocus) : null, queryFilters ? filtersStubPath(queryFilters) : null, queryFile ? fileStubPath(queryFile) : null].filter(Boolean);
         if (stubs.length) payload = Buffer.from(payload.toString('utf8').replace('<head>', () => `<head>${stubs.map(path => `<script src="${path}"></script>`).join('')}`));
+        if (queryMotion !== null) payload = Buffer.from(payload.toString('utf8').replace(/href="(\/assets\/[^"]+\.css)"/g, (_, href) => 'href="' + href + '?preview_motion=' + queryMotion + '"'));
       }
       outgoing.writeHead(response.status, { ...responseHeaders, 'x-content-type-options': 'nosniff' });
       outgoing.end(incoming.method === 'HEAD' ? undefined : payload);

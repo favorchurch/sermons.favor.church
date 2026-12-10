@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPreviewServer } from '../scripts/theme-preview.mjs';
+import { createPreviewServer, emulateReducedMotion } from '../scripts/theme-preview.mjs';
 
 async function withPreview(options, run, { secureCookies = true } = {}) {
   const preview = await createPreviewServer(options);
@@ -240,4 +240,40 @@ test('the many fixture pages the places list in name order, past the 500th locat
     assert.ok(names.indexOf('Riverbend Chapel') >= 500, 'a location with sermons sits past the 500th');
     assert.equal((await get(url('nonsense'))).status, 400);
   });
+});
+
+test('preview_motion=reduce links each stylesheet with the flag, and the flagged stylesheet applies the reduced-motion queries', async () => {
+  await withPreview({}, async ({ get }) => {
+    const page = await (await get('/?preview=loading&preview_motion=reduce')).text();
+    assert.match(page, /href="\/assets\/app\.css\?preview_motion=reduce"/);
+    assert.match(page, /href="\/assets\/themes\/layout\.css\?preview_motion=reduce"/);
+    const css = await (await get('/assets/app.css?preview_motion=reduce')).text();
+    assert.doesNotMatch(css, /prefers-reduced-motion:\s*reduce/);
+    assert.doesNotMatch(css, /prefers-reduced-motion:\s*no-preference/);
+    assert.match(css, /@media \(min-width: 0px\) \{\s*\.splash-logo \{ animation: none; \}/, 'the reduce block now applies');
+    assert.match(css, /@media \(max-width: 0px\) \{\s*\.splash-logo \{ animation: splashPulse/, 'the motion block never applies');
+  });
+});
+
+test('without preview_motion the page and its stylesheets keep the browser preference', async () => {
+  await withPreview({}, async ({ get }) => {
+    const page = await (await get('/?preview=loading')).text();
+    assert.match(page, /href="\/assets\/app\.css"/);
+    assert.doesNotMatch(page, /preview_motion/);
+    const css = await (await get('/assets/app.css')).text();
+    assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+    assert.match(css, /@media \(prefers-reduced-motion: no-preference\)/);
+  });
+});
+
+test('an unknown preview_motion value is refused', async () => {
+  await withPreview({}, async ({ get }) => {
+    assert.equal((await get('/?preview=loading&preview_motion=zzz')).status, 400);
+  });
+});
+
+test('emulateReducedMotion matches each reduce query, never matches each no-preference query, and keeps combined queries valid', () => {
+  assert.equal(emulateReducedMotion('@media (prefers-reduced-motion: reduce) and (min-width: 600px) {}'), '@media (min-width: 0px) and (min-width: 600px) {}');
+  assert.equal(emulateReducedMotion('@media (prefers-reduced-motion:no-preference){a{}}'), '@media (max-width: 0px){a{}}');
+  assert.equal(emulateReducedMotion('a{color:red}'), 'a{color:red}');
 });
