@@ -1,6 +1,6 @@
 # Phase B visual evidence
 
-Captions for every image are in [captions.md](captions.md). The staging deploy and its rollback target are in [staging.md](staging.md). Preview captures use fictional data from the theme preview at the application head named in [staging.md](staging.md), except the Trash recaptures at `0ee3d347`, because staging sign-in cannot be automated (no synthetic staging account or session exists and `scripts/seed-staging.mjs` cannot create one). The splash "after" frames come from staging. No Favor Church pilot workspace was opened, seeded or changed.
+Captions for every image are in [captions.md](captions.md). The staging deploy and its rollback target are in [staging.md](staging.md). Preview captures use fictional data from the theme preview at the application head named in [staging.md](staging.md), except the Trash and Import Review recaptures on `040b2f6` plus the select-all repair, because staging sign-in cannot be automated (no synthetic staging account or session exists and `scripts/seed-staging.mjs` cannot create one). The splash "after" frames come from staging. No Favor Church pilot workspace was opened, seeded or changed.
 
 These screenshots are held for Rico's own sign-off in his words (SO65). They are not approval to merge or deploy to production. The image files are not committed: they are held outside the repository in `~/.claude/skills/rico-mode/state/evidence/sermons-phaseb/`, and the file names below refer to that folder.
 
@@ -21,7 +21,7 @@ Every fix has a UI test (names in the test files noted) and no `src/**` file cha
 - **N11** All Sermons: sort, direction, grouping and Include archived are one "Sort and filter" popover at every width, with no native select (rule 15; P3 extended it from phones to desktop). The popover stays open between choices, closes with Escape, marks the applied sort, and has no Reverse order button in Timeline. Frames: all-sermons-sort-filter and all-sermons-timeline-sort-filter at both widths. The Sermons / Everything scope keeps word labels. Also fixed a 602 px page width on a phone (the shared max-content minimum on the filter row).
 - **N12** "Invited 2 times" and "Resend to give them 7 more days."
 - **N13** "5th time preached" (ordinals handle 11th to 13th).
-- **N14** After the T1 restack the Trash DTO has no archived field, so the "Archived" pill is gone (docs/ui.md). Both trash-list frames were recaptured at composed head `0ee3d347`: they show the location where present and who deleted each sermon.
+- **N14** After the T1 restack the Trash DTO has no archived field, so the "Archived" pill is gone (docs/ui.md). Both trash-list frames were recaptured again on `040b2f6` plus the select-all repair: they show the location where present and who deleted each sermon.
 - **N15** The PDF fixture version is "PDF notes".
 
 Not changed, as the gate said: the Edit sermon dialog's comma Tags field, tag suggestion generation, and the merge-target native select. They are Q1 to Q3 in captions.md.
@@ -30,7 +30,13 @@ Not changed, as the gate said: the Edit sermon dialog's comma Tags field, tag su
 
 T7's desktop minimum width crossed into T9's card breakpoint when the branches were merged. The table-only rules now apply above 1500 px; the 72rem table minimum is removed. At 390, 1280 and 1500 px the fictional preview measured zero wrapper and page overflow and all 7 row actions reachable. At 1501 px the readable 256 px sermon column uses the existing scroll wrapper (556 px overflow), with no page overflow. `tests/ui-import-t7.test.mjs` fails on the pre-repair stylesheet and passes with the repair.
 
-UI/UX Pro Max's responsive-table check and DESIGN.md rules 4, 14 and 15 favor readable cards without sideways scrolling. The in-session impeccable finish check found no new tokens, copy or interaction changes; the detector flagged pre-existing stylesheet warnings outside this repair. After the restack, the Trash frames were recaptured at `0ee3d347` at both widths; the other existing images were not recaptured and are not evidence of this restacked head. They must not be represented as such to Rico.
+UI/UX Pro Max's responsive-table check and DESIGN.md rules 4, 14 and 15 favor readable cards without sideways scrolling. The in-session impeccable finish check found no new tokens, copy or interaction changes; the detector flagged pre-existing stylesheet warnings outside this repair. After the restack, the Trash and Import Review frames were recaptured at both widths; the other existing images were not recaptured and are not evidence of this restacked head. They must not be represented as such to Rico.
+
+## Import review select-all repair
+
+The card-mode header now retains the existing select-all checkbox and adds a visible page-scoped label; the other headings stay available to assistive technology and the wide table keeps its prior layout. Fictional Owner and Editor captures at 1280 and 390 show all three selectable rows checked and Confirm permission enabled. Pointer selection and deselection were checked at 390, 721, 1280, 1500 and 1501 in layouts A, C and Original; keyboard Space, focus ring and the 44 px target were checked for both roles at 1280 and 390. No page overflow was observed. `tests/ui-import-t7.test.mjs` fails when the card CSS is replaced with the pre-fix version and passes with the repair.
+
+UI/UX Pro Max focus-not-obscured critique and the in-session impeccable finish pass checked DESIGN.md rules 1, 4, 14, 15 and 31, the label, focus, target and existing card flow; no new issue was found. Detector warnings are mostly pre-existing stylesheet drift. Captures were inspected by the builder, not a new independent reviewer; the earlier independent Phase B review and its open findings remain below.
 
 ## Recaptures
 
@@ -90,4 +96,4 @@ One round, three read-only lenses. Fixed with tests: the popover closed after ev
 
 ## Checks
 
-`pnpm run types`, `pnpm run typecheck` and `pnpm run test:unit` (1028 tests, 0 failures). No `lint` or `build` script exists in package.json.
+`pnpm run types` and `pnpm run typecheck` pass. `pnpm run test:unit` rerun passed 1036 tests, 0 failures; the first run failed in `tests/prefs.test.mjs` due to asynchronous activity after teardown. The focused import test passes 9/9; a separate pre-fix CSS mutation failed 2/9 as expected. No `lint` or `build` script exists in package.json.

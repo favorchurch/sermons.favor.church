@@ -141,10 +141,10 @@ test('phone review layout has labelled rows, readable pills and two-column summa
   // The Actions column is never off screen: below 1501px every row is a card (no sideways scroll), above it the table fits.
   assert.doesNotMatch(css, /import-scroll/, 'no scrolling table that hides the Actions column');
   assert.match(css, /@media \(min-width: 1501px\) \{\n  \.import-table thead th \{ white-space: nowrap; \}/, 'the 240px Actions column belongs to the wide table only');
-  assert.match(css, /@media \(max-width: 1500px\) \{\n  \.import-table thead \{[^}]*\}\n  \.import-table, \.import-table tbody \{ display: block; width: 100%; \}/, 'rows stack as cards up to 1500px');
+  assert.match(css, /@media \(max-width: 1500px\) \{[\s\S]*?\.import-table, \.import-table tbody \{ display: block; width: 100%; \}/, 'rows stack as cards up to 1500px');
   // S1: a compact card, not one ruled line per field. The cell rules are as strong as the layout themes' own.
   assert.match(css, /html\[data-layout\] \.settings \.sermon-table\.import-table td, html\[data-layout\] \.settings \.sermon-table\.import-table th \{ display: block; width: auto; min-width: 0; border: 0; padding: 0;/, 'no inherited cell border or padding');
-  assert.match(css, /html\[data-layout\] \.settings \.sermon-table\.import-table tr \{[^}]*grid-template-columns: repeat\(auto-fit, minmax\(180px, 1fr\)\);[^}]*border: 1px solid var\(--line\); border-radius: 10px;/, 'a card is a grid');
+  assert.match(css, /html\[data-layout\] \.settings \.sermon-table\.import-table tbody tr \{[^}]*grid-template-columns: repeat\(auto-fit, minmax\(180px, 1fr\)\);[^}]*border: 1px solid var\(--line\); border-radius: 10px;/, 'a card is a grid');
   assert.match(css, /\.import-table tbody \{ display: grid; gap: 10px; padding: 10px; \}/, 'cards are inset from the panel border');
   assert.match(css, /td\[data-label='Flags'\], \.import-table td\[data-label='Actions'\] \{ grid-column: 1 \/ -1; \}/, 'Actions take their own line');
   assert.match(css, /\.sermon-table\.import-table td:empty, \.sermon-table\.import-table td\.flags-empty, html\[data-layout\] \.settings \.sermon-table\.import-table td:empty, html\[data-layout\] \.settings \.sermon-table\.import-table td\.flags-empty \{ display: none; \}/, 'an empty checkbox or flags cell takes no room');
@@ -157,6 +157,28 @@ test('phone review layout has labelled rows, readable pills and two-column summa
   assert.match(css, /#import-prompt \{ max-height: 14lh/, 'the phone prompt does not push the upload below the fold');
   const other = readFileSync(new URL('../public/assets/themes/other.css', import.meta.url), 'utf8');
   assert.match(other, /\.search-page \.btn-sm:where\(:not\(\.layout-option\)\) \{ min-height: 44px;/, 'Open location on Search is a 44px target in Layouts A and C');
+});
+
+test('card review exposes the page select-all control without changing the wide table', async () => {
+  const { node } = page('owner', 'batch');
+  await tick();
+  const table = one(node, e => e.hasClass('import-table'));
+  const header = one(table, e => e.getAttribute('aria-label') === 'Select every row on this page that can be selected');
+  assert.equal(textOf(header.parent), 'Select all on this page');
+  const selectable = all(table, e => e.getAttribute('data-row'));
+  assert.equal(selectable.length, 3, 'only parsed rows can be selected');
+  header.checked = true;
+  header.dispatch('change');
+  assert.ok(selectable.every(box => box.checked));
+  header.checked = false;
+  header.dispatch('change');
+  assert.ok(selectable.every(box => !box.checked));
+  const css = readFileSync(new URL('../public/assets/app.css', import.meta.url), 'utf8');
+  const cards = css.split('@media (max-width: 1500px) {')[1].split('\n}')[0];
+  assert.match(css, /\.import-select-all-text \{ display: none; \}/, 'wide table retains its existing header');
+  assert.match(cards, /\.sermon-table\.import-table thead \{ position: static; width: auto; height: auto; overflow: visible; clip: auto; display: block; \}/, 'the select-all header is not clipped on cards');
+  assert.match(cards, /\.import-table thead \.import-select-all-text \{ display: inline; \}/, 'card users can see what the checkbox does');
+  assert.match(cards, /\.import-table thead \.check \{[^}]*min-height: 44px/, 'the page selection target is at least 44px tall');
 });
 
 test('review filter is an accessible segmented control and selects rows without a native select', async () => {

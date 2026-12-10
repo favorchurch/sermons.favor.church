@@ -591,6 +591,7 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 .import-table :is(th[data-label='Row'], td[data-label='Date'], td[data-label='Location']) { white-space: nowrap; overflow-wrap: normal; }
 .import-table td[data-label='Location'] { min-width: 10ch; }
 .import-table .check { min-width: 44px; min-height: 44px; justify-content: center; align-items: flex-start; cursor: pointer; }
+.import-select-all-text { display: none; }
 /* Above 1500px the review is a table that can scroll inside its wrapper; below that each row is a card. */
 @media (min-width: 1501px) {
   .import-table thead th { white-space: nowrap; }
@@ -602,13 +603,18 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
   .import-table td[data-label='Flags'] { width: 1%; }
 }
 @media (max-width: 1500px) {
-  .import-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  /* Keep select-all visible and leave the other column headings available to assistive technology. */
+  .sermon-table.import-table thead { position: static; width: auto; height: auto; overflow: visible; clip: auto; display: block; }
   .import-table, .import-table tbody { display: block; width: 100%; }
   /* The selectors are as strong as the layout themes' own cell rules, so the inherited cell borders and padding do not come back. */
   .sermon-table.import-table td, .sermon-table.import-table th, html[data-layout] .settings .sermon-table.import-table td, html[data-layout] .settings .sermon-table.import-table th { display: block; width: auto; min-width: 0; border: 0; padding: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
   .import-table tbody { display: grid; gap: 10px; padding: 10px; }
   /* A compact grid: Row, Sermon, Date, Location, Match and Status share lines, Flags and Actions take a full line. */
-  .sermon-table.import-table tr, html[data-layout] .settings .sermon-table.import-table tr { position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 16px; width: auto; padding: 12px 56px 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+  .sermon-table.import-table tbody tr, html[data-layout] .settings .sermon-table.import-table tbody tr { position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 16px; width: auto; padding: 12px 56px 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+  .sermon-table.import-table thead tr, html[data-layout] .settings .sermon-table.import-table thead tr { display: block; }
+  .sermon-table.import-table thead th:not(:first-child), html[data-layout] .settings .sermon-table.import-table thead th:not(:first-child) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .import-table thead .check { justify-content: flex-start; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; color: var(--ink); font-size: 15px; letter-spacing: normal; text-transform: none; }
+  .import-table thead .import-select-all-text { display: inline; }
   .import-table td::before, .import-table th::before { content: attr(data-label); display: block; font-size: 12px; font-weight: 700; color: var(--muted); }
   .import-table th[data-label='Row']::before { content: 'Row'; color: var(--muted); }
   .sermon-table.import-table td:empty, .sermon-table.import-table td.flags-empty, html[data-layout] .settings .sermon-table.import-table td:empty, html[data-layout] .settings .sermon-table.import-table td.flags-empty { display: none; }

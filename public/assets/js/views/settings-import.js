@@ -216,7 +216,7 @@ function reviewPanel(ctx, batchId) {
         ? h('div', { class: 'table-wrap' }, h('table', { class: 'sermon-table import-table' },
           h('caption', { class: 'sr-only' }, 'Rows uploaded for review'),
           h('thead', null, h('tr', null,
-            h('th', { scope: 'col' }, h('label', { class: 'check' }, allBox)),
+            h('th', { scope: 'col' }, h('label', { class: 'check' }, allBox, h('span', { class: 'import-select-all-text' }, 'Select all on this page'))),
             ...['Row', 'Sermon', 'Date', 'Location', 'Match', 'Flags', 'Status', 'Actions'].map(label => h('th', { scope: 'col' }, label)))),
           h('tbody', null, ...body)))
         : h('p', { class: 'muted' }, 'No rows to show.'),
