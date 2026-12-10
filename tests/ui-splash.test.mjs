@@ -118,6 +118,12 @@ test('the app shows the splash while the library loads, and the label is announc
     const main = doc.createElement('main');
     const headerRoot = doc.createElement('header');
     const announcer = doc.createElement('div');
+    const textContent = Object.getOwnPropertyDescriptor(FakeElement.prototype, 'textContent');
+    const announcements = [];
+    Object.defineProperty(announcer, 'textContent', {
+      get() { return textContent.get.call(this); },
+      set(value) { announcements.push(value); textContent.set.call(this, value); }
+    });
     const toastRoot = doc.createElement('div');
     doc.body.append(main, headerRoot, announcer, toastRoot);
     const api = { get: () => new Promise(() => {}), post: () => new Promise(() => {}) };
@@ -132,6 +138,7 @@ test('the app shows the splash while the library loads, and the label is announc
     assert.equal(textOf(announcer), 'Loading your library…');
     app.render();
     assert.equal(textOf(announcer), 'Loading your library…', 'a re-render while loading does not announce again');
+    assert.deepEqual(announcements, ['Loading your library…'], 'loading is written to the announcer only once');
     const labelled = all(main, n => n.getAttribute('role') === 'status' && /Loading your library/.test(textOf(n)));
     assert.equal(labelled.length, 1, 'after a re-render the page has one labelled status region, not one per render');
   } finally { delete globalThis.document; }
