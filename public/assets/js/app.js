@@ -155,7 +155,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       }
       render();
     } catch (error) {
-      if (state.workspaceId === requested) fail(error, loadWorkspace);
+      if (state.workspaceId === requested) fail(error, () => loadWorkspace({ firstRunOnLibrary }));
     }
   }
 

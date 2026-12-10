@@ -1093,6 +1093,31 @@ test('New workspace creates it, reloads the list and switches to it', async () =
   } finally { f.db.close(); }
 });
 
+test('retrying a failed new-workspace load still opens first run', async () => {
+  const f = await fixture();
+  try {
+    const base = realApi(f, 'owner');
+    let created = false;
+    let failed = false;
+    const api = { ...base,
+      post: async (path, body) => { const result = await base.post(path, body); if (path === '/api/workspaces') created = true; return result; },
+      get: path => {
+        if (created && !failed && path.includes('/sermons')) { failed = true; return Promise.reject(new ApiError(503, 'x')); }
+        return base.get(path);
+      }
+    };
+    const dom = await mountApp(f, 'owner', { api });
+    const dialog = openNewWorkspace(dom);
+    one(dialog, e => e.getAttribute('name') === 'name').value = 'Youth Ministry';
+    one(dialog, e => e.tag === 'form').dispatch('submit');
+    await until(() => dom.app.state.phase === 'error', 'new workspace load failed');
+    buttons(dom.root, 'Try again')[0].dispatch('click');
+    await until(() => dom.app.state.phase === 'ready', 'workspace load retried');
+    assert.equal(dom.hash(), '#/welcome');
+    one(dom.root, e => e.getAttribute('data-first-run') === 'welcome');
+  } finally { f.db.close(); }
+});
+
 test('New workspace still opens the new workspace when the list reload fails', async () => {
   const f = await fixture();
   try {
@@ -2577,6 +2602,9 @@ test('first run creates locations, offers next steps, and excludes Viewer', asyn
     assert.ok(textOf(dom.root).includes('Google Docs import is coming soon.'));
     action('import').dispatch('click');
     assert.equal(dom.hash(), '#/settings/import');
+    dom.go('#/welcome?step=next');
+    action('library').dispatch('click');
+    assert.equal(dom.hash(), '#/library', 'Go to Library leaves the final step');
     dom.go('#/welcome?step=next');
     action('sermon').dispatch('click');
     assert.equal(one(dom.document.body, e => e.tag === 'dialog' && e.open).getAttribute('data-dialog'), 'new-sermon');
