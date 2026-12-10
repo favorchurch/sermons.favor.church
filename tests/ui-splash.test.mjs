@@ -212,3 +212,9 @@ test('the splash motion is declared only under prefers-reduced-motion: no-prefer
   assert.ok(frames, 'the keyframes it names exist');
   assert.doesNotMatch(frames[1], /\b(?!transform\b)(top|left|width|height|margin|padding|opacity)\s*:/, 'the pulse moves only transform, so the box does not change size');
 });
+
+test('visual-states.md: the reduced-motion splash state is the default splash state with preview_motion=reduce', async () => {
+  const doc = read('docs/qa/visual-states.md');
+  const line = doc.split('\n').find(l => l.startsWith('splash-library-reduced-motion = '));
+  assert.equal(line, 'splash-library-reduced-motion = navigate /?preview=loading&preview_layout=a&preview_motion=reduce&state=splash-library-reduced-motion#/library ;; wait .state-splash .splash-logo -> expect .state-splash .splash-logo');
+});
