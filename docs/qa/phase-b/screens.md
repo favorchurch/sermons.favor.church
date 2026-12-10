@@ -1,6 +1,6 @@
 # Phase B visual evidence
 
-Captions for every image are in [captions.md](captions.md). The staging deploy and its rollback target are in [staging.md](staging.md). Preview captures use fictional data from the theme preview at the application head named in [staging.md](staging.md), because staging sign-in cannot be automated (no synthetic staging account or session exists and `scripts/seed-staging.mjs` cannot create one). The splash "after" frames come from staging. No Favor Church pilot workspace was opened, seeded or changed.
+Captions for every image are in [captions.md](captions.md). The staging deploy and its rollback target are in [staging.md](staging.md). Preview captures use fictional data from the theme preview at the application head named in [staging.md](staging.md), except the Trash recaptures at `0ee3d347`, because staging sign-in cannot be automated (no synthetic staging account or session exists and `scripts/seed-staging.mjs` cannot create one). The splash "after" frames come from staging. No Favor Church pilot workspace was opened, seeded or changed.
 
 These screenshots are held for Rico's own sign-off in his words (SO65). They are not approval to merge or deploy to production. The image files are not committed: they are held outside the repository in `~/.claude/skills/rico-mode/state/evidence/sermons-phaseb/`, and the file names below refer to that folder.
 
@@ -21,7 +21,7 @@ Every fix has a UI test (names in the test files noted) and no `src/**` file cha
 - **N11** All Sermons: sort, direction, grouping and Include archived are one "Sort and filter" popover at every width, with no native select (rule 15; P3 extended it from phones to desktop). The popover stays open between choices, closes with Escape, marks the applied sort, and has no Reverse order button in Timeline. Frames: all-sermons-sort-filter and all-sermons-timeline-sort-filter at both widths. The Sermons / Everything scope keeps word labels. Also fixed a 602 px page width on a phone (the shared max-content minimum on the filter row).
 - **N12** "Invited 2 times" and "Resend to give them 7 more days."
 - **N13** "5th time preached" (ordinals handle 11th to 13th).
-- **N14** The Trash "Archived" pill was the neutral pill. After the T1 restack the Trash DTO has no archived field, so the pill is gone (docs/ui.md); the trash-list frames predate that and need a recapture before sign-off.
+- **N14** After the T1 restack the Trash DTO has no archived field, so the "Archived" pill is gone (docs/ui.md). Both trash-list frames were recaptured at composed head `0ee3d347`: they show the location where present and who deleted each sermon.
 - **N15** The PDF fixture version is "PDF notes".
 
 Not changed, as the gate said: the Edit sermon dialog's comma Tags field, tag suggestion generation, and the merge-target native select. They are Q1 to Q3 in captions.md.
@@ -30,7 +30,7 @@ Not changed, as the gate said: the Edit sermon dialog's comma Tags field, tag su
 
 T7's desktop minimum width crossed into T9's card breakpoint when the branches were merged. The table-only rules now apply above 1500 px; the 72rem table minimum is removed. At 390, 1280 and 1500 px the fictional preview measured zero wrapper and page overflow and all 7 row actions reachable. At 1501 px the readable 256 px sermon column uses the existing scroll wrapper (556 px overflow), with no page overflow. `tests/ui-import-t7.test.mjs` fails on the pre-repair stylesheet and passes with the repair.
 
-UI/UX Pro Max's responsive-table check and DESIGN.md rules 4, 14 and 15 favor readable cards without sideways scrolling. The in-session impeccable finish check found no new tokens, copy or interaction changes; the detector flagged pre-existing stylesheet warnings outside this repair. No screenshots were recaptured in this restack-only round: the existing images, including the already noted stale Trash frames, are not evidence of this restacked head and must not be represented as such to Rico.
+UI/UX Pro Max's responsive-table check and DESIGN.md rules 4, 14 and 15 favor readable cards without sideways scrolling. The in-session impeccable finish check found no new tokens, copy or interaction changes; the detector flagged pre-existing stylesheet warnings outside this repair. After the restack, the Trash frames were recaptured at `0ee3d347` at both widths; the other existing images were not recaptured and are not evidence of this restacked head. They must not be represented as such to Rico.
 
 ## Recaptures
 
