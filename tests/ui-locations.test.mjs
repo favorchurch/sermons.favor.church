@@ -972,6 +972,7 @@ test('F39: sermon detail shows every one of 501 occasions, including the latest 
     const detail = one(dom.root, e => e.getAttribute('data-view') === 'sermon-detail');
     assert.match(textOf(detail), /Late Chapel/, 'the location only the 502nd occasion uses is listed');
     assert.match(textOf(detail), /Preaching history \(502\)/, 'the fixture occasion plus 501 more');
+    await dom.app.idle(); // the Tags section's own read (T4) must finish before the document goes
   } finally {
     f.db.close();
     delete globalThis.document;

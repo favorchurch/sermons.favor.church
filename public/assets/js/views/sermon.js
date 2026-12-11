@@ -8,6 +8,7 @@ import { canEdit } from '../permissions.js';
 import { coverFor, spineIndex } from '../covers.js';
 import { NO_LOCATION_ID, detailLocationGroups } from '../locations-model.js';
 import { isThemed, lineIcon, miniBookCover } from './covers.js';
+import { tagEditorSection } from './tag-editor.js';
 
 function versionLink(version) {
   return version.source_type === 'google_doc' && version.google_document_id
@@ -178,7 +179,8 @@ function themedSermonPage(ctx, { editor, history }) {
           historyGroupsView(history.groups, { editor, editEvent: history.editEvent, archived: sermon.archived_at })),
         h('section', { class: 'detail-section', 'aria-labelledby': 'about-title' },
           h('h2', { class: 'section-heading', id: 'about-title' }, 'About this sermon'),
-          sermon.description ? h('p', { class: 'body-copy description' }, sermon.description) : h('p', { class: 'muted' }, 'No description yet.'))),
+          sermon.description ? h('p', { class: 'body-copy description' }, sermon.description) : h('p', { class: 'muted' }, 'No description yet.')),
+        tagEditorSection({ sermon, editor, state: ctx.tags, themed: true, actions: ctx.tagActions })),
       h('aside', { class: 'detail-aside' },
         h('section', { class: 'detail-section', 'aria-labelledby': 'versions-title' },
           h('h2', { class: 'section-heading', id: 'versions-title' }, 'Versions ', h('span', { class: 'count' }, `(${versions.length})`)),
@@ -229,7 +231,8 @@ export function sermonPage(ctx) {
           historyGroupsView(history.groups, { editor, editEvent: history.editEvent, archived: sermon.archived_at })),
         h('section', { 'aria-labelledby': 'about-title' },
           h('h2', { id: 'about-title' }, 'About this sermon'),
-          sermon.description ? h('p', { class: 'description' }, sermon.description) : h('p', { class: 'muted' }, 'No description yet.'))),
+          sermon.description ? h('p', { class: 'description' }, sermon.description) : h('p', { class: 'muted' }, 'No description yet.')),
+        tagEditorSection({ sermon, editor, state: ctx.tags, themed: false, actions: ctx.tagActions })),
       h('aside', { class: 'detail-side' },
         h('section', { 'aria-labelledby': 'versions-title' },
           h('h2', { id: 'versions-title' }, 'Versions'),

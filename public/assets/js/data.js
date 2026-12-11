@@ -118,6 +118,18 @@ export function createLibraryClient(api, workspaceId) {
     previewSermonMerge: (id, targetId) => api.post(`${base}/sermons/${id}/merge`, { target_sermon_id: targetId, dry_run: true }),
     mergeSermon: (id, targetId) => api.post(`${base}/sermons/${id}/merge`, { target_sermon_id: targetId }),
 
+    /** The sermon's tags: { tags, suggested, hidden, limit }. Suggestions are computed from the sermon's text on every read. */
+    listSermonTags: id => api.get(`${base}/sermons/${id}/tags`),
+    addSermonTag: (id, name) => api.post(`${base}/sermons/${id}/tags`, { name }),
+    removeSermonTag: (id, tagId) => api.delete(`${base}/sermons/${id}/tags/${tagId}`),
+    /** A suggestion has a tag id when the workspace already has that tag, else only its name. */
+    acceptSuggestedTag: (id, suggestion) => (suggestion.id
+      ? api.post(`${base}/sermons/${id}/tags/${suggestion.id}/accept`)
+      : api.post(`${base}/sermons/${id}/tag-suggestions/accept`, { name: suggestion.name })),
+    hideSuggestedTag: (id, suggestion) => (suggestion.id
+      ? api.post(`${base}/sermons/${id}/tags/${suggestion.id}/hide`)
+      : api.post(`${base}/sermons/${id}/tag-suggestions/hide`, { name: suggestion.name })),
+
     search: (q, { archived = false } = {}) => api.get(`${base}/search?${new URLSearchParams({ q, include_archived: archived ? 'true' : 'false', limit: '50' })}`),
     quickSearch: (q, { archived = false } = {}) => api.get(`${base}/search/quick?${new URLSearchParams({ q, include_archived: archived ? 'true' : 'false', limit: '50' })}`),
     findInNotes: (sermonId, q) => api.get(`${base}/sermons/${sermonId}/find-in-notes?${new URLSearchParams({ q })}`),

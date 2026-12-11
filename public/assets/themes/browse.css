@@ -1561,6 +1561,13 @@ html[data-layout="a"] .place-tool .btn, html[data-layout="c"] .place-tool .btn {
   html[data-layout="a"] .place-tool .alias-form .input, html[data-layout="c"] .place-tool .alias-form .input { font-size: 16px; }
 }
 
+/* Tags on the sermon detail in layouts A and C: the same pills as the All Sermons chips, on the theme tokens. */
+html[data-layout="a"] .tag-pill, html[data-layout="c"] .tag-pill { border-color: var(--browse-accent-border); background: var(--theme-active); color: var(--theme-accent-strong); }
+html[data-layout="a"] .tag-suggest-add, html[data-layout="c"] .tag-suggest-add { border-color: var(--browse-edge); background: var(--theme-paper); color: var(--theme-text); }
+html[data-layout="a"] .tag-pill-button:hover, html[data-layout="c"] .tag-pill-button:hover, html[data-layout="a"] .tag-suggest-add:hover, html[data-layout="c"] .tag-suggest-add:hover, html[data-layout="a"] .tag-suggest-hide:hover, html[data-layout="c"] .tag-suggest-hide:hover { background: var(--browse-hover); }
+html[data-layout="a"] .tag-suggest-hide, html[data-layout="c"] .tag-suggest-hide { color: var(--theme-muted); font-size: 13px; }
+html[data-layout="a"] .tag-count, html[data-layout="c"] .tag-count { font-size: 13px; color: var(--theme-muted); }
+
 /* All Sermons: List, Timeline and tag chips in layouts A and C. */
 html[data-layout="a"] .all-toolbar .segmented button, html[data-layout="c"] .all-toolbar .segmented button {
   display: inline-flex;

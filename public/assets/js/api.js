@@ -68,7 +68,8 @@ const CODE_TEXT = {
   invalid_layout: 'That layout option is not available.',
   target_archived: 'That sermon is archived. Restore it first, or choose another sermon to merge into.',
   sermon_changed: 'One of these sermons changed while you were working. Show what will change again, then confirm.',
-  sermon_merged: 'This sermon was already merged into another one. Open the sermon it was merged into.'
+  sermon_merged: 'This sermon was already merged into another one. Open the sermon it was merged into.',
+  tag_limit: 'A sermon can have up to 20 tags. Remove one to add another.'
 };
 
 /** Plain-language message for an ApiError. Only the status and a known code ever shape the text. */
@@ -77,7 +78,7 @@ export function describeError(error) {
   if (!(error instanceof ApiError)) return 'Something went wrong. Try again in a moment.';
   const { status, code, field } = error;
   if (status === 401) return 'Your session has ended. Sign in again to continue.';
-  if (Object.hasOwn(CODE_TEXT, code) && (status !== 400 || field === null)) return CODE_TEXT[code];
+  if (Object.hasOwn(CODE_TEXT, code) && (status !== 400 || field === null || code === 'tag_limit')) return CODE_TEXT[code];
   if (status === 413) return CODE_TEXT.too_large;
   if (status === 415) return CODE_TEXT.not_a_pdf;
   if (status === 403) return 'You don’t have permission to change this workspace.';
