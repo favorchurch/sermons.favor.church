@@ -306,6 +306,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       // A newer refresh, or a switch to another workspace, makes this answer stale.
       if (seq === refreshSeq && workspaceId === state.workspaceId) {
         setLibrary(library);
+        return true;
       }
     } catch {
       toast(failure);
@@ -559,8 +560,9 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     try {
       const found = await client.getPlace(id);
       if (placeLookup !== lookup) return;
-      await refreshLibrary();
+      const refreshed = await refreshLibrary('The location list could not be refreshed. Try again.');
       if (placeLookup !== lookup) return;
+      if (!refreshed && !state.places.some(p => p.id === id)) throw new Error('Location list refresh failed');
       const survivorId = typeof found?.merged_into === 'string' ? found.merged_into : found?.merged_into?.id;
       if (survivorId && survivorId !== id) {
         placeLookup = null;
