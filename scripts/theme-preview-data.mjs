@@ -33,6 +33,12 @@ const SERMONS = [
   ['Named Before You Achieved Anything', 'Unshaken', 'Matthew 3:16-17', '2026-12-06', 'Tagaytay Camp Hall', 'The Father speaks delight before a single miracle is performed.']
 ];
 
+/**
+ * The Guest edition's notes (Lakeside Hall). "grace is enough" is found twice in the middle of it, once inside <em> tags with an & after it:
+ * the page must show those characters as text and highlight only the words.
+ */
+export const PREVIEW_GUEST_NOTES = 'Welcome to Lakeside. Before we open the text, a word about the week: the storm came on Tuesday and the hall flooded, and we cleaned it together on Wednesday night with borrowed mops. Now to the reading. Paul asks three times and hears <em>my grace is enough</em> & nothing more, not a plan and not a promise of strength. Notice that the answer is a gift & not an assignment. If you came tired, hear it again: grace is enough for today, and tomorrow has its own. Let us pray, and then we will share lunch in the hall.';
+
 /** Grace Enough for Today with 20 active tags (the most a sermon can have), so the over-limit message can be captured. */
 export const PREVIEW_FULL_TAGS = ['grace', 'sufficiency', 'weakness', 'strength', 'rest', 'trust', 'hope', 'peace', 'faith', 'mercy',
   'patience', 'humility', 'courage', 'prayer', 'worship', 'gratitude', 'joy', 'service', 'wisdom', 'endurance'];
@@ -125,6 +131,10 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
   const guestVersion = 'e1000000-0000-4000-8000-000000000102';
   db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,google_document_id,index_consent_by,index_consent_at,indexing_state) VALUES (?,?,?,'Guest edition','google_doc',?,?,CURRENT_TIMESTAMP,'indexed')",
     [guestVersion, workspaces[0].id, firstSermon, 'previewGuestEditionDoc01', owner.id]);
+  // The guest edition's notes are long, so a search finds its match in the middle of the text (the snippet starts and ends mid-sentence,
+  // with text before and after), twice in the same snippet, with markup characters (< > &) in the text that must stay text.
+  db.execute('INSERT INTO note_texts(workspace_id,sermon_id,version_id,body,consent_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)',
+    [workspaces[0].id, firstSermon, guestVersion, PREVIEW_GUEST_NOTES]);
   db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision,occasion) VALUES (?,?,?,?,?,?,'exact',?)",
     [uuid(++eventSeq), workspaces[0].id, firstSermon, guestVersion, placeId('Lakeside Hall'), '2026-08-23', 'Guest Sunday']);
   // Sermon 1 also has stored PDF notes, so its history rows show the PDF notes indicator.

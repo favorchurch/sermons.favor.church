@@ -5,24 +5,33 @@
 //   #/locations/complete (Locations to complete: the action list for locations with no country)
 //   #/all-sermons (the index of every sermon)
 //   #/sermons/<uuid>[?loc=<uuid|none>&tab=notes&q=grace&from=search&sq=...&scope=...&archived=1]
-//   #/search?q=grace&scope=everything|bible|notes[&archived=1]
+//   #/search?q=grace&scope=places|sermons|note_text|everything[&archived=1]
 //   #/settings/workspace | people | import[?batch=<uuid>] | docs[?sermon=<uuid>] | layout
-// Legacy addresses never dead-end. #/locations, #/locations/none and #/settings/places are redirected to #/library and
-// #/locations/<uuid> to #/library/places/<uuid> (see legacyRedirect, applied by the app with location.replace);
+// Legacy addresses never dead-end. #/locations, #/locations/none and #/settings/places are redirected to #/library,
+// #/locations/<uuid> to #/library/places/<uuid> and #/search?scope=bible|notes to scope=sermons|note_text (see
+// legacyRedirect, applied by the app with location.replace);
 // #/library/calendar... opens the Library.
 import { foldText } from './text.js';
 
 export const VIEWS = ['covers', 'rows', 'table'];
 export const VIEW_LABELS = { covers: 'Covers', rows: 'Quick rows', table: 'Table' };
 const UUID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
-export const SCOPES = [['everything', 'Everything'], ['bible', 'Bible verses'], ['notes', 'Inside notes']];
+// The Search page's scope chips, in the order they show. Each name is also the `scope` the page sends to GET /search.
+export const SCOPES = [['places', 'Places'], ['sermons', 'Sermons'], ['note_text', 'Note text'], ['everything', 'Everything']];
+// Names from before the four scopes: Bible verses answers as Sermons and Inside notes as Note text.
+export const LEGACY_SCOPES = { bible: 'sermons', notes: 'note_text' };
 export const SETTINGS_SECTIONS = [
   ['people', 'People & Access'], ['import', 'Import Review'], ['docs', 'Docs & Privacy'], ['workspace', 'Workspace'], ['layout', 'Layout']
 ];
 export const MAX_QUERY = 200;
 const LIBRARY_FILTERS = ['continent', 'country', 'city'];
 export const isUuid = value => typeof value === 'string' && UUID.test(value);
-const validScope = value => (SCOPES.some(([key]) => key === value) ? value : 'everything');
+/** A scope name from an address or a saved choice as one of the four: an old name maps to its new one, anything else is Everything. */
+export function canonicalScope(value) {
+  const name = typeof value === 'string' && Object.hasOwn(LEGACY_SCOPES, value) ? LEGACY_SCOPES[value] : value;
+  return SCOPES.some(([key]) => key === name) ? name : 'everything';
+}
+const validScope = canonicalScope;
 
 /** Search text from the address: single line, trimmed, bounded. */
 export function cleanQuery(value) {
@@ -53,11 +62,15 @@ export function hasSearchScope(hash) {
 }
 
 /**
- * Where an address from before the place pages now lives, or null when it is current. The app replaces the address
+ * Where an address from before the place pages (or the old search scopes) now lives, or null when it is current. The app replaces the address
  * with it (location.replace, so Back never returns to the old one). #/locations/complete is not an old address.
  */
 export function legacyRedirect(hash) {
-  const { parts } = splitHash(hash);
+  const { parts, params } = splitHash(hash);
+  if (parts[0] === 'search' && parts.length === 1 && Object.hasOwn(LEGACY_SCOPES, params.get('scope') ?? '')) {
+    params.set('scope', LEGACY_SCOPES[params.get('scope')]);
+    return `#/search?${params}`;
+  }
   if (parts[0] === 'locations') {
     if (parts.length === 1 || (parts.length === 2 && parts[1] === 'none')) return LIBRARY_HREF;
     if (parts.length === 2 && isUuid(parts[1])) return locationHref(parts[1].toLowerCase());

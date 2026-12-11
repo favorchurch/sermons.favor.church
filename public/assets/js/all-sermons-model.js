@@ -1,6 +1,7 @@
 // Pure helpers for the All Sermons page (docs/all-sermons.md): sort choices, the saved view choices, grouping labels and
 // the text the list and timeline show. The server owns the data and the default grouping; nothing here recomputes them.
 import { MONTHS, formatWhenShort, plural } from './format.js';
+import { foldText } from './text.js';
 
 export const LIST_SORTS = [
   ['last_preached', 'Last preached'], ['title', 'Title'], ['scripture', 'Scripture'], ['times_preached', 'Times preached'], ['created', 'Date added']
@@ -81,6 +82,31 @@ export function timelineSections(entries, grouping) {
   }
   return sections;
 }
+
+// The quick filter: every word the person typed must appear, case and accents aside, in the fields a row or entry shows.
+const termsOf = query => foldText(query).split(' ').filter(Boolean);
+const matchesTerms = (terms, parts) => {
+  const text = foldText(parts.flat().filter(Boolean).join(' \n '));
+  return terms.every(term => text.includes(term));
+};
+
+/** The list rows whose title, Scripture, locations or tags contain every word of the query (all rows for a blank query). */
+export function filterRows(rows, query) {
+  const terms = termsOf(query);
+  if (!terms.length) return rows;
+  return rows.filter(row => matchesTerms(terms, [row.title, row.scripture_references, row.locations?.map(place => place.name), tagLabels(row.tags)]));
+}
+
+/** The timeline entries whose title, Scripture, place, occasion, version or tags contain every word of the query. */
+export function filterEntries(entries, query, scriptureOf = () => '') {
+  const terms = termsOf(query);
+  if (!terms.length) return entries;
+  return entries.filter(entry => matchesTerms(terms, [entry.title, scriptureOf(entry.sermon_id), entry.place_name, entry.occasion, entry.version_label, tagLabels(entry.tags)]));
+}
+const tagLabels = tags => (Array.isArray(tags) ? tags.map(tag => tag.name) : []);
+
+/** "Showing 3 of 12 sermons matching “grace”": what the quick filter leaves of what the page loaded. */
+export const filterSummary = (shown, total, query, view) => `Showing ${shown} of ${plural(total, view === 'list' ? 'sermon' : 'preaching')} matching “${query}”`;
 
 /** A sermon with preachings but no usable date says so; "No preachings yet" is only for one that has none. */
 export const lastPreachedText = row => (row.last_preached_on

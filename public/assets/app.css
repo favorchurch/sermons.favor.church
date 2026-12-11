@@ -530,7 +530,9 @@ body:has(.filter-sheet[open]) { overflow: hidden; }
 .result-meta { display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
 /* Search page text floor: 13px at every width. The shared .pill is 11.5px, so raise it here only. */
 .search-page .pill { font-size: 13px; }
-.excerpt { background: #f7faf6; border-left: 3px solid #b7cbb8; padding: 8px 12px; border-radius: 0 8px 8px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.excerpt { background: #f7faf6; border-left: 3px solid #b7cbb8; padding: 8px 12px; border-radius: 0 8px 8px 0; overflow-wrap: anywhere; white-space: pre-line; }
+/* A snippet that starts partway through the notes says so; it never shows the space the cut left at its start. */
+.excerpt[data-cut-start]::before { content: '…'; }
 mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2px; }
 .notes-panel { display: grid; gap: 14px; margin-top: 22px; }
 .sermon-tabs { margin-top: 18px; width: fit-content; max-width: 100%; }
@@ -894,3 +896,19 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
   .timeline-entry { padding: 12px; }
   .timeline-entry::before { left: -27px; }
 }
+
+/* All Sermons quick filter (#all-sermons-search): the Library's search box and Everything toggle, first in the toolbar row. */
+.all-toolbar .filter-left { flex: 1 1 340px; max-width: 460px; min-width: min(100%, 340px); }
+.all-sermons .filter-search { flex: 1 1 auto; max-width: none; gap: 8px; }
+@media (max-width: 640px) {
+  .all-toolbar .filter-left { flex: 1 1 100%; }
+  .all-sermons .search-input-wrap .search-mode { position: absolute; right: 1px; top: 1px; bottom: 1px; border: 0; border-left: 1px solid var(--control-edge); border-radius: 0 7px 7px 0; background: transparent; }
+  .all-sermons .search-input-wrap .search-mode button { width: 44px; min-height: 0; height: auto; padding: 0; justify-content: center; }
+  .all-sermons .search-input-wrap .search-mode .mode-label { display: none; }
+  .all-sermons .search-input-wrap .input { padding-right: 96px; }
+}
+
+/* The scope chips are primary controls: 44px at every width and layout (DESIGN.md Layout: 42px is only for dense inline inputs). */
+.search-page .search-options .segmented button,
+html[data-layout="a"] .search-page .search-options .segmented button,
+html[data-layout="c"] .search-page .search-options .segmented button { height: 44px; min-height: 44px; }

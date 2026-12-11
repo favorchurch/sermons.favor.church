@@ -4,7 +4,7 @@
 // when the browser comes back online.
 import { ApiError } from './api.js';
 import { isLayout, initLayout, applyLayout } from './layout.js';
-import { SCOPES, VIEWS } from './router.js';
+import { LEGACY_SCOPES, SCOPES, VIEWS, canonicalScope } from './router.js';
 import { SORTS } from './library-model.js';
 import { GROUPING_CHOICES, SORT_CHOICES, VIEW_CHOICES } from './all-sermons-model.js';
 
@@ -21,7 +21,8 @@ const VALID = {
   sort: oneOf(SORTS.map(([key]) => key)),
   archive: oneOf(['active', 'archived']),
   series: text(200),
-  searchScope: oneOf(SCOPES.map(([key]) => key)),
+  // The four scopes, and the two old names an account may still hold (they read back as Sermons and Note text).
+  searchScope: oneOf([...SCOPES.map(([key]) => key), ...Object.keys(LEGACY_SCOPES)]),
   allSermonsView: oneOf(VIEW_CHOICES),
   allSermonsSort: oneOf(SORT_CHOICES),
   allSermonsGrouping: oneOf(GROUPING_CHOICES),
@@ -111,7 +112,7 @@ export function createPrefs({ storage = null, api, win = null } = {}) {
   win?.addEventListener?.('online', () => { if (merged) flush(); });
 
   return {
-    get: key => values[key],
+    get: key => (key === 'searchScope' && values[key] !== undefined ? canonicalScope(values[key]) : values[key]),
     pendingKeys: () => [...pending],
     flush,
 

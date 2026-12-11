@@ -1647,3 +1647,14 @@ html[data-layout="a"] .grouping-note .btn.btn-touch, html[data-layout="c"] .grou
     overflow: hidden;
   }
 }
+
+/* All Sermons quick filter in layouts A and C: the same box and toggle as the Library, first in the toolbar row. */
+html[data-layout="a"] .all-toolbar .filter-left, html[data-layout="c"] .all-toolbar .filter-left { flex: 1 1 340px; max-width: 460px; min-width: min(100%, 340px); width: auto; flex-wrap: nowrap; }
+html[data-layout="a"] .all-sermons .filter-search, html[data-layout="c"] .all-sermons .filter-search { flex: 1 1 auto; max-width: none; gap: 8px; }
+@media (max-width: 640px) {
+  html[data-layout="a"] .all-toolbar .filter-left, html[data-layout="c"] .all-toolbar .filter-left { flex: 1 1 100%; max-width: none; width: 100%; }
+  html[data-layout="a"] .all-sermons .search-input-wrap .search-mode.segmented, html[data-layout="c"] .all-sermons .search-input-wrap .search-mode.segmented { position: absolute; right: 1px; top: 1px; bottom: 1px; width: auto; border: 0; border-left: 1px solid var(--browse-edge); border-radius: 0 5px 5px 0; background: transparent; }
+  html[data-layout="a"] .all-sermons .search-input-wrap .search-mode.segmented button, html[data-layout="c"] .all-sermons .search-input-wrap .search-mode.segmented button { flex: none; width: 44px; min-height: 0; height: auto; padding: 0; justify-content: center; }
+  html[data-layout="a"] .all-sermons .search-input-wrap .search-mode .mode-label, html[data-layout="c"] .all-sermons .search-input-wrap .search-mode .mode-label { display: none; }
+  html[data-layout="a"] .all-sermons .filter-search .input, html[data-layout="c"] .all-sermons .filter-search .input { font-size: 16px; padding-left: 34px; padding-right: 96px; }
+}

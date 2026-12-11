@@ -5,17 +5,25 @@ import { h } from '../dom.js';
 import { describeError } from '../api.js';
 import { SCOPES, locationHref, notesHref, sermonHref } from '../router.js';
 import {
-  groupOccasionsByPlace, highlightParts, matchedOn, noteReason, shapeSearch, truncated, VERSION_STATUS
+  DEEP_PENDING, NO_MATCH, groupOccasionsByPlace, highlightParts, matchedOn, noteReason, shapeSearch, truncated, VERSION_STATUS
 } from '../search-model.js';
 import { SOURCE_LABELS, formatWhenShort, plural } from '../format.js';
 import { lineIcon } from './covers.js';
+
+/** The box's placeholder: what the chosen scope looks in. */
+const PLACEHOLDERS = {
+  places: 'A location name or alias',
+  sermons: 'A title, series, Scripture, tag or reference like John 3:16',
+  note_text: 'A phrase or reference like John 3:16',
+  everything: 'Search sermons or locations'
+};
 
 const themed = () => ['a', 'c'].includes(globalThis.document?.documentElement?.getAttribute?.('data-layout'));
 const OPEN_BOOKS_ART = "data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' width='76' height='52' viewBox='0 0 76 52'%3E%3Cpath d='M12 14c0-2.2 1.8-4 4-4h18c2.2 0 4 1.8 4 4v26c0-1.6-1.4-3-3-3H14a2 2 0 0 1-2-2V14z' fill='%23e9f1e7' stroke='%23476b51' stroke-width='1.5'/%3E%3Cpath d='M64 14c0-2.2-1.8-4-4-4H42c-2.2 0-4 1.8-4 4v26c0-1.6 1.4-3 3-3h21a2 2 0 0 0 2-2V14z' fill='%23ffffff' stroke='%23476b51' stroke-width='1.5'/%3E%3Cpath d='M46 10h4v12l-2-1.8-2 1.8z' fill='%23c8a45c'/%3E%3Cpath d='M18 19h12M18 24h10M18 29h8' stroke='%23476b51' stroke-width='1.4' stroke-linecap='round' opacity='.55'/%3E%3Cpath d='M46 25h11M46 30h9' stroke='%235a6b5e' stroke-width='1.4' stroke-linecap='round' opacity='.45'/%3E%3Crect x='6' y='43' width='64' height='3.5' rx='1.75' fill='%23c9b7a0'/%3E%3C/svg%3E";
 
 /** Excerpt text with matches wrapped in <mark>. Text goes in as text nodes only. */
 export function excerptNode(excerpt) {
-  return h('p', { class: 'excerpt' }, ...highlightParts(excerpt?.text, excerpt?.highlights)
+  return h('p', { class: 'excerpt', 'data-cut-start': excerpt?.text_offset > 0 ? '' : null }, ...highlightParts(excerpt?.text, excerpt?.highlights)
     .map(part => part.mark ? h('mark', null, part.text) : part.text));
 }
 
@@ -87,7 +95,7 @@ function resultItem({ sermonId, sermon, notes }, placeId, route) {
  */
 export function searchPage(ctx) {
   const { route } = ctx;
-  const input = h('input', { id: 'search-q', name: 'q', type: 'search', value: route.q, maxlength: 200, autocomplete: 'off', placeholder: route.scope === 'everything' ? 'Search sermons or locations' : 'A location, phrase, or reference like John 3:16' });
+  const input = h('input', { id: 'search-q', name: 'q', type: 'search', value: route.q, maxlength: 200, autocomplete: 'off', placeholder: PLACEHOLDERS[route.scope] });
   const go = scope => ctx.search({ q: input.value, scope, archived: Boolean(archived.checked) });
   const archived = h('input', {
     id: 'search-archived', type: 'checkbox', role: 'switch', checked: route.archived || (!route.q && Boolean(ctx.includeArchived)), 'data-include-archived': '', 'data-focus-key': 'search-archived',
@@ -108,7 +116,7 @@ export function searchPage(ctx) {
   const isThemed = themed();
   const body = route.q
     ? resultsView(shapeSearch({ scope: route.scope, quick: ctx.quick, deep: ctx.deep, q: route.q }), route, ctx)
-    : idleCopy(isThemed);
+    : idleCopy(isThemed, route.scope);
   return h('section', { class: 'search-page', 'data-view': 'search', 'data-search-key': JSON.stringify([route.q, route.scope, route.archived]), 'aria-labelledby': 'page-title' },
     h('h1', { id: 'page-title', tabindex: '-1' }, 'Search'),
     isThemed ? h('p', { class: 'search-sub' }, 'Find locations, sermons by Scripture passage metadata, or words inside indexed notes.') : null,
@@ -116,8 +124,15 @@ export function searchPage(ctx) {
     h('div', { class: 'search-results', id: 'search-results' }, body));
 }
 
-function idleCopy(isThemed) {
-  const copy = h('p', { class: 'muted' }, 'Results are grouped by location. Searches location names and aliases, sermon titles, series, Scripture, tags and the text of indexed notes. Notes only appear once an Owner has allowed them to be searched.');
+const IDLE_COPY = {
+  places: 'Searches location names and aliases. Results are the matching locations.',
+  sermons: 'Searches sermon titles, series, Scripture and tags. A Bible reference like John 3:16 finds sermons on that passage. Results are grouped by location.',
+  note_text: 'Searches the text of indexed notes and shows where the words appear. Notes only appear once an Owner has allowed them to be searched.',
+  everything: 'Results are grouped by location. Searches location names and aliases, sermon titles, series, Scripture, tags and the text of indexed notes. Notes only appear once an Owner has allowed them to be searched.'
+};
+
+function idleCopy(isThemed, scope) {
+  const copy = h('p', { class: 'muted' }, IDLE_COPY[scope]);
   return isThemed ? [h('img', { class: 'search-art', src: OPEN_BOOKS_ART, alt: '', width: 76, height: 52 }), copy] : copy;
 }
 
@@ -136,32 +151,33 @@ function locationGroupSection(group, route) {
     h('div', { class: 'search-group-head' },
       lineIcon('pin', 18),
       h('div', { class: 'search-group-title' },
-        h('h2', { id: headingId }, group.placeName, ' ', h('span', { class: 'count' }, `(${hitCount})`)),
+        h('h2', { id: headingId }, group.placeName, hitCount > 0 ? [' ', h('span', { class: 'count' }, `(${hitCount})`)] : null),
         subParts.length ? h('p', { class: 'muted' }, subParts.join(' · ')) : null),
       h('a', { class: 'btn btn-sm', href: locationHref(group.placeId) }, 'Open location')),
     hitCount === 0
       ? h('p', { class: 'muted search-group-empty' },
-        group.eventCount === 0 ? 'No sermons preached here yet.' : 'Matching location. Open to view its preaching history.')
+        group.eventCount === 0 ? 'No sermons preached here yet.'
+          : group.sermonCount > 0 ? `${plural(group.sermonCount, 'sermon')} · ${plural(group.eventCount, 'preaching')}. Open to view its preaching history.`
+            : 'Matching location. Open to view its preaching history.')
       : h('div', { class: 'search-group-body' },
         h('div', { class: 'search-subgroup', 'data-result-section': 'sermons' },
           h('ul', { class: 'result-list' }, ...group.results.map(result => resultItem(result, group.placeId, route))))));
 }
 
 function resultsView(shaped, route, ctx) {
-  if (shaped.needsReference) return h('p', { class: 'notice' }, shaped.notice);
   const statusBlocks = [];
-  if (shaped.showSermons) {
+  if (shaped.usesQuick) {
     const qState = !ctx.quick || ctx.quick.phase === 'loading' ? 'loading' : ctx.quick.phase;
     if (qState === 'loading') statusBlocks.push(h('p', { class: 'muted', 'aria-busy': 'true' }, 'Searching locations and sermons…'));
     else if (qState === 'failed') statusBlocks.push(errorBox(ctx.quick.error, ctx.retryQuick));
   }
   const dState = !ctx.deep || ctx.deep.phase === 'loading' ? 'loading' : ctx.deep.phase;
-  if (dState === 'loading') statusBlocks.push(h('p', { class: 'muted', 'aria-busy': 'true' }, 'Searching notes…'));
+  if (dState === 'loading') statusBlocks.push(h('p', { class: 'muted', 'aria-busy': 'true' }, DEEP_PENDING[route.scope]));
   else if (dState === 'failed') statusBlocks.push(errorBox(ctx.deep.error, ctx.retryDeep));
 
   const groups = shaped.locationGroups.map(group => locationGroupSection(group, route));
   const empty = !shaped.pending && !groups.length && statusBlocks.length === 0
-    ? h('p', { class: 'muted', 'data-state': 'no-match' }, 'No matching locations, sermons, or indexed notes.')
+    ? h('p', { class: 'muted', 'data-state': 'no-match' }, NO_MATCH[route.scope])
     : null;
 
   return h('div', null,
@@ -169,8 +185,10 @@ function resultsView(shaped, route, ctx) {
     ...statusBlocks,
     ...groups,
     empty,
-    shaped.showSermons ? moreLine(ctx.quick, 'sermonMatches') : null,
-    moreLine(ctx.deep, 'notesMatches'));
+    // The stage and key each scope's cap shows on: Everything's sermons come from the quick pass, every other part from the deep one.
+    shaped.usesQuick ? moreLine(ctx.quick, 'sermonMatches') : shaped.showSermons ? moreLine(ctx.deep, 'sermonMatches') : null,
+    shaped.showPlaces && !shaped.usesQuick ? moreLine(ctx.deep, 'locations') : null,
+    shaped.showNotes ? moreLine(ctx.deep, 'notesMatches') : null);
 }
 
 /** The "Find in notes" tab of a sermon. ctx: { sermon, route, result, find(q), retry() } */

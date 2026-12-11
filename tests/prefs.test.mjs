@@ -451,16 +451,16 @@ test('the search scope is saved, opens #/search, and an explicit scope in the ad
   const dom = await mount(f, 'owner', { hash: '#/search', storage });
   const pressed = () => all(dom.root, e => e.tag === 'button' && e.getAttribute('aria-pressed') === 'true' && e.getAttribute('data-scope')).map(e => e.getAttribute('data-scope'));
   assert.deepEqual(pressed(), ['everything']);
-  one(dom.root, e => e.getAttribute('data-scope') === 'bible').dispatch('click');
+  one(dom.root, e => e.getAttribute('data-scope') === 'sermons').dispatch('click');
   await settle();
-  assert.equal(saved(storage).values.searchScope, 'bible');
-  assert.equal((await accountPrefs(f, 'owner')).prefs.searchScope, 'bible');
+  assert.equal(saved(storage).values.searchScope, 'sermons');
+  assert.equal((await accountPrefs(f, 'owner')).prefs.searchScope, 'sermons');
 
   dom.go('#/search');
-  assert.deepEqual(pressed(), ['bible']);
-  dom.go('#/search?q=grace&scope=notes');
-  assert.deepEqual(pressed(), ['notes'], 'the address wins');
-  assert.equal(saved(storage).values.searchScope, 'bible', 'but is not saved: only the scope buttons save it');
+  assert.deepEqual(pressed(), ['sermons']);
+  dom.go('#/search?q=grace&scope=note_text');
+  assert.deepEqual(pressed(), ['note_text'], 'the address wins');
+  assert.equal(saved(storage).values.searchScope, 'sermons', 'but is not saved: only the scope buttons save it');
   const navSearch = all(dom.header, e => e.tag === 'a' && textOf(e) === 'Search');
   assert.ok(navSearch.length > 0 && navSearch.every(link => link.getAttribute('href') === '#/search'));
 }));

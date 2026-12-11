@@ -46,7 +46,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     locationView: 'covers', historyView: 'table', historyQueries: {},
     query: '', archive: 'active', sort: 'recent', series: 'all', error: null,
     // All Sermons: the saved view, sort and grouping (see loadViewPrefs), and the tags being filtered on (not saved, like Include archived).
-    allSermons: { view: 'list', ...DEFAULT_SORT, grouping: 'default', tags: [] },
+    allSermons: { view: 'list', ...DEFAULT_SORT, grouping: 'default', tags: [], q: '' },
     includeArchived: false // the "Include archived" switch; off until someone turns it on, and not saved
   };
   // The saved choices that sit on the page state, read again whenever the account's copy is taken in.
@@ -64,7 +64,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   loadViewPrefs();
   let client = null;
   let detail = null;
-  let search = null; // { key, scope, quick, deep } for the search page; each stage is { phase, data?, error? }
+  let search = null; // { key, quick, deep } for the search page; each stage is { phase, data?, error? }
   let notes = null; // the same, for a sermon's Find in notes tab
   let tagEditor = null; // { sermon, phase, data?, draft, error, busy } for the Tags section of the open sermon (editors only)
   let allSermons = null; // { key, phase, data?, error? } for the All Sermons page; the key names every choice the answer depends on
@@ -270,7 +270,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     state.includeArchived = false;
     state.archive = 'active';
     state.series = 'all';
-    state.allSermons = { ...state.allSermons, tags: [] }; // a tag belongs to one workspace
+    state.allSermons = { ...state.allSermons, tags: [], q: '' }; // a tag belongs to one workspace
     prefs.set({ workspaceId: id, archive: 'active', series: 'all' });
     search = null;
     allSermons = null;
@@ -371,7 +371,8 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   function runStage(run, stage, route) {
     const entry = { phase: 'loading' };
     run[stage] = entry;
-    const request = stage === 'quick' ? client.quickSearch : client.search;
+    // The quick pass is always Everything's: every scope's own answer comes from GET /search with that scope.
+    const request = stage === 'quick' ? client.quickSearch : (q, options) => client.search(q, { ...options, scope: route.scope });
     request(route.q, { archived: route.archived }).then(
       data => { entry.phase = 'ready'; entry.data = data; },
       error => { entry.phase = 'failed'; entry.error = error; }
@@ -385,22 +386,20 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   }
 
   function announceSearch(run, route) {
-    const shaped = shapeSearch({ scope: route.scope, quick: run.quick, deep: run.deep, q: route.q });
-    if (!shaped.needsReference) announce(shaped.summary);
-    else if (!run.announcedNotice) { run.announcedNotice = true; announce(shaped.notice); }
+    announce(shapeSearch({ scope: route.scope, quick: run.quick, deep: run.deep, q: route.q }).summary);
   }
 
   function searchView(route) {
     document.title = 'Search · Sermon Bank';
     let run = null;
     if (route.q) {
-      const key = JSON.stringify([state.workspaceId, route.q, route.archived]);
-      if (search?.key !== key) { search = { key, scope: route.scope, quick: null, deep: null }; announce('Searching…'); }
+      // The scope is part of the key: each scope asks the server for its own answer, so choosing a chip always sends that scope.
+      const key = JSON.stringify([state.workspaceId, route.q, route.scope, route.archived]);
+      if (search?.key !== key) { search = { key, quick: null, deep: null }; announce('Searching…'); }
       run = search;
       const needs = stagesFor(route.scope);
       if (needs.deep && !run.deep) runStage(run, 'deep', route);
       if (needs.quick && !run.quick) runStage(run, 'quick', route);
-      if (run.scope !== route.scope) { run.scope = route.scope; if (run.quick || run.deep) announceSearch(run, route); }
     }
     const retry = stage => () => { if (run) run[stage] = null; render(); };
     return searchPage({
@@ -636,7 +635,11 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       setView: view => { if (VIEW_CHOICES.includes(view) && view !== state.allSermons.view) setAllSermons({ view }, { allSermonsView: view }); },
       setSort: ({ sort, dir }) => setAllSermons({ sort, dir }, { allSermonsSort: sortChoice({ sort, dir }) }),
       setGrouping: grouping => setAllSermons({ grouping }, { allSermonsGrouping: grouping }),
-      toggleTag: toggleAllSermonsTag,
+      toggleTag: toggleAllSermonsTag, announce,
+      // The quick filter is only the words in the box (never saved, never sent to the server): the page filters what it loaded.
+      setQuery: q => { state.allSermons = { ...state.allSermons, q }; },
+      clearFilter: () => { setAllSermons({ q: '' }); root.querySelector('#all-sermons-search')?.focus(); },
+      searchEverything: q => setHash(hrefFor({ name: 'search', q: cleanQuery(q), scope: 'everything', archived: state.includeArchived })),
       clearTags: () => { setAllSermons({ tags: [] }); root.querySelector('#all-sermons-tags')?.focus(); },
       retry: () => { allSermons = null; render(); }
     });

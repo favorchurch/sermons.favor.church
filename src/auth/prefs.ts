@@ -9,7 +9,8 @@ export type ViewPrefs = {
   sort?: 'recent' | 'title' | 'added';
   archive?: 'active' | 'archived';
   series?: string;
-  searchScope?: 'everything' | 'bible' | 'notes';
+  /** The Search page's scope. `bible` and `notes` are the names from before the four scopes: they stay valid and read as sermons and note_text. */
+  searchScope?: 'places' | 'sermons' | 'note_text' | 'everything' | 'bible' | 'notes';
   /** All Sermons: List or Timeline, the list's sort ("title:asc": sort key and direction) and the timeline's grouping ('default' follows the workspace's size). */
   allSermonsView?: 'list' | 'timeline';
   allSermonsSort?: string;
@@ -30,7 +31,7 @@ const FIELDS: Record<keyof ViewPrefs, Check> = {
   sort: oneOf('recent', 'title', 'added'),
   archive: oneOf('active', 'archived'),
   series: text(200),
-  searchScope: oneOf('everything', 'bible', 'notes'),
+  searchScope: oneOf('places', 'sermons', 'note_text', 'everything', 'bible', 'notes'),
   allSermonsView: oneOf('list', 'timeline'),
   allSermonsSort: oneOf(...ALL_SERMONS_SORTS),
   allSermonsGrouping: oneOf('default', 'year', 'month', 'week'),
