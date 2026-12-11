@@ -96,6 +96,24 @@ const LINE_ICONS = {
     ['path', { d: 'M9 3v18' }],
     ['path', { d: 'm16 15-3-3 3-3' }]
   ],
+  // All Sermons: Timeline (a rail with three dated stops), and the two directions of the list's sort.
+  timeline: [
+    ['path', { d: 'M6 4v16' }],
+    ['circle', { cx: '6', cy: '7', r: '1.6' }],
+    ['circle', { cx: '6', cy: '12', r: '1.6' }],
+    ['circle', { cx: '6', cy: '17', r: '1.6' }],
+    ['path', { d: 'M11 7h9' }],
+    ['path', { d: 'M11 12h9' }],
+    ['path', { d: 'M11 17h6' }]
+  ],
+  arrowUp: [
+    ['path', { d: 'M12 19V5' }],
+    ['path', { d: 'm5 12 7-7 7 7' }]
+  ],
+  arrowDown: [
+    ['path', { d: 'M12 5v14' }],
+    ['path', { d: 'm19 12-7 7-7-7' }]
+  ],
   chevronLeft: [
     ['path', { d: 'm15 18-6-6 6-6' }]
   ],

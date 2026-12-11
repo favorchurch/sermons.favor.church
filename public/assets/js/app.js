@@ -19,6 +19,8 @@ import { locationHistoryPage } from './views/location-history.js';
 import { locationsCompletePage } from './views/locations-complete.js';
 import { sermonPage } from './views/sermon.js';
 import { searchPage, notesPanel } from './views/search.js';
+import { allSermonsPage } from './views/all-sermons.js';
+import { DEFAULT_SORT, MAX_TAG_FILTERS, VIEW_CHOICES, listSummary, parseSortChoice, sortChoice, timelineSummary } from './all-sermons-model.js';
 import { shapeSearch, stagesFor } from './search-model.js';
 import { settingsPage } from './views/settings.js';
 import { joinForm } from './views/join.js';
@@ -42,6 +44,8 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     locationQuery: '', locationSort: DEFAULT_LOCATION_SORT, locationFilters: { ...NO_FILTERS }, manageLocationQuery: '',
     locationView: 'covers', historyView: 'table', historyQueries: {},
     query: '', archive: 'active', sort: 'recent', series: 'all', error: null,
+    // All Sermons: the saved view, sort and grouping (see loadViewPrefs), and the tags being filtered on (not saved, like Include archived).
+    allSermons: { view: 'list', ...DEFAULT_SORT, grouping: 'default', tags: [] },
     includeArchived: false // the "Include archived" switch; off until someone turns it on, and not saved
   };
   // The saved choices that sit on the page state, read again whenever the account's copy is taken in.
@@ -51,12 +55,17 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     state.archive = prefs.get('archive') ?? 'active';
     state.sort = prefs.get('sort') ?? 'recent';
     state.series = prefs.get('series') ?? 'all';
+    state.allSermons = {
+      ...state.allSermons, view: prefs.get('allSermonsView') ?? 'list', ...parseSortChoice(prefs.get('allSermonsSort')),
+      grouping: prefs.get('allSermonsGrouping') ?? 'default'
+    };
   };
   loadViewPrefs();
   let client = null;
   let detail = null;
   let search = null; // { key, scope, quick, deep } for the search page; each stage is { phase, data?, error? }
   let notes = null; // the same, for a sermon's Find in notes tab
+  let allSermons = null; // { key, phase, data?, error? } for the All Sermons page; the key names every choice the answer depends on
   let placeLookup = null; // { id, phase } for a place page whose place is not in the loaded list (merged away, new, or gone)
   let lastSignature = null;
   let headerSignature = null;
@@ -241,7 +250,8 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   function resetViews() {
     state.locationView = 'covers';
     state.historyView = 'table';
-    prefs.set({ locationView: 'covers', historyView: 'table' });
+    state.allSermons = { ...state.allSermons, view: 'list', ...DEFAULT_SORT, grouping: 'default' };
+    prefs.set({ locationView: 'covers', historyView: 'table', allSermonsView: 'list', allSermonsSort: sortChoice(DEFAULT_SORT), allSermonsGrouping: 'default' });
     toast('Default views restored.');
     announce('Default views restored.');
     render();
@@ -258,8 +268,10 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     state.includeArchived = false;
     state.archive = 'active';
     state.series = 'all';
+    state.allSermons = { ...state.allSermons, tags: [] }; // a tag belongs to one workspace
     prefs.set({ workspaceId: id, archive: 'active', series: 'all' });
     search = null;
+    allSermons = null;
     notes = null;
     placeLookup = null;
     setHash(LIBRARY_HREF);
@@ -568,6 +580,65 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     if (current.name === 'location' && current.id === id) render();
   }
 
+  /** The choices that decide what All Sermons asks for. Any change gives a new key, so the page asks again. */
+  const allSermonsKey = () => {
+    const { view, sort, dir, grouping, tags } = state.allSermons;
+    return JSON.stringify([state.workspaceId, view, view === 'list' ? [sort, dir] : grouping, tags.map(tag => tag.id), state.includeArchived]);
+  };
+
+  function loadAllSermons() {
+    const { view, sort, dir, grouping, tags } = state.allSermons;
+    const run = allSermons = { key: allSermonsKey(), phase: 'loading' };
+    // A sort header is rebuilt with the results, so focus on one goes to the heading unless it is put back when the answer lands.
+    const focusKey = document.activeElement?.getAttribute?.('data-focus-key');
+    const archived = state.includeArchived;
+    const request = view === 'list' ? client.loadAllSermons({ sort, dir, archived, tags }) : client.loadTimeline({ grouping, archived, tags });
+    request.then(
+      data => { run.phase = 'ready'; run.data = data; },
+      error => { run.phase = 'failed'; run.error = error; }
+    ).then(() => {
+      // A newer choice, another page or another workspace makes this answer stale.
+      if (allSermons !== run || currentRoute().name !== 'all-sermons') return;
+      announce(run.phase === 'ready' ? (view === 'list' ? listSummary(run.data, tags) : timelineSummary(run.data, tags)) : describeError(run.error));
+      render();
+      // Only when focus fell back to the heading or the page: a control the person moved to meanwhile keeps it.
+      const now = document.activeElement;
+      if (focusKey?.startsWith('sort-') && (!now || now === document.body || now.getAttribute('id') === 'page-title')) root.querySelector(`[data-focus-key="${focusKey}"]`)?.focus();
+    });
+  }
+
+  function setAllSermons(changes, saved) {
+    state.allSermons = { ...state.allSermons, ...changes };
+    if (saved) track(prefs.set(saved));
+    render();
+  }
+
+  function toggleAllSermonsTag(tag) {
+    const { tags } = state.allSermons;
+    const on = tags.some(entry => entry.id === tag.id);
+    if (!on && tags.length >= MAX_TAG_FILTERS) { toast(`Up to ${MAX_TAG_FILTERS} tags can be combined. Take one off first.`); return; }
+    setAllSermons({ tags: on ? tags.filter(entry => entry.id !== tag.id) : [...tags, { id: tag.id, name: tag.name }] });
+    // The tag that was chosen may be gone from the page (a row it was on no longer matches), so focus goes to the chips.
+    root.querySelector(on ? '#all-sermons-tags' : `[data-focus-key="active-tag-${tag.id}"]`)?.focus();
+  }
+
+  function allSermonsView() {
+    document.title = 'All Sermons · Sermon Bank';
+    if (allSermons?.key !== allSermonsKey()) loadAllSermons();
+    const scriptures = state.allSermons.view === 'timeline' ? new Map(state.items.map(item => [item.id, (item.scripture_references || []).join('; ')])) : null;
+    return allSermonsPage({
+      state: state.allSermons, role: state.role, includeArchived: state.includeArchived,
+      answer: allSermons, scriptureOf: id => scriptures?.get(id) || '',
+      navigate: setHash, setIncludeArchived, newSermon: () => openNewSermon(),
+      setView: view => { if (VIEW_CHOICES.includes(view) && view !== state.allSermons.view) setAllSermons({ view }, { allSermonsView: view }); },
+      setSort: ({ sort, dir }) => setAllSermons({ sort, dir }, { allSermonsSort: sortChoice({ sort, dir }) }),
+      setGrouping: grouping => setAllSermons({ grouping }, { allSermonsGrouping: grouping }),
+      toggleTag: toggleAllSermonsTag,
+      clearTags: () => { setAllSermons({ tags: [] }); root.querySelector('#all-sermons-tags')?.focus(); },
+      retry: () => { allSermons = null; render(); }
+    });
+  }
+
   function sermonView(route) {
     if (!detail || detail.id !== route.id) {
       detail = { id: route.id, phase: 'loading' };
@@ -685,6 +756,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
 
   function readyView(route) {
     if (route.name !== 'search') search = null;
+    if (route.name !== 'all-sermons') allSermons = null;
     if (!(route.name === 'sermon' && route.tab === 'notes')) notes = null;
     if (!(route.name === 'settings' && route.section === 'layout')) state.layoutError = null;
 
@@ -695,17 +767,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       document.title = 'Locations to complete · Sermon Bank';
       return locationsCompletePage({ state, announce, save: completeLocation });
     }
-    if (route.name === 'all-sermons') {
-      document.title = 'All Sermons · Sermon Bank';
-      return h('div', { class: 'browse-page', 'data-view': 'all-sermons' },
-        h('header', { class: 'page-head' }, h('div', { class: 'page-head-left' },
-          h('div', { class: 'page-head-copy' }, h('h1', { class: 'page-title', id: 'page-title', tabindex: '-1' }, 'All Sermons')))),
-        emptyState({
-          title: 'The full list is coming',
-          body: 'The index of every sermon is not ready yet. Use the Library or Search to find a sermon.',
-          actions: [h('a', { class: 'btn btn-primary', href: LIBRARY_HREF }, 'Go to the library')]
-        }));
-    }
+    if (route.name === 'all-sermons') return allSermonsView();
     if (route.name === 'search') return searchView(route);
     if (route.name === 'settings') {
       document.title = 'Settings · Sermon Bank';
