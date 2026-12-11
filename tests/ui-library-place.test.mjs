@@ -87,6 +87,38 @@ const uuid = n => `e5000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const mkPlace = (f, id, name) => f.db.execute('INSERT INTO places(id,workspace_id,display_name) VALUES (?,?,?)', [id, ids.w1, name]);
 const aliasesOf = (f, id) => f.db.query('SELECT alias FROM place_aliases WHERE place_id = ? ORDER BY alias', [id]).map(r => r.alias);
 
+test('a place lookup offers retry when refreshing its list fails', () => withFixture(async f => {
+  const base = realApi(f, 'editor');
+  let fail = false;
+  const api = { ...base, get: path => fail && path.includes('/places?') ? Promise.reject(new Error('offline')) : base.get(path) };
+  const dom = await mountApp(f, 'editor', { hash: '#/library', api });
+  mkPlace(f, uuid(8), 'New Chapel');
+  fail = true;
+  dom.go(placePage(uuid(8)));
+  await until(() => /This location could not be loaded/.test(textOf(dom.root)), 'retry state');
+  assert.doesNotMatch(textOf(dom.root), /Location not found/);
+  fail = false;
+  buttonsByText(dom.root, 'Try again')[0].dispatch('click');
+  await until(() => pageOf(dom).length === 1, 'place after retry');
+  assert.equal(heading(dom), 'New Chapel');
+}));
+
+test('an editor saves a thumbnail from the place page', () => withFixture(async f => {
+  const objects = new Map();
+  f.env.PRIVATE_PDFS = { put: async (key, bytes) => { objects.set(key, new Uint8Array(bytes)); }, delete: async key => objects.delete(key), head: async key => objects.has(key) ? { key } : null };
+  const calls = [];
+  const dom = await mountApp(f, 'editor', { hash: placePage(ids.place1), api: realApi(f, 'editor', calls) });
+  const dialog = await openEdit(dom);
+  const input = one(dialog, e => e.getAttribute('name') === 'thumbnail');
+  input.files = [new File([new Uint8Array([137,80,78,71,13,10,26,10,1,2,3,4,5,6,7,8])], 'chapel.png', { type: 'image/png' })];
+  input.dispatch('change');
+  one(dialog, e => e.tag === 'form').dispatch('submit');
+  await until(() => !dialog.open, 'thumbnail saved');
+  assert.ok(calls.includes('POST /api/workspaces/' + ids.w1 + '/places/' + ids.place1 + '/thumbnail'));
+  assert.equal(objects.size, 1);
+  assert.ok(f.db.query('SELECT thumbnail_key FROM places WHERE id = ?', [ids.place1])[0].thumbnail_key);
+}));
+
 async function withFixture(run) {
   const f = await fixture();
   try {
