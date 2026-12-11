@@ -491,7 +491,7 @@ test('browse.css is linked in index.html, scopes all selectors, defines responsi
     'public/assets/js/views/covers.js',
     'public/assets/js/views/library.js',
     'public/assets/js/views/location-history.js',
-    'public/assets/js/views/locations.js',
+    'public/assets/js/views/place-tools.js',
     'public/assets/js/views/sermon.js',
     'public/assets/js/views/panel.js',
     'public/assets/js/views/states.js',

@@ -1554,3 +1554,107 @@ html[data-layout="a"] .complete-continent, html[data-layout="c"] .complete-conti
 html[data-layout="a"] .locations-complete .complete-form .field select, html[data-layout="c"] .locations-complete .complete-form .field select,
 html[data-layout="a"] .locations-complete .complete-form .field input, html[data-layout="c"] .locations-complete .complete-form .field input { font-size: 16px; }
 html[data-layout="a"] .complete-link, html[data-layout="c"] .complete-link { border-color: var(--browse-edge); background: var(--theme-paper); color: var(--theme-text); font-size: 14px; }
+
+/* Place tools in the Edit location modal: every control is a 44 px target (the dense .btn-sm size would be 36 px), and the alias box is 16 px on a phone so it does not zoom the page. */
+html[data-layout="a"] .place-tool .btn, html[data-layout="c"] .place-tool .btn { min-height: 44px; }
+@media (max-width: 640px) {
+  html[data-layout="a"] .place-tool .alias-form .input, html[data-layout="c"] .place-tool .alias-form .input { font-size: 16px; }
+}
+
+/* Tags on the sermon detail in layouts A and C: the same pills as the All Sermons chips, on the theme tokens. */
+html[data-layout="a"] .tag-pill, html[data-layout="c"] .tag-pill { border-color: var(--browse-accent-border); background: var(--theme-active); color: var(--theme-accent-strong); }
+html[data-layout="a"] .tag-suggest-add, html[data-layout="c"] .tag-suggest-add { border-color: var(--browse-edge); background: var(--theme-paper); color: var(--theme-text); }
+html[data-layout="a"] .tag-pill-button:hover, html[data-layout="c"] .tag-pill-button:hover, html[data-layout="a"] .tag-suggest-add:hover, html[data-layout="c"] .tag-suggest-add:hover, html[data-layout="a"] .tag-suggest-hide:hover, html[data-layout="c"] .tag-suggest-hide:hover { background: var(--browse-hover); }
+html[data-layout="a"] .tag-suggest-hide, html[data-layout="c"] .tag-suggest-hide { color: var(--theme-muted); font-size: 13px; }
+html[data-layout="a"] .tag-count, html[data-layout="c"] .tag-count { font-size: 13px; color: var(--theme-muted); }
+
+/* All Sermons: List, Timeline and tag chips in layouts A and C. */
+html[data-layout="a"] .all-toolbar .segmented button, html[data-layout="c"] .all-toolbar .segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+}
+html[data-layout="a"] .tag-hint, html[data-layout="c"] .tag-hint, html[data-layout="a"] .grouping-note, html[data-layout="c"] .grouping-note, html[data-layout="a"] .tag-bar-label, html[data-layout="c"] .tag-bar-label {
+  font-size: 13px;
+  color: var(--theme-muted);
+}
+/* The chip's text colour (accent-strong, white when chosen) comes from app.css: it is the same green as --theme-accent-strong. */
+html[data-layout="a"] .tag-chip, html[data-layout="c"] .tag-chip {
+  border-color: var(--browse-accent-border);
+  background: var(--theme-active);
+  font-size: 13px;
+  font-weight: 500;
+}
+html[data-layout="a"] .tag-chip:hover, html[data-layout="c"] .tag-chip:hover {
+  background: var(--browse-hover);
+  border-color: var(--theme-accent);
+}
+html[data-layout="a"] .tag-chip.is-active, html[data-layout="c"] .tag-chip.is-active {
+  background: var(--theme-accent);
+  border-color: var(--theme-accent);
+}
+html[data-layout="a"] .th-sort:hover, html[data-layout="c"] .th-sort:hover {
+  color: var(--theme-text);
+}
+html[data-layout="a"] .all-sermons-table .cell-title, html[data-layout="c"] .all-sermons-table .cell-title {
+  font-size: 15px;
+}
+html[data-layout="a"] .timeline, html[data-layout="c"] .timeline {
+  border-left-color: var(--theme-line);
+}
+html[data-layout="a"] .timeline-heading, html[data-layout="c"] .timeline-heading {
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: var(--theme-muted);
+}
+html[data-layout="a"] .timeline-entry, html[data-layout="c"] .timeline-entry {
+  background: var(--theme-paper);
+  border-color: var(--theme-line);
+  border-radius: 10px;
+}
+html[data-layout="a"] .timeline-entry:hover, html[data-layout="c"] .timeline-entry:hover {
+  border-color: var(--browse-edge);
+}
+html[data-layout="a"] .timeline-entry::before, html[data-layout="c"] .timeline-entry::before {
+  background: var(--theme-accent);
+  border-color: var(--theme-ground);
+}
+html[data-layout="a"] .timeline-when, html[data-layout="c"] .timeline-when, html[data-layout="a"] .timeline-meta, html[data-layout="c"] .timeline-meta {
+  font-size: 13px;
+  color: var(--theme-muted);
+}
+html[data-layout="a"] .preached-again, html[data-layout="c"] .preached-again {
+  color: var(--theme-accent-strong);
+}
+/* The A and C button padding (16px each side) would squeeze the 18px arrow in a 44px square. */
+html[data-layout="a"] .btn.icon-toggle, html[data-layout="c"] .btn.icon-toggle { padding: 0; }
+html[data-layout="a"] .all-toolbar .btn.btn-touch, html[data-layout="c"] .all-toolbar .btn.btn-touch,
+html[data-layout="a"] .tag-bar .btn.btn-touch, html[data-layout="c"] .tag-bar .btn.btn-touch,
+html[data-layout="a"] .grouping-note .btn.btn-touch, html[data-layout="c"] .grouping-note .btn.btn-touch { min-height: 44px; }
+@media (max-width: 640px) {
+  html[data-layout="a"] .all-sermons-wrap, html[data-layout="c"] .all-sermons-wrap {
+    margin-left: -16px;
+    margin-right: -16px;
+    border-left: 0;
+    border-right: 0;
+    border-radius: 0;
+  }
+  html[data-layout="a"] .sort-controls .select, html[data-layout="c"] .sort-controls .select { font-size: 16px; padding: 0 4px; }
+  html[data-layout="a"] .all-toolbar > .segmented, html[data-layout="c"] .all-toolbar > .segmented {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+}
+
+/* All Sermons quick filter in layouts A and C: the same box and toggle as the Library, first in the toolbar row. */
+html[data-layout="a"] .all-toolbar .filter-left, html[data-layout="c"] .all-toolbar .filter-left { flex: 1 1 340px; max-width: 460px; min-width: min(100%, 340px); width: auto; flex-wrap: nowrap; }
+html[data-layout="a"] .all-sermons .filter-search, html[data-layout="c"] .all-sermons .filter-search { flex: 1 1 auto; max-width: none; gap: 8px; }
+@media (max-width: 640px) {
+  html[data-layout="a"] .all-toolbar .filter-left, html[data-layout="c"] .all-toolbar .filter-left { flex: 1 1 100%; max-width: none; width: 100%; }
+  html[data-layout="a"] .all-sermons .search-input-wrap .search-mode.segmented, html[data-layout="c"] .all-sermons .search-input-wrap .search-mode.segmented { position: absolute; right: 1px; top: 1px; bottom: 1px; width: auto; border: 0; border-left: 1px solid var(--browse-edge); border-radius: 0 5px 5px 0; background: transparent; }
+  html[data-layout="a"] .all-sermons .search-input-wrap .search-mode.segmented button, html[data-layout="c"] .all-sermons .search-input-wrap .search-mode.segmented button { flex: none; width: 44px; min-height: 0; height: auto; padding: 0; justify-content: center; }
+  html[data-layout="a"] .all-sermons .search-input-wrap .search-mode .mode-label, html[data-layout="c"] .all-sermons .search-input-wrap .search-mode .mode-label { display: none; }
+  html[data-layout="a"] .all-sermons .filter-search .input, html[data-layout="c"] .all-sermons .filter-search .input { font-size: 16px; padding-left: 34px; padding-right: 96px; }
+}

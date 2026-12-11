@@ -240,23 +240,31 @@ test('F26: the search count words what the cards show, so one sermon under three
   const placesOnly = ready({ query: textQuery, sermonMatches: [], locations: [{ place_id: 'p8', display_name: 'Grace Hall' }, { place_id: 'p9', display_name: 'Grace Annex' }], limit: 50 });
   assert.equal(shapeSearch({ scope: 'everything', quick: placesOnly, deep: ready({ query: textQuery, notesMatches: [], limit: 50 }), q: 'grace' }).summary, '2 matching locations for “grace”');
   assert.equal(shapeSearch({ scope: 'everything', quick: ready({ query: textQuery, sermonMatches: [], limit: 50 }), deep: ready({ query: textQuery, notesMatches: [], limit: 50 }), q: 'zz' }).summary, '0 results for “zz”');
-  // "Bible verses" with a query that is not a reference lists nothing, so it counts nothing either.
-  const notReference = shapeSearch({ scope: 'bible', quick, deep, q: 'grace' });
-  assert.deepEqual([notReference.needsReference, notReference.locationGroups.length, notReference.summary], [true, 0, '0 results for “grace”']);
+  // Places lists the matching locations from its own answer and never waits for the quick request.
+  const placesAnswer = ready({ query: textQuery, scope: 'places', locations: [{ place_id: 'p8', display_name: 'Grace Hall' }], limit: 50 });
+  const places = shapeSearch({ scope: 'places', quick: null, deep: placesAnswer, q: 'grace' });
+  assert.deepEqual([places.locationGroups.length, places.summary, places.pending, places.usesQuick], [1, '1 matching location for “grace”', false, false]);
+  // Sermons and Note text show only their own part, even when the answer carries more.
+  const sermonsAnswer = ready({ query: textQuery, scope: 'sermons', sermonMatches: [{ sermon_id: 's1', occasions }], notesMatches: [{ sermon_id: 's2', occasions }], locations: [{ place_id: 'p9', display_name: 'Grace Hall' }], limit: 50 });
+  const sermonsOnly = shapeSearch({ scope: 'sermons', quick: null, deep: sermonsAnswer, q: 'grace' });
+  assert.deepEqual([sermonsOnly.sermons.length, sermonsOnly.notes.length, sermonsOnly.locations.length], [1, 0, 0]);
+  const notesOnly = shapeSearch({ scope: 'note_text', quick: null, deep: sermonsAnswer, q: 'grace' });
+  assert.deepEqual([notesOnly.sermons.length, notesOnly.notes.length, notesOnly.locations.length], [0, 1, 0]);
 });
 
 test('scope decides which result groups are shown, and each stage counts only when it has landed', () => {
   const quick = ready({ query: refQuery, sermonMatches: [{ sermon_id: 'a' }, { sermon_id: 'c' }], limit: 50 });
-  const deep = ready({ query: refQuery, metadataMatches: [{ sermon_id: 'a' }], notesMatches: [{ sermon_id: 'b' }], limit: 50 });
+  const deep = ready({ query: refQuery, metadataMatches: [{ sermon_id: 'a' }], notesMatches: [{ sermon_id: 'b' }], sermonMatches: [{ sermon_id: 'a' }, { sermon_id: 'c' }], limit: 50 });
   assert.deepEqual(stagesFor('everything'), { quick: true, deep: true });
-  assert.deepEqual(stagesFor('bible'), { quick: true, deep: true });
-  assert.deepEqual(stagesFor('notes'), { quick: false, deep: true }, 'Inside notes needs no quick request');
+  for (const scope of ['places', 'sermons', 'note_text']) assert.deepEqual(stagesFor(scope), { quick: false, deep: true }, `${scope} needs one request`);
   const everything = shapeSearch({ scope: 'everything', quick, deep, q: 'John 3:16' });
   assert.deepEqual([everything.showSermons, everything.sermons.length, everything.notes.length, everything.pending], [true, 2, 1, false]);
   assert.equal(everything.summary, '3 sermons in 1 location for Bible reference John 3:16');
-  assert.equal(shapeSearch({ scope: 'bible', quick, deep }).sermons.length, 2);
-  const inside = shapeSearch({ scope: 'notes', quick, deep });
-  assert.deepEqual([inside.showSermons, inside.sermons.length, inside.notes.length], [false, 0, 1], 'Inside notes shows only the notes group');
+  // Sermons reads its list from its own (deep) answer, and a reference still finds the passage matches there.
+  const sermons = shapeSearch({ scope: 'sermons', quick: null, deep, q: 'John 3:16' });
+  assert.deepEqual([sermons.showSermons, sermons.sermons.length, sermons.notes.length, sermons.reference], [true, 2, 0, true]);
+  const inside = shapeSearch({ scope: 'note_text', quick: null, deep, q: 'John 3:16' });
+  assert.deepEqual([inside.showSermons, inside.sermons.length, inside.notes.length, inside.reference], [false, 0, 1, true], 'Note text shows only the notes group');
   // Quick landed, deep still pending: the count is what is shown so far.
   const early = shapeSearch({ scope: 'everything', quick, deep: { phase: 'loading' }, q: 'John 3:16' });
   assert.deepEqual([early.sermons.length, early.notes.length, early.pending, early.summary], [2, 0, true, '2 sermons in 1 location so far for Bible reference John 3:16']);
@@ -264,15 +272,9 @@ test('scope decides which result groups are shown, and each stage counts only wh
   const failed = shapeSearch({ scope: 'everything', quick: { phase: 'failed', error: new ApiError(503) }, deep, q: 'x' });
   assert.deepEqual([failed.sermons.length, failed.notes.length, failed.pending, failed.summary], [0, 1, false, '1 sermon in 1 location for Bible reference John 3:16']);
   // A scope that did not ask for quick is not waiting for it.
-  assert.equal(shapeSearch({ scope: 'notes', quick: null, deep }).pending, false);
+  assert.equal(shapeSearch({ scope: 'note_text', quick: null, deep }).pending, false);
+  assert.equal(shapeSearch({ scope: 'sermons', quick: null, deep: { phase: 'loading' } }).pending, true);
   assert.equal(shapeSearch({ scope: 'everything', quick: null, deep }).pending, true);
-  // Bible verses needs a reference, known from whichever stage answered first.
-  const phrase = { query: { kind: 'text', label: 'grace' } };
-  assert.equal(shapeSearch({ scope: 'bible', quick: ready({ ...phrase, sermonMatches: [] }), deep: null, q: 'grace' }).needsReference, true);
-  assert.equal(shapeSearch({ scope: 'bible', quick: null, deep: ready({ ...phrase, notesMatches: [] }), q: 'grace' }).needsReference, true);
-  assert.equal(shapeSearch({ scope: 'bible', quick: null, deep: null, q: 'grace' }).needsReference, false, 'unknown until a stage lands');
-  assert.match(shapeSearch({ scope: 'bible', quick: ready(phrase), deep: null, q: 'grace' }).notice, /“grace” is not a Bible reference/);
-  assert.equal(shapeSearch({ scope: 'everything', quick: ready(phrase), deep: null, q: 'grace' }).needsReference, false);
   assert.deepEqual(shapeSearch({ scope: 'everything', quick: null, deep: null }).sermons, []);
   assert.equal(matchedOn(['title', 'tags']), 'Matched in title and tags');
   assert.equal(matchedOn(['title', 'series', 'passage']), 'Matched in title, series and passage');
@@ -288,7 +290,11 @@ test('scope decides which result groups are shown, and each stage counts only wh
 test('search, notes tab and settings routes parse strictly and round-trip', () => {
   const id = ids.sermon1;
   assert.deepEqual(parseRoute('#/search'), { name: 'search', q: '', scope: 'everything', archived: false });
-  assert.deepEqual(parseRoute('#/search?q=%20John%20%203:16%20&scope=bible&archived=1'), { name: 'search', q: 'John 3:16', scope: 'bible', archived: true });
+  assert.deepEqual(parseRoute('#/search?q=%20John%20%203:16%20&scope=places&archived=1'), { name: 'search', q: 'John 3:16', scope: 'places', archived: true });
+  // The names from before the four scopes still parse, as Sermons and Note text.
+  assert.equal(parseRoute('#/search?scope=bible').scope, 'sermons');
+  assert.equal(parseRoute('#/search?scope=notes').scope, 'note_text');
+  assert.equal(parseRoute('#/search?scope=constructor').scope, 'everything');
   assert.equal(parseRoute('#/search?scope=nonsense').scope, 'everything');
   assert.equal(parseRoute('#/search?q=' + 'x'.repeat(500)).q.length, 200);
   assert.equal(parseRoute('#/search/extra').name, 'missing');
@@ -302,7 +308,7 @@ test('search, notes tab and settings routes parse strictly and round-trip', () =
   assert.equal(parseRoute(`#/settings/import?batch=${id.toUpperCase()}`).batch, id);
   assert.equal(parseRoute(`#/settings/docs?sermon=${id}`).sermon, id);
   for (const route of [
-    { name: 'search', q: 'grace & peace?', scope: 'notes', archived: true },
+    { name: 'search', q: 'grace & peace?', scope: 'note_text', archived: true },
     { name: 'sermon', id, tab: 'notes', q: 'John 3:16' },
     { name: 'settings', section: 'import', batch: id },
     { name: 'settings', section: 'docs', sermon: id },
@@ -415,22 +421,26 @@ test('GET members lists active accepted members for Owner and Admin only', async
 
 // ================================================================= header and global search
 
-test('every role sees icon-only Library, Search, Locations and Settings with accessible names and aria-current', async () => {
+test('every role sees icon-only Library, All Sermons, Search and Settings with accessible names and aria-current', async () => {
   await withFixture(async f => {
     for (const role of ROLES) {
       const dom = await mountApp(f, role);
       const nav = one(dom.header, e => e.tag === 'nav' && e.getAttribute('aria-label') === 'Main');
       const links = all(nav, e => e.tag === 'a');
-      assert.deepEqual(links.map(textOf), ['Library', 'Search', 'Locations', 'Settings']);
-      assert.deepEqual(links.map(a => a.getAttribute('aria-label')), ['Library', 'Search', 'Locations', 'Settings']);
-      assert.deepEqual(links.map(a => a.getAttribute('data-tip')), ['Library', 'Search', 'Locations', 'Settings']);
+      assert.deepEqual(links.map(textOf), ['Library', 'All Sermons', 'Search', 'Settings']);
+      assert.deepEqual(links.map(a => a.getAttribute('aria-label')), ['Library', 'All Sermons', 'Search', 'Settings']);
+      assert.deepEqual(links.map(a => a.getAttribute('data-tip')), ['Library', 'All Sermons', 'Search', 'Settings']);
       assert.ok(links.every(a => a.getAttribute('title') === null), 'no native title: it would show a second tooltip');
       assert.ok(!links.some(a => /calendar/i.test(a.getAttribute('href') + textOf(a))));
       assert.equal(textOf(one(nav, e => e.getAttribute('aria-current') === 'page')), 'Library');
       dom.go('#/search');
       assert.equal(textOf(one(dom.header, e => e.tag === 'a' && e.getAttribute('aria-current') === 'page')), 'Search');
-      dom.go('#/locations');
-      assert.equal(textOf(one(dom.header, e => e.tag === 'a' && e.getAttribute('aria-current') === 'page')), 'Locations');
+      dom.go('#/all-sermons');
+      assert.equal(textOf(one(dom.header, e => e.tag === 'a' && e.getAttribute('aria-current') === 'page')), 'All Sermons');
+      for (const hash of ['#/library/places/' + ids.place1, '#/locations/complete', '#/sermons/' + ids.sermon1]) {
+        dom.go(hash);
+        assert.equal(textOf(one(dom.header, e => e.tag === 'a' && e.getAttribute('aria-current') === 'page')), 'Library', hash + ' is under Library');
+      }
       dom.go('#/settings/workspace');
       assert.equal(textOf(one(dom.header, e => e.tag === 'a' && e.getAttribute('aria-current') === 'page')), 'Settings');
     }
@@ -455,9 +465,9 @@ test('a nav icon shows an accessible tooltip on focus and hover, and hides it on
     link.dispatch('focus');
     link.dispatch('blur');
     assert.equal(tipShown().length, 0, 'blur hides it');
-    const other = one(dom.header, e => e.tag === 'a' && e.getAttribute('data-nav') === 'locations');
+    const other = one(dom.header, e => e.tag === 'a' && e.getAttribute('data-nav') === 'all-sermons');
     other.dispatch('mouseenter');
-    assert.equal(textOf(tipShown()[0]), 'Locations', 'hover shows it too');
+    assert.equal(textOf(tipShown()[0]), 'All Sermons', 'hover shows it too');
     other.dispatch('mouseleave');
     assert.equal(tipShown().length, 0, 'leaving hides it');
 
@@ -476,7 +486,7 @@ test('a nav icon shows an accessible tooltip on focus and hover, and hides it on
     assert.equal(textOf(tipShown()[0]), 'Search', 'a keyboard-focused control keeps its tooltip when the pointer leaves');
     other.dispatch('mouseenter');
     assert.equal(link.getAttribute('aria-describedby'), null, 'the tooltip moved to the hovered control');
-    assert.equal(textOf(tipShown()[0]), 'Locations');
+    assert.equal(textOf(tipShown()[0]), 'All Sermons');
     // A header re-render replaces the owner, which then never gets blur or mouseleave: the tooltip goes with it.
     dom.go('#/search');
     assert.equal(tipShown().length, 0, 'navigating re-renders the header and hides the tooltip');
@@ -557,40 +567,71 @@ test('search groups by location and separates Sermon metadata from Found in note
   });
 });
 
-test('scopes: Everything, Bible verses and Inside notes', async () => {
+test('scopes: each chip sends its own scope to GET /search and shows only its part', async () => {
   await withLibrary(async f => {
-    const dom = await mountApp(f, 'owner', { hash: '#/search?q=John%203:16&scope=notes' });
+    const dom = await mountApp(f, 'owner', { hash: '#/search?q=John%203:16&scope=note_text' });
     await until(() => searchDone(dom), 'results');
-    assert.equal(noteItems(dom.root).length, 1, 'Inside notes shows notes hits');
-    assert.equal(sermonItems(dom.root).length, 0, 'Inside notes hides metadata hits');
+    assert.equal(noteItems(dom.root).length, 1, 'Note text shows notes hits');
+    assert.equal(sermonItems(dom.root).length, 0, 'Note text hides metadata hits');
     assert.match(textOf(dom.root), /Found in notes/);
     assert.ok(!textOf(dom.root).includes('Sermon metadata'));
+    const chips = () => all(dom.root, e => e.getAttribute('data-scope')).map(e => [e.getAttribute('data-scope'), textOf(e), e.getAttribute('aria-pressed')]);
+    assert.deepEqual(chips(), [['places', 'Places', 'false'], ['sermons', 'Sermons', 'false'], ['note_text', 'Note text', 'true'], ['everything', 'Everything', 'false']]);
+    const searches = () => dom.calls.filter(c => c.includes('/search?'));
     const quickCalls = () => dom.calls.filter(c => c.includes('/search/quick?')).length;
-    assert.equal(quickCalls(), 0, 'Inside notes does not ask for the quick pass');
-    assert.deepEqual(all(dom.root, e => e.getAttribute('data-scope')).map(e => [e.getAttribute('data-scope'), e.getAttribute('aria-pressed')]),
-      [['everything', 'false'], ['bible', 'false'], ['notes', 'true']]);
+    assert.equal(searches().length, 1);
+    assert.match(searches()[0], /[?&]scope=note_text(&|$)/, 'the chosen scope is sent');
+    assert.equal(quickCalls(), 0, 'Note text does not ask for the quick pass');
 
-    // Switching scope re-filters without re-running the deep search; quick pass runs once needed.
-    const searches = () => dom.calls.filter(c => c.includes('/search?')).length;
-    assert.equal(searches(), 1);
-    one(dom.root, e => e.getAttribute('data-scope') === 'bible').dispatch('click');
-    await until(() => sermonItems(dom.root).length === 2, 'sermons group landed');
-    assert.equal(noteItems(dom.root).length, 1);
-    assert.equal(searches(), 1, 'scope change does not run the deep search again');
-    assert.equal(quickCalls(), 1, 'the quick pass runs once the scope needs it');
+    // Each chip asks the server for its own scope, and shows only that scope's part.
+    one(dom.root, e => e.getAttribute('data-scope') === 'sermons').dispatch('click');
+    await until(() => sermonItems(dom.root).length === 2, 'sermons landed');
+    assert.equal(noteItems(dom.root).length, 0, 'Sermons shows no note text');
+    assert.equal(searches().length, 2);
+    assert.match(searches()[1], /[?&]scope=sermons(&|$)/);
+    assert.equal(quickCalls(), 0, 'Sermons is one request, GET /search with its scope');
+    assert.equal(one(dom.root, e => e.getAttribute('data-scope') === 'sermons').getAttribute('aria-pressed'), 'true');
+
     one(dom.root, e => e.getAttribute('data-scope') === 'everything').dispatch('click');
-    await settle();
-    assert.equal(searches(), 1);
-    assert.equal(quickCalls(), 1, 'and is not repeated');
+    await until(() => searchDone(dom) && sermonItems(dom.root).length === 2 && noteItems(dom.root).length === 1, 'everything landed');
+    assert.match(searches()[2], /[?&]scope=everything(&|$)/);
+    assert.equal(quickCalls(), 1, 'Everything adds the quick pass');
 
-    // A plain phrase: Bible verses explains itself, Everything shows notes only.
-    dom.go('#/search?q=lanterns&scope=bible');
-    await until(() => /is not a Bible reference/.test(textOf(dom.root)), 'reference hint');
-    assert.equal(all(dom.root, e => e.hasClass('result-group')).length, 0);
+    one(dom.root, e => e.getAttribute('data-scope') === 'note_text').dispatch('click');
+    await until(() => sermonItems(dom.root).length === 0 && noteItems(dom.root).length === 1 && searchDone(dom), 'note text again');
+    assert.equal(searches().length, 4, 'a chip always sends its scope, even for a query already searched');
+    assert.match(searches()[3], /[?&]scope=note_text(&|$)/);
+
+    // A plain phrase: Places finds locations only, Everything shows notes only for words no sermon metadata has.
+    dom.go('#/search?q=Harbor&scope=places');
+    await until(() => all(dom.root, e => e.getAttribute('data-search-location') === ids.place1).length === 1 && searchDone(dom), 'places results');
+    assert.match(searches().at(-1), /[?&]scope=places(&|$)/);
+    assert.equal(sermonItems(dom.root).length, 0, 'Places lists no sermons');
+    assert.equal(noteItems(dom.root).length, 0);
+    assert.match(textOf(one(dom.root, e => e.hasClass('result-count'))), /^1 matching location for “Harbor”$/);
     dom.go('#/search?q=lanterns&scope=everything');
     await until(() => searchDone(dom), 'phrase results');
     assert.deepEqual(noteItems(dom.root).map(item => textOf(one(item, e => e.hasClass('result-title')))).sort(), ['Alpha Hope Sermon', 'Beta Light Sermon']);
     assert.equal(sermonItems(dom.root).length, 0, 'no sermon metadata says lanterns');
+  });
+});
+
+test('Bible reference queries still return results in Sermons, Note text and Everything', async () => {
+  await withLibrary(async f => {
+    const dom = await mountApp(f, 'owner', { hash: '#/search?q=John%203:16&scope=sermons' });
+    await until(() => searchDone(dom) && sermonItems(dom.root).length === 2, 'sermons by passage');
+    assert.match(textOf(dom.root), /Sermon passage/);
+    assert.match(textOf(one(dom.root, e => e.hasClass('result-count'))), /for Bible reference John 3:16$/);
+    dom.go('#/search?q=John%203:16&scope=note_text');
+    await until(() => searchDone(dom) && noteItems(dom.root).length === 1, 'notes by reference');
+    assert.equal(sermonItems(dom.root).length, 0);
+    dom.go('#/search?q=John%203:16&scope=everything');
+    await until(() => searchDone(dom) && sermonItems(dom.root).length === 2 && noteItems(dom.root).length === 1, 'both parts');
+    // A plain phrase is not refused in Sermons: it is searched as text and says nothing about references.
+    dom.go('#/search?q=lanterns&scope=sermons');
+    await until(() => searchDone(dom), 'phrase in sermons');
+    assert.ok(!/not a Bible reference/.test(textOf(dom.root)));
+    assert.match(textOf(dom.root), /No matching sermons\./);
   });
 });
 
@@ -725,9 +766,9 @@ const sectionNames = dom => all(one(dom.root, e => e.tag === 'nav' && e.getAttri
 test('Settings shows each role only the sections it can use', async () => {
   await withFixture(async f => {
     const expected = {
-      owner: ['People & Access', 'Import Review', 'Docs & Privacy', 'Workspace'],
-      admin: ['People & Access', 'Docs & Privacy', 'Workspace'],
-      editor: ['Docs & Privacy', 'Workspace'],
+      owner: ['People & Access', 'Import Review', 'Docs & Privacy', 'Trash', 'Workspace'],
+      admin: ['People & Access', 'Docs & Privacy', 'Trash', 'Workspace'],
+      editor: ['Docs & Privacy', 'Trash', 'Workspace'],
       viewer: ['Docs & Privacy', 'Workspace']
     };
     for (const role of ROLES) {
@@ -771,6 +812,7 @@ test('Workspace section shows the workspace, the role, and what each role can do
     assert.deepEqual(rows, [
       ['View, search and download', 'Yes', 'Yes', 'Yes', 'Yes'],
       ['Add and edit sermons, places and PDFs', 'Yes', 'Yes', 'Yes', '—'],
+      ['Delete sermons and restore them from Trash', 'Yes', 'Yes', 'Yes', '—'],
       ['Invite people and change roles', 'Yes', 'Yes', '—', '—'],
       ['Consent to indexing, revoke it, review imports', 'Yes', '—', '—', '—']]);
     f.db.execute('INSERT INTO workspace_memberships(workspace_id,account_id,role,accepted_at) VALUES (?,?,?,CURRENT_TIMESTAMP)', [ids.w2, ids.editor, 'viewer']);
@@ -784,27 +826,38 @@ test('Workspace section shows the workspace, the role, and what each role can do
   });
 });
 
-// ================================================================= Locations
+// ================================================================= Place tools on a Library place page
 
-const locationRows = dom => all(dom.root, e => e.tag === 'tr' && e.hasAttribute('data-location-row'));
-const locationRow = (dom, id) => one(dom.root, e => e.tag === 'tr' && e.getAttribute('data-location-row') === id, `location row ${id}`);
+const placePage = (id) => '#/library/places/' + id;
+/** Opens the Edit location modal from a place page and expands one of its groups (aliases or merge). */
+async function openPlaceTools(dom, tool) {
+  await until(() => byAction(dom.root, 'edit-location').length === 1, 'the Edit location button');
+  byAction(dom.root, 'edit-location')[0].dispatch('click');
+  const dialog = openDialog(dom);
+  assert.ok(dialog.hasAttribute('data-place-tools'), 'the tools are on the modal');
+  if (tool) {
+    const toggle = one(dialog, e => e.getAttribute('data-tool-toggle') === tool);
+    if (toggle.getAttribute('aria-expanded') !== 'true') toggle.dispatch('click');
+  }
+  return dialog;
+}
+const mergeSelect = dialog => one(one(dialog, e => e.getAttribute('id') === 'place-tool-merge'), e => e.tag === 'select');
+const pickTarget = (dialog, target) => {
+  const select = mergeSelect(dialog);
+  select.value = target;
+  select.dispatch('change');
+  return select;
+};
 
-test('places: edit renames with conflicts shown on the field and the library refreshed', async () => {
+test('place tools: edit renames with conflicts shown on the field and the page and library refreshed', async () => {
   await withFixture(async f => {
     f.db.execute('INSERT INTO places(id,workspace_id,display_name) VALUES (?,?,?)', ['e0000000-0000-4000-8000-0000000000b1', ids.w1, 'Main Campus']);
     f.db.execute("INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES (?,?,'The Harbor')", [ids.w1, ids.place1]);
-    const dom = await mountApp(f, 'editor', { hash: '#/locations' });
-    await until(() => locationRows(dom).length === 3, 'two real places plus fallback');
-    const harbor = locationRow(dom, ids.place1);
-    const main = locationRow(dom, 'e0000000-0000-4000-8000-0000000000b1');
-    const fallback = locationRow(dom, 'none');
-    assert.match(textOf(harbor), /Harbor Chapel.*Also known as: The Harbor.*1.*1/);
-    assert.match(textOf(main), /Main Campus.*0.*0/);
-    assert.match(textOf(fallback), /No location.*System fallback/);
-    assert.equal(byAction(fallback, 'edit-location').length + byAction(fallback, 'merge-location').length, 0);
-
-    byAction(harbor, 'edit-location')[0].dispatch('click');
-    const dialog = openDialog(dom);
+    const dom = await mountApp(f, 'editor', { hash: placePage(ids.place1) });
+    await until(() => byAction(dom.root, 'edit-location').length === 1, 'Edit location');
+    assert.equal(textOf(one(dom.root, e => e.tag === 'h1')), 'Harbor Chapel');
+    const dialog = await openPlaceTools(dom, 'aliases');
+    assert.match(textOf(dialog), /The Harbor/, 'the alias is listed in the modal');
     const input = one(dialog, e => e.getAttribute('name') === 'display_name');
     assert.equal(input.value, 'Harbor Chapel');
     assert.equal(dom.document.activeElement, input);
@@ -817,7 +870,7 @@ test('places: edit renames with conflicts shown on the field and the library ref
     input.value = 'Harbor Church';
     one(dialog, e => e.tag === 'form').dispatch('submit');
     await until(() => noDialog(dom), 'dialog closed');
-    await until(() => /Harbor Church/.test(textOf(dom.root)), 'list refreshed');
+    await until(() => textOf(one(dom.root, e => e.tag === 'h1')) === 'Harbor Church', 'page refreshed');
     assert.equal(f.db.query('SELECT display_name FROM places WHERE id=?', [ids.place1])[0].display_name, 'Harbor Church');
     assert.ok(f.auditActions().includes('place.rename'));
     // The library's cached events pick up the new name.
@@ -826,7 +879,7 @@ test('places: edit renames with conflicts shown on the field and the library ref
   });
 });
 
-test('places: merge preview counts preachings as the rows do and names archived ones separately (F24)', async () => {
+test('place tools: merge preview counts preachings as the rows do and names archived ones separately (F24)', async () => {
   await withFixture(async f => {
     const target = 'e0000000-0000-4000-8000-0000000000c1', archived = 'c0000000-0000-4000-8000-0000000000c1';
     f.db.execute('INSERT INTO places(id,workspace_id,display_name) VALUES (?,?,?)', [target, ids.w1, 'Main Campus']);
@@ -835,21 +888,16 @@ test('places: merge preview counts preachings as the rows do and names archived 
       'f0000000-0000-4000-8000-0000000000c1', ids.w1, ids.sermon1, target, '2025-05-04', 'exact',
       'f0000000-0000-4000-8000-0000000000c2', ids.w1, archived, target, '2024-05-04', 'exact',
       'f0000000-0000-4000-8000-0000000000c3', ids.w1, archived, ids.place1, '2024-06-04', 'exact']);
-    const dom = await mountApp(f, 'admin', { hash: '#/locations' });
-    await until(() => locationRows(dom).length === 3, 'two places plus fallback');
-    assert.match(textOf(locationRow(dom, ids.place1)), /^Harbor Chapel11Mar 9, 2025/, 'Harbor row: 1 unique sermon, 1 preaching, archived left out');
-    byAction(locationRow(dom, ids.place1), 'merge-location')[0].dispatch('click');
-    const dialog = openDialog(dom);
-    const select = one(dialog, e => e.tag === 'select');
-    select.value = target;
-    select.dispatch('change');
+    const dom = await mountApp(f, 'admin', { hash: placePage(ids.place1) });
+    const dialog = await openPlaceTools(dom, 'merge');
+    pickTarget(dialog, target);
     byAction(dialog, 'preview')[0].dispatch('click');
     await until(() => all(dialog, e => e.hasClass('impact')).length === 1, 'impact shown');
     const impact = textOf(one(dialog, e => e.hasClass('impact')));
-    // The rows show 1 (Harbor) and 1 (Main Campus); the API counts 2 and 4 with archived sermons.
+    // The page shows 1 (Harbor) and 1 (Main Campus); the API counts 2 and 4 with archived sermons.
     assert.match(impact, /move 1 preaching \(plus 1 archived\) to “Main Campus” \(2 in total afterwards, plus 2 archived\)/);
 
-    // With Include archived on, the rows count archived preachings too, so the preview has no remainder.
+    // With Include archived on, the counts include archived preachings too, so the preview has no remainder.
     byAction(dialog, 'cancel')[0].dispatch('click');
     await until(() => noDialog(dom), 'merge dialog closed');
     dom.go('#/library');
@@ -858,14 +906,9 @@ test('places: merge preview counts preachings as the rows do and names archived 
     box.checked = true;
     box.dispatch('change');
     await settle();
-    dom.go('#/locations');
-    await until(() => /^Harbor Chapel22/.test(textOf(locationRow(dom, ids.place1))), 'rows now count archived preachings');
-    assert.match(textOf(locationRow(dom, target)), /^Main Campus22/);
-    byAction(locationRow(dom, ids.place1), 'merge-location')[0].dispatch('click');
-    const again = openDialog(dom);
-    const select2 = one(again, e => e.tag === 'select');
-    select2.value = target;
-    select2.dispatch('change');
+    dom.go(placePage(ids.place1));
+    const again = await openPlaceTools(dom, 'merge');
+    pickTarget(again, target);
     byAction(again, 'preview')[0].dispatch('click');
     await until(() => all(again, e => e.hasClass('impact')).length === 1, 'impact shown again');
     const full = textOf(one(again, e => e.hasClass('impact')));
@@ -874,19 +917,16 @@ test('places: merge preview counts preachings as the rows do and names archived 
   });
 });
 
-test('places: merge needs a preview of the impact before it can run', async () => {
+test('place tools: merge needs a preview of the impact, and the address becomes the survivor\'s page', async () => {
   await withFixture(async f => {
     const target = 'e0000000-0000-4000-8000-0000000000b1', other = 'e0000000-0000-4000-8000-0000000000b2';
     f.db.execute('INSERT INTO places(id,workspace_id,display_name) VALUES (?,?,?),(?,?,?)', [target, ids.w1, 'Main Campus', other, ids.w1, 'Annex']);
     f.db.execute("INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES (?,?,'Old Dock')", [ids.w1, ids.place1]);
     f.db.execute('INSERT INTO preaching_events(id,workspace_id,sermon_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?)', ['f0000000-0000-4000-8000-0000000000b1', ids.w1, ids.sermon1, target, '2025-05-04', 'exact']);
-    const dom = await mountApp(f, 'admin', { hash: '#/locations' });
-    await until(() => locationRows(dom).length === 4, 'three places plus fallback');
-    const harbor = locationRow(dom, ids.place1);
-    byAction(harbor, 'merge-location')[0].dispatch('click');
-    const dialog = openDialog(dom);
+    const dom = await mountApp(f, 'admin', { hash: placePage(ids.place1) });
+    const dialog = await openPlaceTools(dom, 'merge');
     const submit = buttons(dialog, 'Merge locations')[0];
-    const select = one(dialog, e => e.tag === 'select');
+    const select = mergeSelect(dialog);
     assert.ok(submit.hasAttribute('disabled'), 'merge is disabled before any preview');
     assert.deepEqual(all(select, e => e.tag === 'option').map(textOf), ['Choose a location…', 'Annex', 'Main Campus'], 'the place itself is not offered');
 
@@ -895,8 +935,7 @@ test('places: merge needs a preview of the impact before it can run', async () =
     await settle();
     assert.match(textOf(dialog), /Choose the location to merge into/);
 
-    select.value = target;
-    select.dispatch('change');
+    pickTarget(dialog, target);
     byAction(dialog, 'preview')[0].dispatch('click');
     await until(() => all(dialog, e => e.hasClass('impact')).length === 1, 'impact shown');
     const impact = textOf(one(dialog, e => e.hasClass('impact')));
@@ -909,31 +948,35 @@ test('places: merge needs a preview of the impact before it can run', async () =
     assert.equal(f.db.query('SELECT COUNT(*) AS n FROM places')[0].n, 4, 'previewing changes nothing');
 
     // Changing the choice invalidates the preview.
-    select.value = other;
-    select.dispatch('change');
+    pickTarget(dialog, other);
     assert.ok(submit.hasAttribute('disabled'));
     assert.equal(all(dialog, e => e.hasClass('impact')).length, 0);
-    select.value = target;
-    select.dispatch('change');
+    pickTarget(dialog, target);
     byAction(dialog, 'preview')[0].dispatch('click');
     await until(() => !submit.hasAttribute('disabled'), 'preview again');
-    one(dialog, e => e.tag === 'form').dispatch('submit');
+    submit.dispatch('click');
     await until(() => noDialog(dom), 'merged');
     assert.deepEqual(f.db.query('SELECT display_name FROM places ORDER BY display_name').map(r => r.display_name), ['Annex', 'Beta Chapel', 'Main Campus']);
     assert.equal(f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE place_id=?', [target])[0].n, 2);
     assert.deepEqual(f.db.query('SELECT alias FROM place_aliases WHERE place_id=? ORDER BY alias', [target]).map(r => r.alias), ['Harbor Chapel', 'Old Dock']);
     assert.deepEqual(f.auditActions(), ['place.merge']);
-    await until(() => locationRows(dom).length === 3, 'list refreshed');
+    await until(() => dom.hash() === placePage(target), 'the address is replaced by the survivor');
+    await until(() => textOf(one(dom.root, e => e.tag === 'h1')) === 'Main Campus', 'the survivor\'s page is shown');
+    assert.equal(dom.app.state.places.length, 2, 'the merged place left the list (Annex and the survivor remain)');
   });
 });
 
-test('places: a viewer sees the list with no controls, and the server still refuses', async () => {
+test('place tools: a viewer sees the history, no Edit location or other write controls, and the server still refuses', async () => {
   await withFixture(async f => {
-    const dom = await mountApp(f, 'viewer', { hash: '#/locations' });
-    await until(() => locationRows(dom).length === 2, 'list');
-    assert.match(textOf(dom.root), /view-only access/);
-    assert.equal(byAction(dom.root, 'edit-location').length + byAction(dom.root, 'merge-location').length + byAction(dom.root, 'new-location').length, 0);
+    f.db.execute("INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES (?,?,'The Harbor')", [ids.w1, ids.place1]);
+    const dom = await mountApp(f, 'viewer', { hash: placePage(ids.place1) });
+    await until(() => textOf(one(dom.root, e => e.tag === 'h1')) === 'Harbor Chapel', 'the page');
+    assert.match(textOf(dom.root), /View-only access/);
+    assert.match(textOf(dom.root), /Preaching history/);
+    assert.equal(all(dom.document.body, e => e.hasAttribute('data-place-tools')).length, 0, 'no tools anywhere');
+    for (const action of ['edit-location', 'merge-location', 'new-location', 'add-alias', 'remove-alias', 'add-preaching']) assert.equal(byAction(dom.root, action).length, 0, action);
     assert.equal((await f.call('PATCH', f.w(`/places/${ids.place1}`), 'viewer', { display_name: 'X' })).status, 403);
+    assert.equal((await f.call('POST', f.w(`/places/${ids.place1}/aliases`), 'viewer', { alias: 'X' })).status, 403);
   });
 });
 
@@ -941,7 +984,7 @@ test('places: a viewer sees the list with no controls, and the server still refu
 
 const memberRow = (dom, name) => one(dom.root, e => e.tag === 'tr' && e.parent.tag === 'tbody' && textOf(e.children[0]).startsWith(name), `member ${name}`);
 
-test('people: Owner invites with a one-time token that is shown once and can be accepted', async () => {
+test('people: Owner invites; with email off the row shows the link and code once, and the invitee can accept with either', async () => {
   await withFixture(async f => {
     const dom = await mountApp(f, 'owner', { hash: '#/settings/people' });
     await until(() => all(dom.root, e => e.tag === 'tr' && e.parent.tag === 'tbody').length === 4, 'members');
@@ -965,37 +1008,35 @@ test('people: Owner invites with a one-time token that is shown once and can be 
     one(dialog, e => e.getAttribute('name') === 'email').value = 'outsider@example.test';
     one(dialog, e => e.tag === 'select').value = 'editor';
     one(dialog, e => e.tag === 'form').dispatch('submit');
-    await until(() => all(dom.document.body, e => e.getAttribute('id') === 'invite-token').length === 1, 'token dialog');
-    const tokenInput = one(dom.document.body, e => e.getAttribute('id') === 'invite-token');
-    const token = tokenInput.value;
-    assert.match(token, /^[A-Za-z0-9_-]{43}$/);
-    assert.equal(tokenInput.hasAttribute('readonly'), true);
-    const shown = textOf(openDialog(dom));
-    assert.match(shown, /outsider@example\.test as Editor/);
-    assert.match(shown, /shown only once/);
-    assert.match(shown, /no email is sent/);
-    assert.match(shown, /expires in 7 days/);
+    await until(() => all(dom.root, e => e.hasAttribute('data-invite-link')).length === 1, 'the link and code are shown on the new row');
+    assert.ok(noDialog(dom), 'no token dialog: the dialog closed and the row carries the link');
+    const row = one(dom.root, e => e.getAttribute('data-invite-email') === 'outsider@example.test');
+    const code = one(row, e => e.getAttribute('data-invite-value') === 'copy-code').value;
+    const link = one(row, e => e.getAttribute('data-invite-value') === 'copy-link').value;
+    assert.match(code, /^[A-Za-z0-9_-]{43}$/);
+    assert.equal(link, origin + '/invite/' + code);
+    assert.equal(one(row, e => e.getAttribute('data-invite-value') === 'copy-code').hasAttribute('readonly'), true);
+    assert.match(textOf(row), /Email not sent/);
+    assert.match(textOf(row), /Send outsider@example\.test this link yourself/);
+    assert.match(textOf(dom.toast), /Invitation created for outsider@example\.test/);
     // Only the hash is stored.
     const stored = f.db.query('SELECT token_hash, invited_role FROM workspace_invitations')[0];
-    assert.equal(stored.token_hash, await sha256(token));
-    assert.notEqual(stored.token_hash, token);
+    assert.equal(stored.token_hash, await sha256(code));
     assert.equal(stored.invited_role, 'editor');
     // Copy button: falls back to a hint when the clipboard is unavailable.
-    byAction(openDialog(dom), 'copy')[0].dispatch('click');
+    byAction(row, 'copy-code')[0].dispatch('click');
     await settle();
-    assert.match(textOf(dom.toast), /Code copied|Select the code and copy it/);
-    buttons(openDialog(dom), 'Done')[0].dispatch('click');
-    assert.ok(noDialog(dom));
-    assert.ok(!textOf(dom.document.body).includes(token), 'the token is gone from the page once closed');
-    assert.ok(!dom.hash().includes(token));
+    assert.match(textOf(dom.toast), /Code copied|Select the text and copy it/);
+    assert.ok(!dom.hash().includes(code), 'the code never reaches the address');
     // The invitee redeems it with the matching account.
-    const accepted = await f.call('POST', '/api/invitations/accept', 'outsider', { token });
+    const accepted = await f.call('POST', '/api/invitations/accept', 'outsider', { token: code });
     assert.equal(accepted.status, 200, accepted.text);
     dom.go('#/settings/people');
     await dom.app.start();
     dom.go('#/settings/people');
     await until(() => all(dom.root, e => e.tag === 'tr' && e.parent.tag === 'tbody').length === 5, 'new member listed');
     assert.match(textOf(memberRow(dom, 'outsider')), /Editor/);
+    assert.equal(all(dom.root, e => e.hasAttribute('data-invite-email')).length, 0, 'an accepted invitation leaves the pending list');
   });
 });
 
@@ -1689,7 +1730,7 @@ test('docs: an Admin sees the document states but cannot consent or revoke', asy
   });
 });
 
-test('the invitation token leaves the page entirely when its dialog closes', async () => {
+test('the invitation code is not kept once the People section is left, and a reload never lists a token', async () => {
   await withFixture(async f => {
     const dom = await mountApp(f, 'owner', { hash: '#/settings/people' });
     await until(() => byAction(dom.root, 'invite').length === 1, 'ready');
@@ -1697,11 +1738,16 @@ test('the invitation token leaves the page entirely when its dialog closes', asy
     const dialog = openDialog(dom);
     one(dialog, e => e.getAttribute('name') === 'email').value = 'outsider@example.test';
     one(dialog, e => e.tag === 'form').dispatch('submit');
-    await until(() => all(dom.document.body, e => e.getAttribute('id') === 'invite-token').length === 1, 'token shown');
-    const token = one(dom.document.body, e => e.getAttribute('id') === 'invite-token').value;
-    buttons(openDialog(dom), 'Done')[0].dispatch('click');
-    assert.equal(all(dom.document.body, e => e.getAttribute('id') === 'invite-token').length, 0, 'the input is removed');
+    await until(() => all(dom.root, e => e.hasAttribute('data-invite-link')).length === 1, 'link shown');
+    const token = one(dom.root, e => e.getAttribute('data-invite-value') === 'copy-code').value;
+    dom.go('#/settings/workspace');
+    await settle();
     assert.equal(all(dom.document.body, e => e.getAttribute('value') === token || e.value === token).length, 0, 'no element still holds it');
+    assert.ok(!textOf(dom.document.body).includes(token));
+    dom.go('#/settings/people');
+    await until(() => all(dom.root, e => e.hasAttribute('data-invite-email')).length === 1, 'the pending row is listed again');
+    assert.equal(all(dom.root, e => e.hasAttribute('data-invite-link')).length, 0, 'the list never returns a token, so no link comes back');
+    assert.ok(!textOf(dom.document.body).includes(token));
   });
 });
 
@@ -1737,8 +1783,8 @@ test('text typed in the search box survives a result arriving and nav updates cu
     assert.equal(one(dom.root, e => e.getAttribute('id') === 'search-q').value, 'half a thought');
     assert.equal(dom.document.activeElement.getAttribute('id'), 'search-q', 'search box keeps focus');
     // Going to another page refreshes the nav current-page marker.
-    dom.go('#/locations');
-    assert.equal(textOf(one(dom.header, e => e.tag === 'a' && e.getAttribute('aria-current') === 'page')), 'Locations');
+    dom.go('#/all-sermons');
+    assert.equal(textOf(one(dom.header, e => e.tag === 'a' && e.getAttribute('aria-current') === 'page')), 'All Sermons');
   });
 });
 
@@ -1759,9 +1805,11 @@ test('QA6/QA7: search results are spoken through the page live region and the se
     const active = dom.document.activeElement;
     assert.ok(active.isConnected, 'focus is not left on the removed search box');
     assert.equal(active.getAttribute('id'), 'search-q');
-    // Not a reference in the reference-only scope is announced too.
-    dom.go('#/search?q=lanterns&scope=bible');
-    await until(() => /not a Bible reference/.test(textOf(dom.announcer)), 'needs-a-reference message announced');
+    // Choosing another chip is announced too: the search starts, then the new scope's count.
+    one(dom.root, e => e.getAttribute('data-scope') === 'note_text').dispatch('click');
+    await until(() => /^2 sermons in 2 locations for “lanterns”/.test(textOf(dom.announcer)) && dom.calls.some(c => /scope=note_text/.test(c)), 'the scope change is announced');
+    dom.go('#/search?q=lanterns&scope=places');
+    await until(() => /^0 results for “lanterns”/.test(textOf(dom.announcer)), 'a scope with nothing found is announced');
   });
 });
 
@@ -1923,26 +1971,24 @@ test('two-stage search: each stage fails on its own and retries on its own', asy
   });
 });
 
-test('two-stage search: Inside notes never asks for the quick pass, Bible verses still needs a reference', async () => {
+test('two-stage search: Note text, Sermons and Places each send one request, only Everything adds the quick pass', async () => {
   await withLibrary(async f => {
-    const dom = await mountApp(f, 'owner', { hash: '#/search?q=lanterns&scope=notes' });
+    const dom = await mountApp(f, 'owner', { hash: '#/search?q=lanterns&scope=note_text' });
     await until(() => searchDone(dom), 'notes only');
     assert.equal(noteItems(dom.root).length, 2);
     assert.equal(sermonItems(dom.root).length, 0);
     assert.deepEqual(all(dom.root, e => e.hasClass('result-group')).map(e => e.getAttribute('data-search-location')), [ids.place1, 'none']);
     assert.equal(dom.calls.filter(c => c.includes('/search/quick?')).length, 0);
-    const spoken = recordAnnouncements(dom);
-    one(dom.root, e => e.getAttribute('data-scope') === 'bible').dispatch('click');
-    await until(() => /is not a Bible reference/.test(textOf(dom.root)), 'bible scope explains itself');
-    assert.equal(all(dom.root, e => e.hasClass('result-group')).length, 0);
-    assert.equal(spoken.filter(message => /not a Bible reference/.test(message)).length, 1, 'the notice is spoken once');
-    dom.go('#/search?q=John%203:16&scope=bible');
-    await until(() => searchDone(dom), 'bible scope with a reference');
-    assert.equal(sermonItems(dom.root).length, 2, 'Bible verses shows sermon metadata hits');
-    assert.equal(noteItems(dom.root).length, 1, 'and notes hits for the reference');
+    assert.equal(all(dom.root, e => e.getAttribute('aria-busy') === 'true').length, 0, 'nothing is waiting for a quick pass that was never asked for');
+    dom.go('#/search?q=John%203:16&scope=sermons');
+    await until(() => searchDone(dom) && sermonItems(dom.root).length === 2, 'sermons with a reference');
+    assert.equal(noteItems(dom.root).length, 0, 'Sermons never shows notes hits');
+    assert.equal(dom.calls.filter(c => c.includes('/search/quick?')).length, 0);
+    dom.go('#/search?q=John%203:16&scope=everything');
+    await until(() => searchDone(dom) && sermonItems(dom.root).length === 2 && noteItems(dom.root).length === 1, 'everything');
+    assert.equal(dom.calls.filter(c => c.includes('/search/quick?')).length, 1);
   });
 });
-
 
 test('search lists every location and date of a sermon, newest first, under each location group', async () => {
   await withLibrary(async f => {

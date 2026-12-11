@@ -25,6 +25,8 @@ const app = createApp({
   // Rewrites the address without a hashchange: the page does not re-render under the person typing, and the old
   // address of a merged sermon is replaced so Back never returns to it (the app renders the survivor itself).
   replaceHash: hash => { history.replaceState(history.state, '', hash); },
+  // An old address is replaced for good: location.replace keeps no history entry, and its hashchange renders the new page.
+  redirect: hash => { location.replace(hash); },
   today: () => localToday(),
   navigate: url => location.assign(url),
   scrollToTop: () => window.scrollTo(0, 0),

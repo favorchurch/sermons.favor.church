@@ -77,6 +77,15 @@ const LINE_ICONS = {
     ['circle', { cx: '16', cy: '13', r: '4' }],
     ['path', { d: 'm21 18-2.2-2.2' }]
   ],
+  // All Sermons: a bulleted index of every sermon.
+  allSermons: [
+    ['circle', { cx: '4.5', cy: '6', r: '1.2' }],
+    ['circle', { cx: '4.5', cy: '12', r: '1.2' }],
+    ['circle', { cx: '4.5', cy: '18', r: '1.2' }],
+    ['path', { d: 'M9 6h11' }],
+    ['path', { d: 'M9 12h11' }],
+    ['path', { d: 'M9 18h11' }]
+  ],
   panelLeftOpen: [
     ['rect', { x: '3', y: '3', width: '18', height: '18', rx: '2' }],
     ['path', { d: 'M9 3v18' }],
@@ -86,6 +95,24 @@ const LINE_ICONS = {
     ['rect', { x: '3', y: '3', width: '18', height: '18', rx: '2' }],
     ['path', { d: 'M9 3v18' }],
     ['path', { d: 'm16 15-3-3 3-3' }]
+  ],
+  // All Sermons: Timeline (a rail with three dated stops), and the two directions of the list's sort.
+  timeline: [
+    ['path', { d: 'M6 4v16' }],
+    ['circle', { cx: '6', cy: '7', r: '1.6' }],
+    ['circle', { cx: '6', cy: '12', r: '1.6' }],
+    ['circle', { cx: '6', cy: '17', r: '1.6' }],
+    ['path', { d: 'M11 7h9' }],
+    ['path', { d: 'M11 12h9' }],
+    ['path', { d: 'M11 17h6' }]
+  ],
+  arrowUp: [
+    ['path', { d: 'M12 19V5' }],
+    ['path', { d: 'm5 12 7-7 7 7' }]
+  ],
+  arrowDown: [
+    ['path', { d: 'M12 5v14' }],
+    ['path', { d: 'm19 12-7 7-7-7' }]
   ],
   chevronLeft: [
     ['path', { d: 'm15 18-6-6 6-6' }]

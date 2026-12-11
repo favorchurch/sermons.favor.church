@@ -9,12 +9,18 @@ export type ViewPrefs = {
   sort?: 'recent' | 'title' | 'added';
   archive?: 'active' | 'archived';
   series?: string;
-  searchScope?: 'everything' | 'bible' | 'notes';
+  /** The Search page's scope. `bible` and `notes` are the names from before the four scopes: they stay valid and read as sermons and note_text. */
+  searchScope?: 'places' | 'sermons' | 'note_text' | 'everything' | 'bible' | 'notes';
+  /** All Sermons: List or Timeline, the list's sort ("title:asc": sort key and direction) and the timeline's grouping ('default' follows the workspace's size). */
+  allSermonsView?: 'list' | 'timeline';
+  allSermonsSort?: string;
+  allSermonsGrouping?: 'default' | 'year' | 'month' | 'week';
   workspaceId?: string;
 };
 
 type Check = (value: unknown) => boolean;
 const oneOf = (...allowed: string[]): Check => value => typeof value === 'string' && allowed.includes(value);
+const ALL_SERMONS_SORTS = ['last_preached', 'title', 'scripture', 'times_preached', 'created'].flatMap(sort => [`${sort}:asc`, `${sort}:desc`]);
 const text = (max: number): Check => value => typeof value === 'string' && value.length <= max;
 
 // A null value clears the key, so it is accepted for every key.
@@ -25,7 +31,10 @@ const FIELDS: Record<keyof ViewPrefs, Check> = {
   sort: oneOf('recent', 'title', 'added'),
   archive: oneOf('active', 'archived'),
   series: text(200),
-  searchScope: oneOf('everything', 'bible', 'notes'),
+  searchScope: oneOf('places', 'sermons', 'note_text', 'everything', 'bible', 'notes'),
+  allSermonsView: oneOf('list', 'timeline'),
+  allSermonsSort: oneOf(...ALL_SERMONS_SORTS),
+  allSermonsGrouping: oneOf('default', 'year', 'month', 'week'),
   workspaceId: text(64)
 };
 

@@ -30,10 +30,22 @@ export function highlightParts(text, highlights) {
 }
 
 /**
- * Which requests a scope needs. Everything and Bible verses ask for the quick sermon matches and the
- * deep note matches together. Inside notes needs only the deep pass.
+ * Which requests a scope needs. Everything asks for the quick pass (sermons and locations as soon as they are found) and the
+ * deep pass (notes) together. Places, Sermons and Note text each need only one request, GET /search with that scope.
  */
-export const stagesFor = scope => ({ quick: scope !== 'notes', deep: true });
+export const stagesFor = scope => ({ quick: scope === 'everything', deep: true });
+
+/** The line shown while the deep request of each scope is out. */
+export const DEEP_PENDING = {
+  places: 'Searching locations…', sermons: 'Searching sermons…', note_text: 'Searching notes…', everything: 'Searching notes…'
+};
+/** What a scope found nothing in, for the no-match line. */
+export const NO_MATCH = {
+  places: 'No matching locations.',
+  sermons: 'No matching sermons.',
+  note_text: 'No matching indexed notes. Notes only appear once an Owner has allowed them to be searched.',
+  everything: 'No matching locations, sermons, or indexed notes.'
+};
 
 const ready = stage => stage?.phase === 'ready';
 const waiting = stage => !stage || stage.phase === 'loading';
@@ -177,25 +189,29 @@ export function groupSearchByLocation({ locations = [], sermons = [], notes = []
 /**
  * What the page shows for a scope, given each stage's state ({phase, data?, error?} or null when it was
  * not asked for). A stage that is loading or failed contributes nothing but never hides the other one.
- * "Bible verses" needs a reference, known from whichever stage answered first.
+ * Everything reads sermons and locations from the quick stage and notes from the deep one. Every other scope
+ * reads its one part from the deep stage, which is the scope's own GET /search answer.
  */
 export function shapeSearch({ scope, quick, deep, q = '' }) {
-  const query = (ready(quick) ? quick : ready(deep) ? deep : null)?.data?.query;
+  const everything = scope === 'everything';
+  const listing = everything ? quick : deep;
+  const showSermons = everything || scope === 'sermons';
+  const showNotes = everything || scope === 'note_text';
+  const showPlaces = everything || scope === 'places';
+  const query = (ready(listing) ? listing : ready(deep) ? deep : null)?.data?.query;
   const reference = query?.kind === 'reference';
-  const needsReference = scope === 'bible' && Boolean(query) && !reference;
-  const showSermons = scope !== 'notes';
-  const sermons = showSermons ? items(quick, 'sermonMatches') : [];
-  const notes = items(deep, 'notesMatches');
-  const rawLocations = scope === 'everything'
+  const sermons = showSermons ? items(listing, 'sermonMatches') : [];
+  const notes = showNotes ? items(deep, 'notesMatches') : [];
+  const rawLocations = !showPlaces ? [] : everything
     ? (ready(quick) ? items(quick, 'locations') : ready(deep) ? items(deep, 'locations') : [])
-    : [];
-  const locationGroups = needsReference ? [] : groupSearchByLocation({ locations: rawLocations, sermons, notes });
-  const pending = (showSermons && waiting(quick)) || waiting(deep);
+    : items(deep, 'locations');
+  const locationGroups = groupSearchByLocation({ locations: rawLocations, sermons, notes });
+  const usesQuick = stagesFor(scope).quick;
+  const pending = (usesQuick && waiting(quick)) || waiting(deep);
   const label = reference ? `Bible reference ${query.label}` : `“${q}”`;
   const total = sermons.length + notes.length + (sermons.length === 0 && notes.length === 0 ? rawLocations.length : 0);
   const summary = `${countPhrase(sermons, notes, locationGroups)}${pending ? ' so far' : ''} for ${label}`;
-  const notice = needsReference ? `“${q}” is not a Bible reference. Try a reference like John 3:16, or switch to Everything.` : '';
-  return { reference, needsReference, notice, showSermons, sermons, notes, locations: rawLocations, locationGroups, pending, label, total, summary };
+  return { reference, usesQuick, showSermons, showNotes, showPlaces, sermons, notes, locations: rawLocations, locationGroups, pending, label, total, summary };
 }
 
 /**
@@ -203,7 +219,7 @@ export function shapeSearch({ scope, quick, deep, q = '' }) {
  * sermon ("1 sermon in 3 locations"). Groups that only matched by location name are counted after.
  */
 function countPhrase(sermons, notes, groups) {
-  if (!groups.length) return '0 results'; // nothing is listed (e.g. "Bible verses" with a query that is not a reference)
+  if (!groups.length) return '0 results';
   const sermonCount = new Set([...sermons, ...notes].map(hit => hit.sermon_id)).size;
   const withHits = groups.filter(g => g.results.length > 0).length;
   const locationOnly = groups.length - withHits;

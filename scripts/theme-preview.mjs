@@ -15,9 +15,9 @@ const LAYOUTS = ['a', 'c', 'original'];
 // The preview session never expires (9999-12-31). A full visual capture can run for over an hour, and a session that
 // lapsed mid-run would send every later state to the sign-in screen.
 export const PREVIEW_SESSION_EXPIRES_AT = 253402300799;
-export const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'editor', 'slow', 'denied', 'blank', 'save-error', 'fresh', 'many', 'float-covered'];
+export const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'editor', 'slow', 'denied', 'blank', 'save-error', 'fresh', 'many', 'float-covered', 'tags-full', 'invite-limit'];
 /** These fixtures start from the seeded data on every page load, so a write captured at one width can be captured again at the next. */
-const RESETTING_FIXTURES = ['slow', 'fresh', 'editor'];
+const RESETTING_FIXTURES = ['slow', 'fresh', 'editor', 'tags-full'];
 /** The slow fixture holds every write for this long, so the pending state of a form can be captured. */
 export const SLOW_WRITE_MS = 3500;
 // A 1x1 sage PNG: the preview's one seeded location thumbnail (stretched by the covers).
@@ -44,10 +44,10 @@ const railStubPath = state => `/__preview/rail-${state}.js`;
 export const FOCUS_TARGETS = {
   'nav-library': '[data-nav=library]',
   'nav-search': '[data-nav=search]',
-  'nav-locations': '[data-nav=locations]',
+  'nav-all-sermons': '[data-nav=all-sermons]',
   'nav-settings': '[data-nav=settings]',
   'rail-toggle': '[data-action=toggle-rail]',
-  'library-location': '[data-view=locations] a[href^="#/locations/"]',
+  'library-location': '[data-view=locations] a[href^="#/library/places/"]',
   'history-row': '[data-view=location-history] a[href^="#/sermons/"]',
   // Settings > Layout: the first card that is not the chosen one, and the chosen one, so selected and focused can be told apart.
   'layout-card': '[data-layout-option][aria-pressed="false"]',
@@ -150,6 +150,18 @@ window.fetch = (input, init) => {
 };
 `;
 
+// ?preview_motion=reduce emulates prefers-reduced-motion: reduce for the page. A URL cannot set the browser's preference,
+// and the state runner cannot emulate it, so the stylesheets that the page links are rewritten instead.
+export const MOTION_STATES = ['reduce'];
+/** The stylesheet a page sees under prefers-reduced-motion: reduce. Each reduce query is made to match, and each
+ *  no-preference query is made never to match (max-width: 0px only matches a zero-width viewport), so the reduced-motion
+ *  rules apply and the rest of the CSS is unchanged. */
+export function emulateReducedMotion(css) {
+  return css
+    .replace(/\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)/gi, '(min-width: 0px)')
+    .replace(/\(\s*prefers-reduced-motion\s*:\s*no-preference\s*\)/gi, '(max-width: 0px)');
+}
+
 const SERMON_MERGE = /^\/api\/workspaces\/[^/]+\/sermons\/[^/]+\/merge\/?$/;
 /** True for the dry-run POST that previews a sermon merge (`dry_run: true`), which writes nothing. */
 export function isSermonMergePreview(method, pathname, body) {
@@ -206,7 +218,7 @@ export async function createPreviewServer(options = {}) {
 
   async function openFixture(store, layout) {
     const db = new DatabaseMock();
-    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store === 'blank', many: store === 'many', lastWeekend: store === 'float-covered', role: ['viewer', 'editor'].includes(store) ? store : 'owner' });
+    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store === 'blank', many: store === 'many', lastWeekend: store === 'float-covered', tagsFull: store === 'tags-full', inviteLimit: store === 'invite-limit', trash: ['fresh', 'editor', 'save-error'].includes(store), role: ['viewer', 'editor'].includes(store) ? store : 'owner' });
     const token = randomToken();
     db.execute('INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES (?,?,?)', [await sha256(token), PREVIEW_OWNER.id, PREVIEW_SESSION_EXPIRES_AT]);
     const bucket = memoryBucket();
@@ -232,7 +244,7 @@ export async function createPreviewServer(options = {}) {
   const primary = await openFixture(defaultStore, settings.layout);
   const stores = new Map([[defaultStore, primary]]);
   const fixtureFor = (name, layout) => {
-    const store = ['empty', 'no-workspace', 'viewer', 'editor', 'slow', 'blank', 'fresh', 'save-error', 'many', 'float-covered'].includes(name) ? name : defaultStore;
+    const store = ['empty', 'no-workspace', 'viewer', 'editor', 'slow', 'blank', 'fresh', 'save-error', 'many', 'float-covered', 'tags-full', 'invite-limit'].includes(name) ? name : defaultStore;
     if (!stores.has(store)) stores.set(store, openFixture(store, layout));
     return stores.get(store);
   };
@@ -240,6 +252,8 @@ export async function createPreviewServer(options = {}) {
   const env = fixture => ({
     DB: fixture.db, PRIVATE_PDFS: fixture.bucket, PUBLIC_ORIGIN: origin, GOOGLE_CLIENT_ID: 'preview-client.apps.googleusercontent.com',
     GOOGLE_CLIENT_SECRET: 'preview-only-secret',
+    // Invitations never send mail from the preview: with the mode off the API answers email.status "disabled" and the page shows the copy-link fallback.
+    INVITE_EMAIL_MODE: 'off',
     ASSETS: { async fetch(request) {
       const url = new URL(request.url);
       const relative = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
@@ -247,7 +261,9 @@ export async function createPreviewServer(options = {}) {
       if (!path.startsWith(root + sep) && path !== resolve(root, 'index.html')) return new Response(null, { status: 404 });
       try {
         const content = await readFile(path);
-        return new Response(content, { headers: { 'content-type': mime[extname(path)] || 'application/octet-stream' } });
+        // A page linked with ?preview_motion=reduce gets each stylesheet with the reduced-motion queries applied.
+        const reduced = url.searchParams.get('preview_motion') === 'reduce' && extname(path) === '.css';
+        return new Response(reduced ? emulateReducedMotion(content.toString('utf8')) : content, { headers: { 'content-type': mime[extname(path)] || 'application/octet-stream' } });
       } catch { return new Response(null, { status: 404 }); }
     } }
   });
@@ -266,6 +282,8 @@ export async function createPreviewServer(options = {}) {
       if (queryLayout !== null && !LAYOUTS.includes(queryLayout)) return plain(outgoing, 400, 'Unknown preview layout');
       const queryRail = url.searchParams.get('preview_rail');
       if (queryRail !== null && !RAIL_STATES.includes(queryRail)) return plain(outgoing, 400, 'Unknown preview rail state');
+      const queryMotion = url.searchParams.get('preview_motion');
+      if (queryMotion !== null && !MOTION_STATES.includes(queryMotion)) return plain(outgoing, 400, 'Unknown preview motion state');
       const queryFocus = url.searchParams.get('preview_focus');
       if (queryFocus !== null && !Object.hasOwn(FOCUS_TARGETS, queryFocus)) return plain(outgoing, 400, 'Unknown preview focus target');
       const queryFilters = url.searchParams.get('preview_filters');
@@ -362,6 +380,7 @@ export async function createPreviewServer(options = {}) {
       if ((response.headers.get('content-type') || '').startsWith('text/html')) {
         const stubs = [fixtureName === 'loading' ? LOADING_STUB_PATH : null, queryRail ? railStubPath(queryRail) : null, queryFocus ? focusStubPath(queryFocus) : null, queryFilters ? filtersStubPath(queryFilters) : null, queryFile ? fileStubPath(queryFile) : null].filter(Boolean);
         if (stubs.length) payload = Buffer.from(payload.toString('utf8').replace('<head>', () => `<head>${stubs.map(path => `<script src="${path}"></script>`).join('')}`));
+        if (queryMotion !== null) payload = Buffer.from(payload.toString('utf8').replace(/href="(\/assets\/[^"]+\.css)"/g, (_, href) => 'href="' + href + '?preview_motion=' + queryMotion + '"'));
       }
       outgoing.writeHead(response.status, { ...responseHeaders, 'x-content-type-options': 'nosniff' });
       outgoing.end(incoming.method === 'HEAD' ? undefined : payload);

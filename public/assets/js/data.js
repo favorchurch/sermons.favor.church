@@ -1,6 +1,7 @@
 // Workspace-scoped data access for the library UI. Everything goes through the same
 // authenticated API the server enforces; the UI never trusts its own role checks.
 import { emptyFallback } from './locations-model.js';
+import { listQuery, timelineQuery } from './all-sermons-model.js';
 
 const SERMON_PAGE = 100;
 const EVENT_PAGE = 1000;
@@ -79,14 +80,35 @@ export function createLibraryClient(api, workspaceId) {
         fallback: placeData.fallback
       };
     },
+    /** One row per sermon (GET /all-sermons). A response without its list is an error, never an empty page. */
+    async loadAllSermons(query) {
+      const data = await api.get(`${base}/all-sermons?${listQuery(query)}`);
+      if (!Array.isArray(data?.sermons)) throw new IncompleteListError('sermons');
+      return data;
+    },
+    /** One entry per preaching (GET /all-sermons/timeline), newest first. */
+    async loadTimeline(query) {
+      const data = await api.get(`${base}/all-sermons/timeline?${timelineQuery(query)}`);
+      if (!Array.isArray(data?.entries)) throw new IncompleteListError('preachings');
+      return data;
+    },
     getSermon: id => api.get(`${base}/sermons/${id}`),
     createSermon: input => api.post(`${base}/sermons`, typeof input === 'string' ? { title: input } : input),
     updateSermon: (id, fields) => api.patch(`${base}/sermons/${id}`, fields),
     archiveSermon: id => api.post(`${base}/sermons/${id}/archive`),
     restoreSermon: id => api.post(`${base}/sermons/${id}/restore`),
+    /** Soft delete: the sermon goes to Trash with everything it holds. */
+    deleteSermon: id => api.delete(`${base}/sermons/${id}`),
+    /** Every deleted sermon, most recently deleted first (GET /trash, Owner, Admin and Editor). */
+    listTrash: () => listAll(api, `${base}/trash`, 'sermons', 100),
+    undeleteSermon: id => api.post(`${base}/sermons/${id}/undelete`),
     logPreaching: (id, fields) => api.post(`${base}/sermons/${id}/events`, fields),
     updateEvent: (id, fields) => api.patch(`${base}/events/${id}`, fields),
     deleteEvent: id => api.delete(`${base}/events/${id}`),
+    /** One place. A merged-away place answers with its survivor in merged_into. */
+    getPlace: id => api.get(`${base}/places/${id}`),
+    addPlaceAlias: (id, alias) => api.post(`${base}/places/${id}/aliases`, { alias }),
+    removePlaceAlias: (id, alias) => api.post(`${base}/places/${id}/aliases/remove`, { alias }),
     loadPlaces: ({ includeArchived = false } = {}) => listAllPlaces(api, `${base}/places?include_archived=${includeArchived ? 'true' : 'false'}`),
     async listPlaces() { return (await listAllPlaces(api, `${base}/places`)).places; },
     createPlace: input => api.post(`${base}/places`, typeof input === 'string' ? { display_name: input } : input),
@@ -101,12 +123,34 @@ export function createLibraryClient(api, workspaceId) {
     previewSermonMerge: (id, targetId) => api.post(`${base}/sermons/${id}/merge`, { target_sermon_id: targetId, dry_run: true }),
     mergeSermon: (id, targetId) => api.post(`${base}/sermons/${id}/merge`, { target_sermon_id: targetId }),
 
-    search: (q, { archived = false } = {}) => api.get(`${base}/search?${new URLSearchParams({ q, include_archived: archived ? 'true' : 'false', limit: '50' })}`),
+    /** The sermon's tags: { tags, suggested, hidden, limit }. Suggestions are computed from the sermon's text on every read. */
+    listSermonTags: id => api.get(`${base}/sermons/${id}/tags`),
+    addSermonTag: (id, name) => api.post(`${base}/sermons/${id}/tags`, { name }),
+    removeSermonTag: (id, tagId) => api.delete(`${base}/sermons/${id}/tags/${tagId}`),
+    /** A suggestion has a tag id when the workspace already has that tag, else only its name. */
+    acceptSuggestedTag: (id, suggestion) => (suggestion.id
+      ? api.post(`${base}/sermons/${id}/tags/${suggestion.id}/accept`)
+      : api.post(`${base}/sermons/${id}/tag-suggestions/accept`, { name: suggestion.name })),
+    hideSuggestedTag: (id, suggestion) => (suggestion.id
+      ? api.post(`${base}/sermons/${id}/tags/${suggestion.id}/hide`)
+      : api.post(`${base}/sermons/${id}/tag-suggestions/hide`, { name: suggestion.name })),
+
+    // scope is one of places, sermons, note_text or everything: the server reads only what that scope needs.
+    search: (q, { archived = false, scope = 'everything' } = {}) => api.get(`${base}/search?${new URLSearchParams({ q, scope, include_archived: archived ? 'true' : 'false', limit: '50' })}`),
     quickSearch: (q, { archived = false } = {}) => api.get(`${base}/search/quick?${new URLSearchParams({ q, include_archived: archived ? 'true' : 'false', limit: '50' })}`),
     findInNotes: (sermonId, q) => api.get(`${base}/sermons/${sermonId}/find-in-notes?${new URLSearchParams({ q })}`),
 
     async listMembers() { return (await api.get(`${base}/members`)).members || []; },
+    /** Unaccepted, unrevoked invitations (GET /invitations). Never carries a token. A response without its list is an error, never an empty list. */
+    async listInvitations() {
+      const data = await api.get(`${base}/invitations`);
+      if (!Array.isArray(data?.invitations)) throw new IncompleteListError('invitations');
+      return data.invitations;
+    },
     invite: (email, role) => api.post(`${base}/invitations`, { email, role }),
+    /** Issues a new token and link (the old ones stop working) and counts against the 20-a-day limit. */
+    resendInvitation: id => api.post(`${base}/invitations/${id}/resend`),
+    revokeInvitation: id => api.post(`${base}/invitations/${id}/revoke`),
     changeRole: (accountId, role) => api.patch(`${base}/members/${accountId}`, { role }),
     revokeMember: accountId => api.patch(`${base}/members/${accountId}`, { revoke: true }),
 

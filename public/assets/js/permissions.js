@@ -7,6 +7,8 @@ export function canEdit(role) {
 
 /** Invite and manage members. */
 export const canManagePeople = role => role === 'owner' || role === 'admin';
+/** Delete a sermon (soft: it goes to Trash) and restore it from Trash. The same roles that edit. */
+export const canUseTrash = canEdit;
 /** Owner-only operations: consent to indexing, revoke, import review. */
 export const isOwner = role => role === 'owner';
 
@@ -29,6 +31,7 @@ export function canManageMember(actor, existing) {
 export const ROLE_ABILITIES = [
   ['View, search and download', ['owner', 'admin', 'editor', 'viewer']],
   ['Add and edit sermons, places and PDFs', ['owner', 'admin', 'editor']],
+  ['Delete sermons and restore them from Trash', ['owner', 'admin', 'editor']],
   ['Invite people and change roles', ['owner', 'admin']],
   ['Consent to indexing, revoke it, review imports', ['owner']]
 ];
@@ -37,6 +40,7 @@ export const ROLE_ABILITIES = [
 export const SECTION_ACCESS = {
   people: canManagePeople,
   import: isOwner,
+  trash: canUseTrash,
   docs: () => true,
   workspace: () => true
 };

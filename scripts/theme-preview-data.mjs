@@ -8,6 +8,8 @@ export const PREVIEW_PDF_KEY = 'preview/grace-enough-for-today.pdf';
 export const PREVIEW_OWNER = { id: 'a1000000-0000-4000-8000-000000000001', email: 'preview@example.test', name: 'Preview Owner' };
 /** Locations the many fixture adds in front of Riverbend Chapel in name order. */
 export const MANY_FILLER_PLACES = 600;
+/** A place already merged into Riverbend Chapel: opening its old address lands on Riverbend Chapel. */
+export const PREVIEW_MERGED_PLACE_ID = 'd1000000-0000-4000-8000-000000000010';
 const uuid = n => `b1000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 /** Walking on Water, already merged into Grace Enough for Today: hidden, and its old address redirects to the survivor. */
 export const PREVIEW_MERGED_SERMON_ID = uuid(2);
@@ -31,7 +33,43 @@ const SERMONS = [
   ['Named Before You Achieved Anything', 'Unshaken', 'Matthew 3:16-17', '2026-12-06', 'Tagaytay Camp Hall', 'The Father speaks delight before a single miracle is performed.']
 ];
 
-export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace = false, blank = false, many = false, lastWeekend = false, role = 'owner' } = {}) {
+/**
+ * The Guest edition's notes (Lakeside Hall). "grace is enough" is found twice in the middle of it, once inside <em> tags with an & after it:
+ * the page must show those characters as text and highlight only the words.
+ */
+export const PREVIEW_GUEST_NOTES = 'Welcome to Lakeside. Before we open the text, a word about the week: the storm came on Tuesday and the hall flooded, and we cleaned it together on Wednesday night with borrowed mops. Now to the reading. Paul asks three times and hears <em>my grace is enough</em> & nothing more, not a plan and not a promise of strength. Notice that the answer is a gift & not an assignment. If you came tired, hear it again: grace is enough for today, and tomorrow has its own. Let us pray, and then we will share lunch in the hall.';
+
+/** Grace Enough for Today with 20 active tags (the most a sermon can have), so the over-limit message can be captured. */
+export const PREVIEW_FULL_TAGS = ['grace', 'sufficiency', 'weakness', 'strength', 'rest', 'trust', 'hope', 'peace', 'faith', 'mercy',
+  'patience', 'humility', 'courage', 'prayer', 'worship', 'gratitude', 'joy', 'service', 'wisdom', 'endurance'];
+
+/**
+ * The pending invitations of Riverbend Church, one per email status the People & Access list words: sent, off ("disabled"),
+ * suppressed and failed, plus an Admin invitation and one that has expired. Fictional addresses on example.test, and no
+ * mail is ever sent: the preview runs with INVITE_EMAIL_MODE off, so a new invitation comes back "disabled" with its link.
+ * [email, role, delivery of the latest send, sends, created, days until it expires (negative: already expired)]
+ */
+export const PREVIEW_INVITATIONS = [
+  ['ana.reyes@example.test', 'editor', 'sent', 1, '2026-12-08 09:00:00', 6],
+  ['ben.cruz@example.test', 'viewer', 'off', 2, '2026-12-07 14:20:00', 5],
+  ['carla.dizon@example.test', 'viewer', 'suppressed', 1, '2026-12-06 10:05:00', 4],
+  ['dan.ocampo@example.test', 'editor', 'failed', 1, '2026-12-05 16:40:00', 3],
+  ['ella.torres@example.test', 'admin', 'sent', 1, '2026-12-04 08:15:00', 2],
+  ['felix.ramos@example.test', 'viewer', 'sent', 1, '2026-11-20 11:30:00', -2]
+];
+const invitationId = n => `a3000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+/**
+ * Sermons in Trash (Riverbend Church), newest deletion first. Only the fixtures that capture Trash carry them (fresh, editor and
+ * save-error): the default fixture keeps exactly one deleted sermon, the merged duplicate, and the empty one shows the empty Trash.
+ * Each is [title, series, passage, archived, preachings, deleted at]. */
+export const PREVIEW_TRASH = [
+  ['A Light in the Harbor', 'Unshaken', 'Psalm 107:23-32', false, 1, '2026-12-05 09:30:00'],
+  ['Sunday Evening Reflection', '', 'Lamentations 3:22-26', false, 0, '2026-12-02 18:10:00'],
+  ['The Old Well, Second Draft', '', 'Genesis 26:18-25', true, 0, '2026-11-28 07:45:00']
+];
+
+export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace = false, blank = false, many = false, lastWeekend = false, tagsFull = false, inviteLimit = false, trash = false, role = 'owner' } = {}) {
   if (!['a', 'c', 'original'].includes(layout)) throw new Error('Unsupported preview layout');
   if (!['owner', 'editor', 'viewer'].includes(role)) throw new Error('Unsupported preview role');
   const owner = PREVIEW_OWNER;
@@ -45,6 +83,26 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
     db.execute('INSERT INTO workspaces(id,name,owner_account_id) VALUES (?,?,?)', [workspace.id, workspace.name, owner.id]);
     db.execute("INSERT INTO workspace_memberships(workspace_id,account_id,role,accepted_at) VALUES (?,?,?,CURRENT_TIMESTAMP)", [workspace.id, owner.id, role]);
   });
+  // Pending invitations of the first workspace, each with the send that decides its email status.
+  PREVIEW_INVITATIONS.forEach(([email, inviteRole, delivery, sends, created, days], index) => {
+    const id = invitationId(index + 1);
+    db.execute('INSERT INTO workspace_invitations(id,workspace_id,email_normalized,invited_role,token_hash,invited_by_account_id,expires_at,created_at) VALUES (?,?,?,?,?,?,?,?)',
+      [id, workspaces[0].id, email, inviteRole, `preview-invitation-hash-${index + 1}`.padEnd(64, '0'), owner.id, Math.floor(Date.now() / 1000) + days * 86400, created]);
+    for (let send = 0; send < sends; send++) {
+      db.execute('INSERT INTO invitation_sends(id,invitation_id,workspace_id,kind,delivery,created_at) VALUES (?,?,?,?,?,?)',
+        [`a4000000-0000-4000-8000-${String(index * 10 + send + 1).padStart(12, '0')}`, id, workspaces[0].id, send === 0 ? 'create' : 'resend', send === sends - 1 ? delivery : 'off', created]);
+    }
+  });
+  // The invite-limit fixture: 20 sends in the last day, so the next invitation is refused with 429 invite_limit_reached.
+  // They belong to an invitation that was revoked, so it is not listed and the pending rows keep their own counts.
+  if (inviteLimit) {
+    db.execute('INSERT INTO workspace_invitations(id,workspace_id,email_normalized,invited_role,token_hash,invited_by_account_id,expires_at,revoked_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)',
+      [invitationId(99), workspaces[0].id, 'earlier.guest@example.test', 'viewer', 'preview-invitation-hash-99'.padEnd(64, '0'), owner.id, Math.floor(Date.now() / 1000) + 86400]);
+    for (let n = 1; n <= 20; n++) {
+      db.execute("INSERT INTO invitation_sends(id,invitation_id,workspace_id,kind,delivery) VALUES (?,?,?,'resend','off')",
+        [`a4000000-0000-4000-8000-${String(900 + n).padStart(12, '0')}`, invitationId(99), workspaces[0].id]);
+    }
+  }
   if (blank) return; // a workspace with no locations and no sermons
   const places = [
     ['d1000000-0000-4000-8000-000000000001', workspaces[0].id, 'Riverbend Chapel', 'Manila', 'Philippines', 0],
@@ -62,6 +120,11 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
     db.execute('INSERT INTO places(id,workspace_id,display_name,city,country,cover) VALUES (?,?,?,?,?,?)', [id, workspaceId, name, city, country, cover]);
   }
   db.execute('INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES (?,?,?)', [workspaces[0].id, places[0][0], 'Riverbend Main']);
+  // A place merged into Riverbend Chapel before this data starts: its old id still resolves to Riverbend Chapel (the API
+  // answers 200 with merged_into), and the name it had stays on the survivor as an alias, as a real merge leaves it.
+  db.execute('INSERT INTO place_merges(id,workspace_id,source_place_id,source_display_name,target_place_id,moved_event_count,moved_aliases_json) VALUES (?,?,?,?,?,0,?)',
+    ['d2000000-0000-4000-8000-000000000001', workspaces[0].id, PREVIEW_MERGED_PLACE_ID, 'Riverbend Annex', places[0][0], '[]']);
+  db.execute('INSERT INTO place_aliases(workspace_id,place_id,alias) VALUES (?,?,?)', [workspaces[0].id, places[0][0], 'Riverbend Annex']);
   // The many fixture: 600 more empty locations in the first workspace, named so that they sort between Lakeside Hall and
   // Riverbend Chapel. A name-ordered list is then 4 + 600 long before Riverbend Chapel, so it and the sermons preached
   // there sit past the 500th location (the first page of the old, unpaged list).
@@ -114,6 +177,10 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
   const guestVersion = 'e1000000-0000-4000-8000-000000000102';
   db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,google_document_id,index_consent_by,index_consent_at,indexing_state) VALUES (?,?,?,'Guest edition','google_doc',?,?,CURRENT_TIMESTAMP,'indexed')",
     [guestVersion, workspaces[0].id, firstSermon, 'previewGuestEditionDoc01', owner.id]);
+  // The guest edition's notes are long, so a search finds its match in the middle of the text (the snippet starts and ends mid-sentence,
+  // with text before and after), twice in the same snippet, with markup characters (< > &) in the text that must stay text.
+  db.execute('INSERT INTO note_texts(workspace_id,sermon_id,version_id,body,consent_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)',
+    [workspaces[0].id, firstSermon, guestVersion, PREVIEW_GUEST_NOTES]);
   db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision,occasion) VALUES (?,?,?,?,?,?,'exact',?)",
     [uuid(++eventSeq), workspaces[0].id, firstSermon, guestVersion, placeId('Lakeside Hall'), '2026-08-23', 'Guest Sunday']);
   // Sermon 1 also has stored PDF notes, so its history rows show the PDF notes indicator.
@@ -152,9 +219,6 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
     db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?,'exact')",
       [uuid(++eventSeq), workspaces[0].id, uuid(liveSermonNo), versionOf(liveSermonNo), placeId(place), date]);
   }
-  // Seeds and Soil (preached only at Riverbend Chapel) carries a Riverbend tag, so searching "riverbend" in the Library
-  // finds a location and a sermon at once. A place filter outside Asia still leaves no match for it.
-  db.execute('UPDATE sermons SET tags_json = ? WHERE workspace_id = ? AND title = ?', [JSON.stringify(['Riverbend']), workspaces[0].id, 'Seeds and Soil']);
   // Prototype fixture float-covered: a preaching on last weekend's Sunday (the Sunday before today), so the floating panel shows its covered state.
   if (lastWeekend) {
     const now = new Date(); const back = now.getDay() || 7;
@@ -172,4 +236,68 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
   db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,google_document_id,index_consent_by,index_consent_at,indexing_state) VALUES (?,?,?,'Original manuscript','google_doc',?,?,CURRENT_TIMESTAMP,'indexed')", [archivedVersion, workspaces[0].id, archivedId, 'preview-document-archived', owner.id]);
   db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,'2025-11-23','exact')",
     [uuid(++eventSeq), workspaces[0].id, archivedId, archivedVersion, placeId('Riverbend Chapel')]);
+  // Tags. Seeds and Soil (preached only at Riverbend Chapel) carries a Riverbend tag, so searching "riverbend" in the Library
+  // finds a location and a sermon at once. A place filter outside Asia still leaves no match for it. The rest give All Sermons
+  // tags to filter on: "grace" sits on five sermons (one of them the archived one), "trust" and "hope" on several, two sermons
+  // share "grace" and "mercy", and "retired" is on the archived sermon alone. A hidden and a suggested tag are seeded too: neither shows on a row or satisfies a filter.
+  const tagIds = new Map();
+  const tagId = (workspaceId, name) => {
+    const key = workspaceId + name.toLowerCase();
+    if (!tagIds.has(key)) {
+      const id = `a2000000-0000-4000-8000-${String(tagIds.size + 1).padStart(12, '0')}`;
+      db.execute('INSERT INTO tags(id,workspace_id,name,name_key) VALUES (?,?,?,?)', [id, workspaceId, name, name.toLowerCase()]);
+      tagIds.set(key, id);
+    }
+    return tagIds.get(key);
+  };
+  for (const [sermonId, workspaceId, tags] of [
+    [uuid(1), workspaces[0].id, [['grace', 'manual'], ['sufficiency', 'accepted'], ['weakness', 'hidden'], ['peace', 'suggested']]],
+    [uuid(3), workspaces[0].id, [['trust', 'accepted'], ['hope', 'manual']]],
+    [uuid(4), workspaces[0].id, [['love', 'manual'], ['grace', 'accepted']]],
+    [uuid(5), workspaces[0].id, [['mercy', 'manual'], ['grace', 'accepted']]],
+    [uuid(6), workspaces[0].id, [['hope', 'manual'], ['waiting', 'accepted'], ['trust', 'accepted']]],
+    [uuid(7), workspaces[0].id, [['trust', 'manual'], ['waiting', 'accepted'], ['provision', 'manual']]],
+    [uuid(8), workspaces[0].id, [['Riverbend', 'manual'], ['faith', 'manual']]],
+    [uuid(9), workspaces[0].id, [['love', 'manual'], ['grace', 'accepted'], ['mercy', 'accepted']]],
+    [uuid(10), workspaces[0].id, [['waiting', 'manual'], ['hope', 'accepted']]],
+    [archivedId, workspaces[0].id, [['grace', 'manual'], ['trust', 'manual'], ['retired', 'manual']]],
+    [uuid(11), workspaces[1].id, [['hope', 'manual']]],
+    [uuid(12), workspaces[1].id, [['identity', 'manual']]]
+  ]) {
+    tags.forEach(([name, status], position) => db.execute('INSERT INTO sermon_tags(workspace_id,sermon_id,tag_id,status,position) VALUES (?,?,?,?,?)',
+      [workspaceId, sermonId, tagId(workspaceId, name), status, position]));
+    db.execute('UPDATE sermons SET tags_json = ? WHERE workspace_id = ? AND id = ?',
+      [JSON.stringify(tags.filter(([, status]) => status === 'manual' || status === 'accepted').map(([name]) => name)), workspaceId, sermonId]);
+  }
+  // Stored suggestions on Grace Enough for Today, for the tag editor. They are added after every other tag so the ids above do not move.
+  // "sufficient" is a word of its description (so it is also suggested from the text, now with a tag id) and "peace" above is stored only.
+  // Every role can read them (GET /sermons/:id/tags); a Viewer's page never shows them.
+  db.execute('INSERT INTO sermon_tags(workspace_id,sermon_id,tag_id,status,position) VALUES (?,?,?,?,?)', [workspaces[0].id, uuid(1), tagId(workspaces[0].id, 'sufficient'), 'suggested', 10]);
+  // Sermons in Trash: deleted_at is set and everything else stays, so Restore brings them back whole. One has a preaching and
+  // a version (kept under the deleted sermon, counted nowhere in the Library) and one was archived before it was deleted.
+  if (trash) PREVIEW_TRASH.forEach(([title, series, passage, archived, preachings, deletedAt], index) => {
+    const id = uuid(800 + index);
+    db.execute('INSERT INTO sermons(id,workspace_id,title,scripture_passage,series_name,description,deleted_at,archived_at) VALUES (?,?,?,?,?,?,?,?)',
+      [id, workspaces[0].id, title, passage, series, 'Kept in Trash until it is restored.', deletedAt, archived ? deletedAt : null]);
+    db.execute('INSERT INTO sermon_scripture_refs(workspace_id,sermon_id,position,reference_text) VALUES (?,?,0,?)', [workspaces[0].id, id, passage]);
+    // The audit row GET /trash reads for "deleted by".
+    db.execute("INSERT INTO audit_events(id,workspace_id,actor_account_id,action,target_type,target_id,created_at) VALUES (?,?,?,'sermon.delete','sermon',?,?)",
+      [`a5000000-0000-4000-8000-${String(800 + index).padStart(12, '0')}`, workspaces[0].id, owner.id, id, deletedAt]);
+    if (!preachings) return;
+    const version = `e1000000-0000-4000-8000-${String(800 + index).padStart(12, '0')}`;
+    db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,google_document_id,index_consent_by,index_consent_at,indexing_state) VALUES (?,?,?,'Original manuscript','google_doc',?,?,CURRENT_TIMESTAMP,'indexed')",
+      [version, workspaces[0].id, id, `preview-document-trash-${index}`, owner.id]);
+    for (let n = 0; n < preachings; n++) {
+      db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,'2026-05-24','exact')",
+        [uuid(++eventSeq), workspaces[0].id, id, version, placeId('Lakeside Hall')]);
+    }
+  });
+  if (tagsFull) {
+    // The first two are already on the sermon, "weakness" is hidden for it and "peace" a stored suggestion: all become active tags.
+    PREVIEW_FULL_TAGS.forEach((name, position) => {
+      const id = tagId(workspaces[0].id, name);
+      db.execute("INSERT INTO sermon_tags(workspace_id,sermon_id,tag_id,status,position) VALUES (?,?,?,'manual',?) ON CONFLICT(workspace_id,sermon_id,tag_id) DO UPDATE SET status = 'manual', position = excluded.position", [workspaces[0].id, uuid(1), id, position]);
+    });
+    db.execute('UPDATE sermons SET tags_json = ? WHERE workspace_id = ? AND id = ?', [JSON.stringify(PREVIEW_FULL_TAGS), workspaces[0].id, uuid(1)]);
+  }
 }

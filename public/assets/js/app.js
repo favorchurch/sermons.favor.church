@@ -6,7 +6,7 @@ import { ApiError, describeError } from './api.js';
 import { applyLayout, isLayout, LAYOUT_LABELS, readLayoutCookie } from './layout.js';
 import { createLibraryClient } from './data.js';
 import {
-  LIBRARY_HREF, libraryHref, parseRoute, hrefFor, locationHref, sermonHref, notesHref, cleanQuery, hasLibraryView, hasSearchScope
+  LIBRARY_HREF, libraryHref, parseRoute, hrefFor, legacyRedirect, locationHref, sermonHref, notesHref, cleanQuery, hasLibraryView, hasSearchScope
 } from './router.js';
 import { createPrefs } from './prefs.js';
 import { summarise } from './library-model.js';
@@ -16,10 +16,12 @@ import { hideTip } from './tooltip.js';
 import { libraryPage } from './views/library.js';
 import { latestFloat } from './views/latest-float.js';
 import { locationHistoryPage } from './views/location-history.js';
-import { locationsManagePage } from './views/locations.js';
 import { locationsCompletePage } from './views/locations-complete.js';
 import { sermonPage } from './views/sermon.js';
+import { cleanTagName, tagErrorText } from './tags-model.js';
 import { searchPage, notesPanel } from './views/search.js';
+import { allSermonsPage } from './views/all-sermons.js';
+import { DEFAULT_SORT, MAX_TAG_FILTERS, VIEW_CHOICES, listSummary, parseSortChoice, sortChoice, timelineSummary } from './all-sermons-model.js';
 import { shapeSearch, stagesFor } from './search-model.js';
 import { settingsPage } from './views/settings.js';
 import { joinForm } from './views/join.js';
@@ -27,13 +29,13 @@ import { loadingState, emptyState, errorState, deniedState } from './views/state
 import { canEdit } from './permissions.js';
 import {
   addPreachingDialog, confirmArchiveDialog, editEventDialog, editSermonDialog, locationDialog, mergeSermonDialog,
-  mergeLocationDialog, newDraftDialog, newWorkspaceDialog, workspaceNameError, workspaceNameField
+  newDraftDialog, newWorkspaceDialog, workspaceNameError, workspaceNameField
 } from './views/dialogs.js';
 
 // Pages whose heading stays on screen while their data loads.
-const LOADING_TITLES = { library: 'Library', locations: 'Locations', 'locations-complete': 'Locations to complete' };
+const LOADING_TITLES = { library: 'Library', 'all-sermons': 'All Sermons', 'locations-complete': 'Locations to complete' };
 
-export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, replaceHash = setHash, today, navigate, initialLayout, scrollToTop, prefs = createPrefs({ api }) }) {
+export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, replaceHash = setHash, redirect = replaceHash, today, navigate, initialLayout, scrollToTop, prefs = createPrefs({ api }) }) {
   const savedLayout = prefs.get('layout');
   const bootLayout = isLayout(savedLayout) ? savedLayout : isLayout(initialLayout) ? initialLayout : readLayoutCookie();
   const state = {
@@ -43,6 +45,8 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     locationQuery: '', locationSort: DEFAULT_LOCATION_SORT, locationFilters: { ...NO_FILTERS }, manageLocationQuery: '',
     locationView: 'covers', historyView: 'table', historyQueries: {},
     query: '', archive: 'active', sort: 'recent', series: 'all', error: null,
+    // All Sermons: the saved view, sort and grouping (see loadViewPrefs), and the tags being filtered on (not saved, like Include archived).
+    allSermons: { view: 'list', ...DEFAULT_SORT, grouping: 'default', tags: [], q: '' },
     includeArchived: false // the "Include archived" switch; off until someone turns it on, and not saved
   };
   // The saved choices that sit on the page state, read again whenever the account's copy is taken in.
@@ -52,12 +56,19 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     state.archive = prefs.get('archive') ?? 'active';
     state.sort = prefs.get('sort') ?? 'recent';
     state.series = prefs.get('series') ?? 'all';
+    state.allSermons = {
+      ...state.allSermons, view: prefs.get('allSermonsView') ?? 'list', ...parseSortChoice(prefs.get('allSermonsSort')),
+      grouping: prefs.get('allSermonsGrouping') ?? 'default'
+    };
   };
   loadViewPrefs();
   let client = null;
   let detail = null;
-  let search = null; // { key, scope, quick, deep } for the search page; each stage is { phase, data?, error? }
+  let search = null; // { key, quick, deep } for the search page; each stage is { phase, data?, error? }
   let notes = null; // the same, for a sermon's Find in notes tab
+  let tagEditor = null; // { sermon, phase, data?, draft, error, busy } for the Tags section of the open sermon (editors only)
+  let allSermons = null; // { key, phase, data?, error? } for the All Sermons page; the key names every choice the answer depends on
+  let placeLookup = null; // { id, phase } for a place page whose place is not in the loaded list (merged away, new, or gone)
   let lastSignature = null;
   let headerSignature = null;
   let needsFocus = false;
@@ -71,10 +82,10 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   // QA12: announce a loading screen once when it appears, not again on each re-render while it stays up.
   let loadingShown = null;
   let loadingNext = null;
-  const loading = (label, title) => {
+  const loading = (label, title, options) => {
     if (loadingShown !== label) announce(label);
     loadingNext = label;
-    return loadingState(label, title);
+    return loadingState(label, title, options);
   };
   function toast(message) {
     if (!toastRoot) return;
@@ -93,7 +104,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
 
   /** The route for the current address. An address that leaves out a view or search scope gets the saved one. */
   function currentRoute() {
-    const hash = getHash();
+    const hash = legacyRedirect(getHash()) ?? getHash();
     const route = parseRoute(hash);
     if (route.name === 'library' && !hasLibraryView(hash)) {
       return { ...route, view: state.locationView || prefs.get('locationView') || 'covers' };
@@ -241,7 +252,8 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   function resetViews() {
     state.locationView = 'covers';
     state.historyView = 'table';
-    prefs.set({ locationView: 'covers', historyView: 'table' });
+    state.allSermons = { ...state.allSermons, view: 'list', ...DEFAULT_SORT, grouping: 'default' };
+    prefs.set({ locationView: 'covers', historyView: 'table', allSermonsView: 'list', allSermonsSort: sortChoice(DEFAULT_SORT), allSermonsGrouping: 'default' });
     toast('Default views restored.');
     announce('Default views restored.');
     render();
@@ -258,9 +270,13 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     state.includeArchived = false;
     state.archive = 'active';
     state.series = 'all';
+    state.allSermons = { ...state.allSermons, tags: [], q: '' }; // a tag belongs to one workspace
     prefs.set({ workspaceId: id, archive: 'active', series: 'all' });
     search = null;
+    allSermons = null;
+    tagEditor = null;
     notes = null;
+    placeLookup = null;
     setHash(LIBRARY_HREF);
     loadWorkspace();
   }
@@ -290,6 +306,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       // A newer refresh, or a switch to another workspace, makes this answer stale.
       if (seq === refreshSeq && workspaceId === state.workspaceId) {
         setLibrary(library);
+        return true;
       }
     } catch {
       toast(failure);
@@ -354,7 +371,8 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   function runStage(run, stage, route) {
     const entry = { phase: 'loading' };
     run[stage] = entry;
-    const request = stage === 'quick' ? client.quickSearch : client.search;
+    // The quick pass is always Everything's: every scope's own answer comes from GET /search with that scope.
+    const request = stage === 'quick' ? client.quickSearch : (q, options) => client.search(q, { ...options, scope: route.scope });
     request(route.q, { archived: route.archived }).then(
       data => { entry.phase = 'ready'; entry.data = data; },
       error => { entry.phase = 'failed'; entry.error = error; }
@@ -368,22 +386,20 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   }
 
   function announceSearch(run, route) {
-    const shaped = shapeSearch({ scope: route.scope, quick: run.quick, deep: run.deep, q: route.q });
-    if (!shaped.needsReference) announce(shaped.summary);
-    else if (!run.announcedNotice) { run.announcedNotice = true; announce(shaped.notice); }
+    announce(shapeSearch({ scope: route.scope, quick: run.quick, deep: run.deep, q: route.q }).summary);
   }
 
   function searchView(route) {
     document.title = 'Search · Sermon Bank';
     let run = null;
     if (route.q) {
-      const key = JSON.stringify([state.workspaceId, route.q, route.archived]);
-      if (search?.key !== key) { search = { key, scope: route.scope, quick: null, deep: null }; announce('Searching…'); }
+      // The scope is part of the key: each scope asks the server for its own answer, so choosing a chip always sends that scope.
+      const key = JSON.stringify([state.workspaceId, route.q, route.scope, route.archived]);
+      if (search?.key !== key) { search = { key, quick: null, deep: null }; announce('Searching…'); }
       run = search;
       const needs = stagesFor(route.scope);
       if (needs.deep && !run.deep) runStage(run, 'deep', route);
       if (needs.quick && !run.quick) runStage(run, 'quick', route);
-      if (run.scope !== route.scope) { run.scope = route.scope; if (run.quick || run.deep) announceSearch(run, route); }
     }
     const retry = stage => () => { if (run) run[stage] = null; render(); };
     return searchPage({
@@ -456,7 +472,11 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   async function openEditSermon(listed) {
     let sermon;
     try { sermon = await client.getSermon(listed.id); } catch (error) { toast(describeError(error)); return null; }
-    return editSermonDialog({ client, sermon, onSaved: async () => { toast('Changes saved.'); await refreshLibrary(); render(); } });
+    return editSermonDialog({
+      client, sermon,
+      onSaved: async () => { toast('Changes saved.'); await refreshLibrary(); render(); },
+      onDeleted: canEdit(state.role) ? async ({ closed } = {}) => { toast(`Moved “${sermon.title}” to Trash.`); await refreshLibrary(); if (!closed) render(); } : null
+    });
   }
 
   /** A sermon with no preaching yet: it is created from a title and lands on its record under No location. */
@@ -475,6 +495,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     return locationDialog({
       client,
       place,
+      tools: place ? placeTools(place) : null,
       onPartial: refreshAndRender,
       onSaved: async saved => {
         const name = saved?.display_name || place?.display_name;
@@ -500,17 +521,264 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     track(refreshLibrary());
   }
 
-  function openMergeLocationDialog(place, others) {
-    return mergeLocationDialog({
-      client,
-      place,
-      others,
-      onDone: async () => {
+  /**
+   * The place tools of the Edit location modal. An alias change shows in the lists at once and is fetched again behind
+   * it; a refused one throws to the modal, which shows it. A merge removes the place, so when its own page is open the
+   * address is replaced by the survivor's.
+   */
+  function placeTools(place) {
+    const changeAlias = async (change, message) => {
+      const workspaceId = state.workspaceId;
+      const saved = await change();
+      if (state.workspaceId !== workspaceId) return saved;
+      state.places = state.places.map(p => (p.id === place.id
+        ? { ...p, aliases: Array.isArray(saved?.aliases) ? saved.aliases : p.aliases, updated_at: saved?.updated_at ?? p.updated_at }
+        : p));
+      toast(message);
+      announce(message);
+      track(refreshLibrary());
+      return saved;
+    };
+    return {
+      others: state.places.filter(p => p.id !== place.id),
+      addAlias: alias => changeAlias(() => client.addPlaceAlias(place.id, alias), `Alias “${alias}” added.`),
+      removeAlias: alias => changeAlias(() => client.removePlaceAlias(place.id, alias), `Alias “${alias}” removed.`),
+      onMerged: async merged => {
         toast('Locations merged.');
         await refreshLibrary();
+        const route = currentRoute();
+        if (route.name === 'location' && route.id === place.id && merged?.target_place_id) redirect(locationHref(merged.target_place_id));
         render();
       }
+    };
+  }
+
+  /**
+   * A place page's place when it is not in the loaded list: the API answers a merged-away id with 200 {merged_into: the
+   * survivor} (the address is replaced by the survivor's, here, not by following a redirect), a place another person just
+   * added (the list is fetched again) or not found.
+   */
+  async function resolvePlace(id) {
+    const lookup = { id, phase: 'loading' };
+    placeLookup = lookup;
+    try {
+      const found = await client.getPlace(id);
+      if (placeLookup !== lookup) return;
+      const refreshed = await refreshLibrary('The location list could not be refreshed. Try again.');
+      if (placeLookup !== lookup) return;
+      if (!refreshed && !state.places.some(p => p.id === id)) throw new Error('Location list refresh failed');
+      const survivorId = typeof found?.merged_into === 'string' ? found.merged_into : found?.merged_into?.id;
+      if (survivorId && survivorId !== id) {
+        placeLookup = null;
+        if (currentRoute().id === id) {
+          const survivor = state.places.find(p => p.id === survivorId);
+          toast(survivor ? `That place was merged. Showing “${survivor.display_name}”.` : 'That place was merged.');
+          redirect(locationHref(survivorId));
+        }
+      } else if (state.places.some(p => p.id === id)) placeLookup = null;
+      else lookup.phase = 'missing';
+    } catch (error) {
+      if (placeLookup !== lookup) return;
+      if (error instanceof ApiError && error.status === 404) lookup.phase = 'missing';
+      else { lookup.phase = 'failed'; lookup.error = error; }
+    }
+    const current = currentRoute();
+    if (current.name === 'location' && current.id === id) render();
+  }
+
+  /** The choices that decide what All Sermons asks for. Any change gives a new key, so the page asks again. */
+  const allSermonsKey = () => {
+    const { view, sort, dir, grouping, tags } = state.allSermons;
+    return JSON.stringify([state.workspaceId, view, view === 'list' ? [sort, dir] : grouping, tags.map(tag => tag.id), state.includeArchived]);
+  };
+
+  function loadAllSermons() {
+    const { view, sort, dir, grouping, tags } = state.allSermons;
+    const run = allSermons = { key: allSermonsKey(), phase: 'loading' };
+    // A sort header is rebuilt with the results, so focus on one goes to the heading unless it is put back when the answer lands.
+    const focusKey = document.activeElement?.getAttribute?.('data-focus-key');
+    const archived = state.includeArchived;
+    const request = view === 'list' ? client.loadAllSermons({ sort, dir, archived, tags }) : client.loadTimeline({ grouping, archived, tags });
+    request.then(
+      data => { run.phase = 'ready'; run.data = data; },
+      error => { run.phase = 'failed'; run.error = error; }
+    ).then(() => {
+      // A newer choice, another page or another workspace makes this answer stale.
+      if (allSermons !== run || currentRoute().name !== 'all-sermons') return;
+      announce(run.phase === 'ready' ? (view === 'list' ? listSummary(run.data, tags) : timelineSummary(run.data, tags)) : describeError(run.error));
+      render();
+      // Only when focus fell back to the heading or the page: a control the person moved to meanwhile keeps it.
+      const now = document.activeElement;
+      if (focusKey?.startsWith('sort-') && (!now || now === document.body || now.getAttribute('id') === 'page-title')) root.querySelector(`[data-focus-key="${focusKey}"]`)?.focus();
     });
+  }
+
+  function setAllSermons(changes, saved) {
+    state.allSermons = { ...state.allSermons, ...changes };
+    if (saved) track(prefs.set(saved));
+    render();
+  }
+
+  function toggleAllSermonsTag(tag) {
+    const { tags } = state.allSermons;
+    const on = tags.some(entry => entry.id === tag.id);
+    if (!on && tags.length >= MAX_TAG_FILTERS) { toast(`Up to ${MAX_TAG_FILTERS} tags can be combined. Take one off first.`); return; }
+    setAllSermons({ tags: on ? tags.filter(entry => entry.id !== tag.id) : [...tags, { id: tag.id, name: tag.name }] });
+    // The tag that was chosen may be gone from the page (a row it was on no longer matches), so focus goes to the chips.
+    root.querySelector(on ? '#all-sermons-tags' : `[data-focus-key="active-tag-${tag.id}"]`)?.focus();
+  }
+
+  function allSermonsView() {
+    document.title = 'All Sermons · Sermon Bank';
+    if (allSermons?.key !== allSermonsKey()) loadAllSermons();
+    const scriptures = state.allSermons.view === 'timeline' ? new Map(state.items.map(item => [item.id, (item.scripture_references || []).join('; ')])) : null;
+    return allSermonsPage({
+      state: state.allSermons, role: state.role, includeArchived: state.includeArchived,
+      answer: allSermons, scriptureOf: id => scriptures?.get(id) || '',
+      navigate: setHash, setIncludeArchived, newSermon: () => openNewSermon(),
+      setView: view => { if (VIEW_CHOICES.includes(view) && view !== state.allSermons.view) setAllSermons({ view }, { allSermonsView: view }); },
+      setSort: ({ sort, dir }) => setAllSermons({ sort, dir }, { allSermonsSort: sortChoice({ sort, dir }) }),
+      setGrouping: grouping => setAllSermons({ grouping }, { allSermonsGrouping: grouping }),
+      toggleTag: toggleAllSermonsTag, announce,
+      // The quick filter is only the words in the box (never saved, never sent to the server): the page filters what it loaded.
+      setQuery: q => { state.allSermons = { ...state.allSermons, q }; },
+      clearFilter: () => { setAllSermons({ q: '' }); root.querySelector('#all-sermons-search')?.focus(); },
+      searchEverything: q => setHash(hrefFor({ name: 'search', q: cleanQuery(q), scope: 'everything', archived: state.includeArchived })),
+      clearTags: () => { setAllSermons({ tags: [] }); root.querySelector('#all-sermons-tags')?.focus(); },
+      retry: () => { allSermons = null; render(); }
+    });
+  }
+
+  // Tags on the sermon detail. The editor's data (GET /tags of the sermon) belongs to one loaded sermon object: a reload of the
+  // sermon (after an Edit, say) gives a new object, so suggestions are read again for the new title or notes.
+  const onTaggedSermon = te => {
+    const route = currentRoute();
+    return tagEditor === te && route.name === 'sermon' && route.id === te.sermon.id;
+  };
+
+  async function loadTags(te) {
+    const read = te.read = (te.read || 0) + 1;
+    try {
+      const data = await client.listSermonTags(te.sermon.id);
+      if (te.read !== read || !onTaggedSermon(te)) return;
+      te.data = data;
+      syncSermonTags(te, data.tags);
+      te.phase = 'ready';
+      te.error = '';
+    } catch (error) {
+      if (te.read !== read || !onTaggedSermon(te)) return;
+      te.phase = 'failed';
+      te.error = tagErrorText(error);
+    }
+    if (onTaggedSermon(te)) render();
+  }
+
+  /** The editor state for the open sermon, or null for a role that only reads. Starts the first read. */
+  function tagsFor(sermon) {
+    if (!canEdit(state.role)) return null;
+    if (tagEditor?.sermon !== sermon) {
+      const draft = tagEditor?.sermon.id === sermon.id ? tagEditor.draft : '';
+      tagEditor = { sermon, phase: 'loading', data: null, draft, error: '', busy: false };
+      track(loadTags(tagEditor));
+    }
+    return tagEditor;
+  }
+
+  /** The sermon's tag names, kept current on the page and in the Library's cached list after each tag write. */
+  function syncSermonTags(te, tags) {
+    const next = { ...te.sermon, tags: tags.map(tag => tag.name) };
+    if (detail?.id === next.id) detail = { ...detail, sermon: next };
+    te.sermon = next;
+    state.items = state.items.map(item => (item.id === next.id && Array.isArray(item.tags) ? { ...item, tags: next.tags } : item));
+  }
+
+  /**
+   * One tag write, one at a time. The whole list is read again afterwards (suggestions change once a name is decided), so the
+   * page never shows a guess. `focus.ok` and `focus.failed` name the control that gets focus once the page is drawn again.
+   */
+  const writeTags = (te, write) => track(runTagWrite(te, write));
+  async function runTagWrite(te, { request, announced, focus }) {
+    if (tagEditor !== te || te.phase !== 'ready' || te.busy) return;
+    const workspaceId = state.workspaceId;
+    const writeClient = client;
+    te.busy = true;
+    te.error = '';
+    root.querySelector('[data-tag-editor]')?.setAttribute('aria-busy', 'true');
+    let saved = false;
+    let failure = null;
+    try { await request(); saved = true; } catch (error) { failure = error; te.error = tagErrorText(error); }
+    // The sermon was merged into another while this page was open: every write would be refused, and its tag list now answers
+    // with the survivor's. Load the sermon again, so the page moves to the survivor the way an old address does.
+    if (failure instanceof ApiError && failure.code === 'sermon_merged') {
+      te.busy = false;
+      if (onTaggedSermon(te)) render();
+      track(loadDetail(te.sermon.id, true));
+      return;
+    }
+    try {
+      const data = await writeClient.listSermonTags(te.sermon.id);
+      if (tagEditor === te) { te.data = data; syncSermonTags(te, data.tags); }
+    } catch {
+      // The list on the page is out of date, so it is not offered for more edits until it has been read again.
+      te.phase = 'failed';
+      te.error = saved ? 'Saved, but the list could not be reloaded.' : `${te.error} The list could not be reloaded.`;
+    }
+    te.busy = false;
+    if (saved) announce(announced);
+    if (state.workspaceId === workspaceId && tagEditor !== te && tagEditor?.sermon.id === te.sermon.id && onTaggedSermon(tagEditor)) {
+      await loadTags(tagEditor);
+    }
+    if (!onTaggedSermon(te)) return;
+    // Focus follows the write only if it was still in the editor (or nowhere): a person who moved on keeps their place.
+    const now = document.activeElement;
+    const stay = !now || now === document.body || !now.isConnected || Boolean(now.closest?.('[data-tag-editor]'));
+    render();
+    if (!stay) return;
+    const key = saved ? focus.ok : focus.failed;
+    (root.querySelector(`[data-focus-key="${key}"]`) || root.querySelector('[data-focus-key="tag-add-input"]'))?.focus();
+  }
+
+  function tagActions(te) {
+    const id = te.sermon.id;
+    const next = (list, index, prefix) => (list.length > 1 ? `${prefix}${Math.min(index, list.length - 2)}` : 'tag-add-input');
+    const decide = (index, call, verb, prefix) => {
+      const suggestion = te.data.suggested[index];
+      if (!suggestion) return;
+      writeTags(te, {
+        request: () => call(id, suggestion), announced: `${verb} ${suggestion.name}.`,
+        focus: { ok: next(te.data.suggested, index, 'suggest-accept-'), failed: `${prefix}${index}` }
+      });
+    };
+    return {
+      setDraft: value => { te.draft = value; if (te.error) te.error = ''; },
+      add: value => {
+        const clean = cleanTagName(value, te.data.tags);
+        if (clean.error) {
+          te.draft = value;
+          te.error = clean.error;
+          render();
+          root.querySelector('[data-focus-key="tag-add-input"]')?.focus();
+          return;
+        }
+        writeTags(te, {
+          // Text typed while the write ran is kept: only the text that was sent is cleared.
+          request: async () => { await client.addSermonTag(id, clean.name); if (te.draft === value) te.draft = ''; },
+          announced: `Added tag ${clean.name}.`, focus: { ok: 'tag-add-input', failed: 'tag-add-input' }
+        });
+      },
+      remove: index => {
+        const tags = te.data.tags;
+        const tag = tags[index];
+        if (!tag) return;
+        writeTags(te, {
+          request: () => client.removeSermonTag(id, tag.id), announced: `Removed tag ${tag.name}.`,
+          focus: { ok: tags.length > 1 ? `tag-remove-${(tags[index + 1] ?? tags[index - 1]).id}` : 'tag-add-input', failed: `tag-remove-${tag.id}` }
+        });
+      },
+      accept: index => decide(index, client.acceptSuggestedTag, 'Added tag', 'suggest-accept-'),
+      hide: index => decide(index, client.hideSuggestedTag, 'Hid suggested tag', 'suggest-hide-'),
+      retry: () => { te.phase = 'loading'; te.error = ''; render(); track(loadTags(te)); }
+    };
   }
 
   function sermonView(route) {
@@ -536,11 +804,23 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     const { sermon } = detail;
     document.title = `${sermon.title} · Sermon Bank`;
     const done = message => afterWrite(message, sermon.id);
+    const tags = route.tab === 'notes' ? null : tagsFor(sermon);
     return sermonPage({
-      sermon, role: state.role, route, places: state.places, libraryHref: libraryHref(state.locationFilters),
+      sermon, role: state.role, route, tags, tagActions: tags && tagActions(tags), places: state.places, libraryHref: libraryHref(state.locationFilters),
       tab: route.tab || 'details', q: route.q,
       notes: route.tab === 'notes' ? notesView(route, sermon) : null,
-      edit: () => editSermonDialog({ client, sermon, onSaved: done('Changes saved.') }),
+      edit: () => editSermonDialog({
+        client, sermon, onSaved: done('Changes saved.'),
+        // The sermon is gone from the Library, so its own page has nothing left to show: go back to the Library list.
+        onDeleted: canEdit(state.role) ? async ({ closed } = {}) => {
+          toast(`Moved “${sermon.title}” to Trash.`);
+          await refreshLibrary();
+          if (closed) return; // the person already went elsewhere
+          detail = null;
+          // Replace, not push: Back from the Library must not return to the address of a sermon that is now in Trash.
+          redirect(libraryHref(state.locationFilters));
+        } : null
+      }),
       logPreaching: () => openAddPreaching({ placeId: route.loc || null, sermonId: sermon.id }),
       editEvent: event => editEventDialog({
         client, event, places: state.places, versions: sermon.versions || [],
@@ -569,6 +849,14 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       ? fallbackLocation(state.fallback)
       : state.places.find(p => p.id === route.id);
     if (!loc) {
+      if (placeLookup?.id !== route.id) resolvePlace(route.id);
+      if (placeLookup?.phase === 'loading') return loading('Loading location…');
+      if (placeLookup?.phase === 'failed') {
+        return errorState({
+          title: 'This location could not be loaded', body: describeError(placeLookup.error),
+          actions: [h('button', { type: 'button', class: 'btn btn-primary', onclick: () => { placeLookup = null; render(); } }, 'Try again')]
+        });
+      }
       document.title = 'Location not found · Sermon Bank';
       return emptyState({
         title: 'Location not found',
@@ -576,6 +864,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
         actions: [h('a', { class: 'btn btn-primary', href: LIBRARY_HREF }, 'Back to the library')]
       });
     }
+    placeLookup = null;
     document.title = `${loc.display_name} · Sermon Bank`;
     return locationHistoryPage({
       location: loc,
@@ -621,6 +910,8 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
 
   function readyView(route) {
     if (route.name !== 'search') search = null;
+    if (route.name !== 'all-sermons') allSermons = null;
+    if (route.name !== 'sermon') tagEditor = null;
     if (!(route.name === 'sermon' && route.tab === 'notes')) notes = null;
     if (!(route.name === 'settings' && route.section === 'layout')) state.layoutError = null;
 
@@ -631,15 +922,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       document.title = 'Locations to complete · Sermon Bank';
       return locationsCompletePage({ state, announce, save: completeLocation });
     }
-    if (route.name === 'locations') {
-      document.title = 'Locations · Sermon Bank';
-      return locationsManagePage({
-        state, client, announce,
-        newLocation: () => openLocationDialog(null),
-        editLocation: target => openLocationDialog(target),
-        mergeLocation: (target, others) => openMergeLocationDialog(target, others)
-      });
-    }
+    if (route.name === 'all-sermons') return allSermonsView();
     if (route.name === 'search') return searchView(route);
     if (route.name === 'settings') {
       document.title = 'Settings · Sermon Bank';
@@ -685,6 +968,9 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   }
 
   function render() {
+    // An address from before the place pages is replaced (not pushed) by its current one, so Back never returns to it.
+    const legacy = legacyRedirect(getHash());
+    if (legacy) redirect(legacy);
     const route = currentRoute();
     const signature = `${route.name}|${route.id || ''}|${route.section || ''}|${route.tab || ''}`;
     // Leaving the page a modal was opened on (Back, a typed address) closes it, so it never floats over another view.
@@ -694,7 +980,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     const focused = rememberFocus();
     let view;
     loadingNext = null;
-    if (state.phase === 'boot' || state.phase === 'loading') view = loading('Loading your library…', LOADING_TITLES[route.name]);
+    if (state.phase === 'boot' || state.phase === 'loading') view = loading('Loading your library…', LOADING_TITLES[route.name], { splash: true });
     else if (state.phase === 'signedout') {
       view = deniedState({
         title: 'Your session has ended', body: 'Sign in again to keep working. Nothing you have saved is lost.',

@@ -110,7 +110,7 @@ Flat paper cards on the `--background` ground with a soft green shadow. Hover li
 
 ## Components
 
-Use the shared pieces. Do not build a second version of a chooser, uploader, breadcrumb or filter row.
+Use the shared pieces. Do not build a second version of a chooser, uploader, breadcrumb or filter row. A tag on a sermon is a solid pill (with a × only where the person may remove it) and a suggested tag is an outlined pill with a + and a separate "Hide" word button, so the two are never confused and Hide is never mistaken for the × that removes a tag. Lists of records in Settings (pending invitations, Trash) are cards on the paper token with 44 px actions and an error directly under the button that caused it. An email-status pill is neutral when mail was not sent by setting (off, suppressed) and red only when sending failed. Delete is not a page button: it sits in a collapsed group at the foot of the Edit sermon window, behind a confirmation whose safe button has focus (the same pattern as rule 35's tools).
 
 ## Do's and Don'ts
 
@@ -128,7 +128,7 @@ Use the shared pieces. Do not build a second version of a chooser, uploader, bre
 7. A top bar never expands. It scrolls horizontally or uses a mobile-friendly form. Rico 2026-12-03.
 8. No top-bar layout switch icon in the nav. The layout choice lives only in account settings. Rico 2026-12-07.
 9. Breadcrumbs sit on the same row as the workspace title. The workspace title replaces "Library" as the first, linked crumb, and the role stays visible on that row. Rico 2026-12-07.
-10. Library is the locations view, so there is no separate "Locations" menu item. Rico proposed replacing it with "All Sermons", a compact index of every sermon ("Perhaps"), so prototype it and get his sign-off before building fully. Rico 2026-12-07.
+10. Library is the locations view, so there is no separate "Locations" menu item. The navigation is Library, All Sermons, Search, Settings (Rico 2026-12-07, docs/specs/sermon-bank-pilot.md section 1). The All Sermons item opens the All Sermons page: a sortable list and a timeline, with tag chips to filter (built from the prototype in decision #56, docs/specs/sermon-bank-pilot.md section 4). Rico 2026-12-07.
 11. Editing a sermon happens inside the Library, never by jumping to Settings. Rico 2026-12-03.
 12. In a blank workspace the left button adds a location and the right button adds a sermon. Rico 2026-12-03.
 13. A whole card is one click target for its primary action. Inner buttons and links stay usable above it. Rico 2026-12-07.
@@ -157,10 +157,11 @@ Use the shared pieces. Do not build a second version of a chooser, uploader, bre
 28. Search returns locations and sermons together, grouped, and a separate toggle switches between locations-only and everything. Rico 2026-12-05 and 2026-12-07.
 29. Covers load fast: eager for the first row, lazy below the fold, sized thumbnails. Rico 2026-12-05.
 30. Anything that needs a person to fill gaps (low-confidence locations) shows in an action list, not a silent default. Rico 2026-12-05.
-31. Every button in the phone title row is the same 44 px height, and the phone title row has no icon whose meaning is unclear (New location left it; it stays in Add preaching and on Locations). Why: "equalize height of all buttons please, especially map icon button (why is it there)?" Rico 2026-12-07.
+31. Every button in the phone title row is the same 44 px height, and the phone title row has no icon whose meaning is unclear (New location left it; it stays in Add preaching and in the Library header). Why: "equalize height of all buttons please, especially map icon button (why is it there)?" Rico 2026-12-07.
 32. Nav icons depict the thing: Library is books on a shelf, Search is a list with a magnifier. No generic grid of boxes. Why: "ca it not be four boxes and search? come up with better icons" Rico 2026-12-07.
 33. On desktop the Recent sermons float never covers the page: the Library leaves room on its right for the float (open or minimized), and the toolbar wraps to a second row rather than squeezing. Why: it covered the toolbar and Add preaching at 1655px. Rico 2026-12-07.
 34. On a phone only one "Recent sermons" bar exists: while its sheet is open the collapsed bar under it is hidden and the sheet sits on the screen edge. Why: a second bar showed under the open sheet. Rico 2026-12-07.
+35. The Library place page keeps its production layout (header card with thumbnail, name, city, Edit location and Add preaching, the stats row, Preaching history) and carries no place tools itself. All place tools live in the Edit location modal as collapsible disclosure sections (a heading button with aria-expanded, keyboard operable): details (name, thumbnail) open at first, aliases (list, add, remove) and "Merge into another place" (pick the place, the existing impact preview, confirm) closed at first. Only Owner, Admin and Editor see Edit location, so a Viewer sees the page without it. There is no separate Locations admin screen. Add location stays in the Library header and the blank-workspace empty state. Old #/locations addresses are replaced (never pushed), and a merged place's address opens the survivor. Why: "the Library place page keeps today's prod layout unchanged ... No place tools appear on the page itself. All place tools live in the existing Edit location modal" and "collapsible disclosure sections ... details starts open, aliases and merge start closed" Rico 2026-12-09, replacing 2026-12-07 ("place management (edit name, thumbnail, aliases and merge) moves onto each place page in the Library, with no separate admin screen").
 
 ### Don'ts
 

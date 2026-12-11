@@ -465,7 +465,7 @@ test('shell renders A, C and Original with exact containers, workspace menu, Esc
         assert.equal(findAll(shell, node => node.hasAttribute('data-quick-layout')).length, 0);
       }
       const navLinks = findAll(shell, node => node.tag === 'a' && node.hasAttribute('data-nav'));
-      assert.deepEqual(navLinks.map(n => n.getAttribute('aria-label')), ['Library', 'Search', 'Locations', 'Settings'], `${layout} icon-only nav has 4 items and no Calendar`);
+      assert.deepEqual(navLinks.map(n => n.getAttribute('aria-label')), ['Library', 'All Sermons', 'Search', 'Settings'], `${layout} icon-only nav has 4 items and no Calendar`);
       for (const link of navLinks) {
         assert.equal(link.getAttribute('data-tip'), link.getAttribute('aria-label'), `${layout} nav tooltip matches accessible name`);
         assert.equal(link.getAttribute('title'), null, `${layout} nav has no second, native tooltip`);
@@ -473,7 +473,7 @@ test('shell renders A, C and Original with exact containers, workspace menu, Esc
       }
       assert.equal(navLinks[0].getAttribute('aria-current'), 'page');
       const text = shell.textContent;
-      for (const label of ['Library', 'Search', 'Locations', 'Settings', 'Sermon workspace', 'New workspace', 'Rico Santos', 'Sign out']) {
+      for (const label of ['Library', 'All Sermons', 'Search', 'Settings', 'Sermon workspace', 'New workspace', 'Rico Santos', 'Sign out']) {
         assert.ok(text.includes(label), `${layout} includes ${label}`);
       }
       const mark = findOne(shell, node => node.tag === 'img' && node.getAttribute('src') === '/assets/icon.svg', `${layout} book mark`);
@@ -1017,7 +1017,7 @@ test('side rail expands and collapses with a labelled toggle, remembers the choi
     assert.equal(findOne(shell, node => node.tag === 'nav').getAttribute('id'), toggle.getAttribute('aria-controls'), 'it controls the navigation');
     const glyph = () => findAll(toggleOf(shell), node => node.tag === 'path').map(node => node.getAttribute('d'));
     assert.deepEqual(glyph(), ['M9 3v18', 'm14 9 3 3-3 3'], 'collapsed: lucide PanelLeftOpen');
-    assert.deepEqual(findAll(shell, node => node.tag === 'a' && node.hasAttribute('data-nav')).map(link => findOne(link, node => node.hasClass?.('nav-label') || (node.getAttribute('class') || '').includes('nav-label')).textContent), ['Library', 'Search', 'Locations', 'Settings'], 'every item has a text label for the expanded rail');
+    assert.deepEqual(findAll(shell, node => node.tag === 'a' && node.hasAttribute('data-nav')).map(link => findOne(link, node => node.hasClass?.('nav-label') || (node.getAttribute('class') || '').includes('nav-label')).textContent), ['Library', 'All Sermons', 'Search', 'Settings'], 'every item has a text label for the expanded rail');
 
     const layoutSwitches = () => findAll(shell, node => node.hasAttribute('data-quick-layout') || node.hasAttribute('data-mobile-layout'));
     assert.equal(layoutSwitches().length, 0, 'collapsed: the nav has no layout switch');

@@ -34,7 +34,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* Focus: always visible, never colour-only. */
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
-main:focus, #sermon-title:focus, #page-title:focus, .sheet-title:focus { outline: none; }
+main:focus, #sermon-title:focus, #page-title:focus, .sheet-title:focus, .tag-bar:focus, .tag-hint:focus { outline: none; }
 .skip-link { position: absolute; left: 12px; top: -60px; background: var(--ink); color: #fff; padding: 10px 14px; border-radius: 8px; z-index: 200; }
 .skip-link:focus { top: 12px; }
 
@@ -224,6 +224,32 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
    --browse-skeleton is scoped to layouts A and C, so its value is repeated here for Original. */
 .skeleton-card { height: 250px; border-radius: var(--radius); background: #cbd8c7; animation: skelPulse 1.5s ease-in-out infinite; }
 
+/* Loading splash (T10). The boot HTML's .splash and the library loading state's .state-splash are one fixed box with the
+   logo centred on the viewport, so nothing in the flow moves when the app replaces the boot screen. These rules are not
+   layout-scoped on purpose: the boot HTML has no data-layout until main.js runs, and Original has no layout rules. The box
+   takes no pointer events. The logo is the app icon, and its colours are the icon's own. */
+.splash, .state-splash {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  max-width: none;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.splash-logo { display: block; width: 64px; height: 64px; }
+@media (prefers-reduced-motion: no-preference) {
+  .splash-logo { animation: splashPulse 2.4s ease-in-out infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash-logo { animation: none; }
+}
+@keyframes splashPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.05); }
+}
+
 /* Dialogs and forms */
 .dialog { --dialog-pad: 24px; width: min(600px, calc(100vw - 24px)); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); border: 0; border-radius: 18px; padding: var(--dialog-pad); box-shadow: 0 25px 90px #101e1844; color: var(--ink); background: #fff; overflow-y: auto; scroll-padding-bottom: 120px; animation: dialogIn .2s ease-out; }
 .dialog::backdrop { background: #16251bb3; backdrop-filter: blur(3px); }
@@ -279,6 +305,8 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
   .markers i { width: 6px; height: 6px; }
   .dialog { --dialog-pad: 18px; }
   .sermon-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  /* Where the table stacks, the Sort select does the headers' job, so Tab skips these clipped (still focusable) buttons. */
+  .all-sermons-table thead { display: none; }
   .sermon-table, .sermon-table tbody, .sermon-table tr, .sermon-table th, .sermon-table td { display: block; width: 100%; }
   .sermon-table tr { padding: 10px 12px; border-bottom: 1px solid var(--line); }
   .sermon-table th, .sermon-table td { border: 0; padding: 3px 0; }
@@ -502,7 +530,9 @@ body:has(.filter-sheet[open]) { overflow: hidden; }
 .result-meta { display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
 /* Search page text floor: 13px at every width. The shared .pill is 11.5px, so raise it here only. */
 .search-page .pill { font-size: 13px; }
-.excerpt { background: #f7faf6; border-left: 3px solid #b7cbb8; padding: 8px 12px; border-radius: 0 8px 8px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.excerpt { background: #f7faf6; border-left: 3px solid #b7cbb8; padding: 8px 12px; border-radius: 0 8px 8px 0; overflow-wrap: anywhere; white-space: pre-line; }
+/* A snippet that starts partway through the notes says so; it never shows the space the cut left at its start. */
+.excerpt[data-cut-start]::before { content: '…'; }
 mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2px; }
 .notes-panel { display: grid; gap: 14px; margin-top: 22px; }
 .sermon-tabs { margin-top: 18px; width: fit-content; max-width: 100%; }
@@ -750,4 +780,169 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
   .latest-float .lf-scroll { max-height: min(46vh, 300px); }
   .latest-float .lf-row { min-height: 44px; padding: 6px 10px; }
   .latest-float .lf-status { padding: 8px 14px; }
+}
+
+/* Place tools in the Edit location modal (Owner, Admin and Editor): collapsible groups. Tokens only: paper, line, accent. */
+.place-tool { display: grid; gap: 4px; align-content: start; min-width: 0; padding-top: 4px; border-top: 1px solid var(--theme-line, var(--line)); }
+.place-tool .sub-heading, .place-tool .hint { margin: 0; }
+.tool-toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 4px; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: left; cursor: pointer; border-radius: 6px; }
+.tool-toggle:hover { background: var(--theme-active, var(--accent-soft)); }
+.tool-chev { display: grid; flex: none; }
+.tool-toggle[aria-expanded="true"] .tool-chev { transform: rotate(90deg); }
+.tool-body { display: grid; gap: 8px; align-content: start; min-width: 0; padding: 0 4px 4px; }
+.tool-body[hidden] { display: none; }
+.tool-body > .btn { justify-self: start; }
+.alias-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.alias-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.alias-name { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.alias-form { display: grid; gap: 6px; }
+.alias-form-row { display: flex; gap: 8px; align-items: stretch; }
+.alias-form-row .input { flex: 1 1 auto; min-height: 44px; }
+.alias-form .btn { flex: none; }
+@media (max-width: 640px) {
+  .alias-form-row { flex-wrap: wrap; }
+  .alias-form-row .input { flex-basis: 100%; font-size: 16px; }  .tool-body > .btn, .tool-body [data-action="preview"], .tool-body [data-action="merge-location"], .alias-form .btn { width: 100%; justify-content: center; }
+}
+
+/* All Sermons (#/all-sermons): List and Timeline, tag chips. Shared by every layout; layouts A and C restyle it in themes/browse.css. */
+.all-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: 0 0 12px; }
+.all-toolbar .segmented button { display: inline-flex; align-items: center; gap: 6px; height: 44px; }
+.all-toolbar .archived-switch { margin-left: auto; min-height: 44px; }
+.sort-controls { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sort-controls .select { min-width: 170px; min-height: 44px; }
+.icon-toggle { width: 44px; min-height: 44px; padding: 0; justify-content: center; flex: none; }
+.tag-hint, .grouping-note { color: var(--muted); font-size: 13.5px; margin: 0 0 12px; }
+.grouping-note .btn { margin-left: 4px; }
+.tag-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
+.tag-bar-label { color: var(--muted); font-size: 13.5px; }
+.tag-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+/* A tag is a small pill whose touch area reaches 44px: the ::after extends it 6px up and down without changing the layout. */
+.tag-chip { position: relative; display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); font-size: 13.5px; line-height: 1.2; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.tag-chip::after { content: ''; position: absolute; inset: -6px -2px; }
+.tag-chip:hover { border-color: var(--accent); }
+.tag-chip.is-active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tag-bar .tag-chip { min-height: 44px; padding: 0 14px; }
+.tag-x { margin-left: 8px; font-size: 16px; line-height: 1; }
+.tag-bar .tag-chip::after { inset: 0; }
+/* Tags on the sermon detail: a tag is a solid pill with a remove button, a suggestion an outlined pill with Add and Hide. Every button is 44px. */
+.tag-editor-body { display: grid; gap: 12px; }
+.tag-edit-list, .tag-suggest-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.tag-pill, .tag-suggest { display: inline-flex; align-items: stretch; max-width: 100%; min-height: 44px; font-size: 14px; line-height: 1.25; }
+.tag-pill { border: 1px solid var(--line); border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); }
+.tag-suggest { gap: 6px; }
+.tag-pill-name { display: inline-flex; align-items: center; min-width: 0; overflow-wrap: anywhere; }
+.tag-pill > .tag-pill-name { padding: 0 4px 0 14px; }
+.tag-pill.is-read-only > .tag-pill-name { padding: 0 14px; }
+.tag-pill-button, .tag-suggest-add, .tag-suggest-hide { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; border-radius: 999px; }
+.tag-pill-button { padding: 0; }
+.tag-pill-button:hover { background: var(--line); }
+.tag-suggest-add { padding: 0 14px 0 12px; text-align: left; border: 1px dashed var(--control-edge); background: var(--paper); color: var(--ink); }
+.tag-suggest-add:hover { background: var(--accent-soft); }
+.tag-suggest-hide { padding: 0 10px; color: var(--muted); font-size: 13.5px; }
+.tag-suggest-hide:hover { color: var(--ink); background: var(--line); }
+.tag-pill-button:focus-visible, .tag-suggest-add:focus-visible, .tag-suggest-hide:focus-visible { outline-offset: -3px; border-radius: 999px; }
+.tag-add { display: grid; gap: 5px; }
+.tag-add-label { font-weight: 700; font-size: 13.5px; }
+.tag-add-row { display: flex; gap: 8px; align-items: stretch; }
+.tag-add-row .input { flex: 1 1 auto; min-height: 44px; }
+.tag-add-row .btn { flex: none; }
+.tag-add-row .input[aria-invalid='true'] { border-color: var(--danger); }
+.tag-count { margin: 0; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.tag-suggest-block { display: grid; gap: 8px; }
+.tag-suggest-block .hint { margin: 0; font-size: 13.5px; }
+.tag-failed { display: grid; gap: 10px; justify-items: start; }
+@media (max-width: 640px) {
+  .tag-add-row .input { font-size: 16px; }
+}
+.all-sermons-table .cell-title { min-width: 180px; }
+.all-sermons-table thead th { padding: 0 14px; vertical-align: middle; }
+.all-sermons-table thead th { white-space: nowrap; }
+.th-sort { min-height: 44px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; text-align: left; }
+.th-sort:hover { color: var(--ink); }
+.all-sermons-table .cell-count { text-align: center; font-weight: 700; white-space: nowrap; }
+.all-sermons-table .cell-last { white-space: nowrap; }
+.all-sermons-table td::before { content: none; }
+/* The segmented buttons fill their clipped box, so the focus ring is drawn inside it. */
+.all-toolbar .segmented button:focus-visible { outline-offset: -3px; }.location-line { display: block; }
+.timeline { margin: 0 0 0 8px; padding: 0 0 8px 22px; border-left: 2px solid var(--line); }
+.timeline-heading { margin: 22px 0 10px -16px; color: var(--muted); font-size: 13px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; font-variant-numeric: tabular-nums; }
+.timeline-group:first-child .timeline-heading { margin-top: 8px; }
+.timeline-entries { display: grid; gap: 10px; }
+.timeline-entry { position: relative; display: grid; gap: 3px; padding: 12px 14px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; min-width: 0; }
+.timeline-entry::before { content: ''; position: absolute; left: -31px; top: 18px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); border: 2px solid var(--background); }
+.timeline-when, .timeline-meta { margin: 0; color: var(--muted); font-size: 13.5px; }
+.timeline-title { margin: 0; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+.preached-again { color: var(--accent-strong); font-weight: 600; }
+.timeline-entry .tag-list { margin-top: 6px; }
+@media (max-width: 640px) {
+  .all-toolbar > .segmented { flex: 1 1 100%; }
+  .all-toolbar > .segmented button { flex: 1 1 0; justify-content: center; }
+  .sort-controls { flex: 1 1 0; }
+  .all-toolbar .archived-switch { margin-left: 0; }
+  .sort-controls { gap: 6px; }
+  .sort-controls .select { flex: 1 1 auto; min-width: 0; font-size: 16px; padding: 0 4px; }
+  .grouping-note[data-default] { display: none; }
+  .all-sermons-wrap { margin-left: -16px; margin-right: -16px; border-left: 0; border-right: 0; border-radius: 0; }
+  .all-sermons-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 12px; align-items: baseline; padding: 14px 12px; }
+  .all-sermons-table .cell-title, .all-sermons-table .cell-locations, .all-sermons-table .cell-tags { grid-column: 1 / -1; }
+  .all-sermons-table .cell-scripture { grid-column: 1; }
+  .all-sermons-table .cell-count, .all-sermons-table .cell-last { grid-row: 2; width: auto; padding: 3px 0; }
+  .all-sermons-table .cell-count { grid-column: 2; }
+  .all-sermons-table .cell-last { grid-column: 3; }
+  .all-sermons-table .cell-locations .location-line { display: inline; }
+  .all-sermons-table .cell-locations .location-line:not(:last-child)::after { content: ', '; }
+  .all-sermons-table .cell-tags { padding-top: 6px; }
+  .timeline { margin: 0 0 0 20px; padding-left: 18px; }
+  .timeline-entry { padding: 12px; }
+  .timeline-entry::before { left: -27px; }
+}
+
+/* All Sermons quick filter (#all-sermons-search): the Library's search box and Everything toggle, first in the toolbar row. */
+.all-toolbar .filter-left { flex: 1 1 340px; max-width: 460px; min-width: min(100%, 340px); }
+.all-sermons .filter-search { flex: 1 1 auto; max-width: none; gap: 8px; }
+@media (max-width: 640px) {
+  .all-toolbar .filter-left { flex: 1 1 100%; }
+  .all-sermons .search-input-wrap .search-mode { position: absolute; right: 1px; top: 1px; bottom: 1px; border: 0; border-left: 1px solid var(--control-edge); border-radius: 0 7px 7px 0; background: transparent; }
+  .all-sermons .search-input-wrap .search-mode button { width: 44px; min-height: 0; height: auto; padding: 0; justify-content: center; }
+  .all-sermons .search-input-wrap .search-mode .mode-label { display: none; }
+  .all-sermons .search-input-wrap .input { padding-right: 96px; }
+}
+
+/* The scope chips are primary controls: 44px at every width and layout (DESIGN.md Layout: 42px is only for dense inline inputs). */
+.search-page .search-options .segmented button,
+html[data-layout="a"] .search-page .search-options .segmented button,
+html[data-layout="c"] .search-page .search-options .segmented button { height: 44px; min-height: 44px; }
+
+/* People & Access invitations, Trash, and the Delete group of the Edit sermon window. Rows are cards on the paper token; every control is a 44 px target. */
+.invite-list, .trash-list { display: grid; gap: 10px; }
+.invite-row, .trash-row { display: grid; gap: 10px; min-width: 0; padding: 14px 16px; border: 1px solid var(--theme-line, var(--line)); border-radius: 10px; background: var(--theme-paper, var(--paper)); }
+.invite-main, .trash-main { display: grid; gap: 6px; min-width: 0; }
+.invite-email, .trash-title { font-weight: 650; overflow-wrap: anywhere; }
+.trash-title .pill { margin-left: 8px; }
+.invite-pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.invite-meta, .trash-meta { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.invite-actions .btn, .trash-row .btn { min-height: 44px; }
+.invite-actions .form-status { flex-basis: 100%; }
+.invite-link { display: grid; gap: 10px; min-width: 0; padding-top: 12px; border-top: 1px solid var(--theme-line, var(--line)); }
+.invite-copy { display: grid; gap: 4px; }
+.invite-copy-row { display: flex; gap: 8px; align-items: stretch; min-width: 0; }
+.invite-copy-row input { flex: 1 1 auto; min-width: 0; min-height: 44px; }
+.invite-copy-row .btn { flex: none; }
+.trash-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.trash-row .form-error { grid-column: 1 / -1; }
+/* A sticky footer covers the Delete disclosure at some viewport heights; keep it in the scroll flow. */
+.dialog[data-dialog="edit-sermon"] .dialog-footer { position: static; }
+.delete-confirm { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--o-bad-edge, #efc9c9); border-radius: 10px; background: var(--o-bad-bg, var(--danger-bg)); overflow-wrap: anywhere; }
+.tool-body .delete-confirm .dialog-actions { justify-content: flex-start; flex-wrap: wrap; }
+.delete-confirm .form-status { flex-basis: 100%; }
+.delete-confirm .form-status:empty { display: none; }
+.delete-confirm .form-error { margin: 0; }
+@media (max-width: 640px) {
+  .trash-row { grid-template-columns: minmax(0, 1fr); }
+  .invite-actions, .trash-row .row-actions { flex-wrap: wrap; }
+  .invite-actions .btn, .trash-row .row-actions .btn { flex: 1 1 0; justify-content: center; }
+  .invite-copy-row { flex-direction: column; }
+  .invite-copy-row .btn { width: 100%; justify-content: center; }
+  .invite-copy-row input { font-size: 16px; }
+  .tool-body .delete-confirm .btn { flex: 1 1 0; justify-content: center; }
 }

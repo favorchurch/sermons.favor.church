@@ -1,24 +1,23 @@
-// Persistent app navigation: icon-only Library, Search, Locations, and Settings controls
+// Persistent app navigation: icon-only Library, All Sermons, Search and Settings controls
 // across Side rail (layout a), Top bar (layout c), and Original, collapsing to a compact
 // icon top bar on phones. No Calendar item anywhere.
 import { h, uid } from '../dom.js';
 import { ROLE_LABELS } from '../permissions.js';
-import { LIBRARY_HREF, LOCATIONS_HREF, SEARCH_HREF, SETTINGS_HREF } from '../router.js';
+import { ALL_SERMONS_HREF, LIBRARY_HREF, SEARCH_HREF, SETTINGS_HREF } from '../router.js';
 import { lineIcon } from './covers.js';
 import { applyRail, readRail, saveRail } from '../rail.js';
 import { setTip, withTip } from '../tooltip.js';
 
 const NAV = [
   ['library', 'Library', LIBRARY_HREF, 'library'],
+  ['all-sermons', 'All Sermons', ALL_SERMONS_HREF, 'allSermons'],
   ['search', 'Search', SEARCH_HREF, 'searchList'],
-  ['locations', 'Locations', LOCATIONS_HREF, 'pin'],
   ['settings', 'Settings', SETTINGS_HREF, 'settings']
 ];
 
 function navActiveKey(route) {
   if (!route) return 'library';
-  if (route.name === 'locations-complete') return 'locations';
-  return ['library', 'location', 'sermon'].includes(route.name) ? 'library' : route.name;
+  return ['library', 'location', 'locations-complete', 'sermon'].includes(route.name) ? 'library' : route.name;
 }
 
 function iconNav(route, className = 'theme-nav', extra = null, id = null) {
