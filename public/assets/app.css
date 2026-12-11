@@ -560,8 +560,14 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 .add-pdf { width: min(520px, 100%); }
 .add-pdf .field { width: 100%; }
 .upload-message:empty { display: none; }
+.upload-card { min-width: 0; }
+.upload-card .field { width: 100%; }
+.upload-card .import-guidance { max-width: 70ch; }
+#import-prompt { width: 100%; overflow-wrap: anywhere; }
 .review { display: grid; gap: 14px; min-width: 0; }
+.import-summary-block { display: grid; gap: 10px; }
 .import-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.import-counts { font-variant-numeric: tabular-nums; }
 .tile { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column-reverse; gap: 2px; }
 .tile dd { font-family: var(--serif); font-size: 28px; line-height: 1.1; color: var(--accent-strong); }
 .tile dt { font-size: 12px; color: var(--muted); font-weight: 650; }
@@ -573,10 +579,19 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 .review-status:focus-visible { outline: 3px solid var(--focus); }
 .flag-list { display: flex; gap: 4px; flex-wrap: wrap; }
 .import-table td, .import-table th { font-size: 13.5px; }
+.import-table :is(th[data-label='Row'], td[data-label='Date'], td[data-label='Place']) { white-space: nowrap; overflow-wrap: normal; }
+.import-table td[data-label='Place'] { min-width: 10ch; }
 .pager { display: flex; gap: 12px; align-items: center; justify-content: center; margin-top: 12px; }
 /* Centred values are the desktop table. At phone width the shared stacked rule (max-width: 720px) left-aligns them under their labels. */
 @media (min-width: 721px) {
   .abilities td, .abilities th { text-align: center; }
+  /* Keep the review readable inside its scrollable table wrapper. */
+  .review .table-box { min-width: 0; }
+  .import-table { min-width: 72rem; }
+  .import-table td[data-label='Sermon'] { min-width: 16rem; }
+  .import-table :is(thead th:nth-child(2), th[data-label='Row'], td[data-label='Date'], td[data-label='Status'], td[data-label='Actions'] .btn) { white-space: nowrap; }
+  .import-table td[data-label='Status'] p { white-space: normal; }
+  .import-table td[data-label='Flags'] { width: 1%; }
 }
 .abilities th[scope='row'] { text-align: left; }
 .abilities caption { text-align: left; padding: 12px 14px; font-weight: 700; }
@@ -589,6 +604,11 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 }
 @media (max-width: 720px) {
   .sermon-table td:empty::before { content: none; }
+  .import-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .import-summary [data-count='total'] { grid-column: 1 / -1; }
+  .import-table th[data-label='Row']::before { content: 'Row: '; color: var(--muted); }
+  .import-table td.flags-empty { display: none; }
+  .import-table td[data-label='Place'] { overflow-x: auto; }
   /* Compact single-row icon top bar on phones. */
   .header-inner { gap: 6px; padding: 8px 12px; min-height: 0; flex-wrap: wrap; }
   /* The workspace and sign-out controls drop to a second row instead of pushing the page wider than the screen. */

@@ -330,9 +330,12 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     render();
   }
 
-  async function loadDetail(id, quiet) {
+  async function loadDetail(id, quiet, prepare = () => {}) {
+    const workspaceId = state.workspaceId;
     try {
       const sermon = await client.getSermon(id);
+      if (state.workspaceId !== workspaceId || detail?.id !== id) return false;
+      prepare(sermon);
       if (detail?.id === id && sermon.id !== id) {
         // The API followed a merged-away sermon's old id to the survivor: show the survivor at its own address.
         detail = { id: sermon.id, phase: 'ready', sermon };
@@ -341,15 +344,16 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
           toast(`That address belonged to a sermon that was merged. Showing “${sermon.title}”.`);
           replaceHash(hrefFor({ ...route, id: sermon.id }));
           render();
-          return;
+          return true;
         }
       } else if (detail?.id === id) detail = { id, phase: 'ready', sermon };
     } catch (error) {
-      if (detail?.id !== id) return;
-      if (quiet && detail.phase === 'ready') { toast(describeError(error)); return; }
+      if (state.workspaceId !== workspaceId || detail?.id !== id) return false;
+      if (quiet && detail.phase === 'ready') { toast(describeError(error)); return false; }
       detail = { id, phase: 'failed', error };
     }
     if (currentRoute().id === id) render();
+    return detail?.phase === 'ready';
   }
 
   async function joinWithCode(token) {
@@ -807,6 +811,18 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     const tags = route.tab === 'notes' ? null : tagsFor(sermon);
     return sermonPage({
       sermon, role: state.role, route, tags, tagActions: tags && tagActions(tags), places: state.places, libraryHref: libraryHref(state.locationFilters),
+      retryExtraction: versionId => client.retryExtraction(sermon.id, versionId),
+      renderRetry: () => { if (detail?.sermon === sermon && currentRoute().id === sermon.id) render(); },
+      refreshSermon: (versionId, retryUi) => {
+        if (detail?.sermon !== sermon) return Promise.resolve(false);
+        return loadDetail(sermon.id, true, fresh => {
+          retryUi.busy = false;
+          retryUi.message = "This PDF's status changed. The latest status is shown.";
+          retryUi.error = true;
+          const version = fresh.versions?.find(item => item.id === versionId);
+          if (version) version.retryUi = retryUi;
+        });
+      },
       tab: route.tab || 'details', q: route.q,
       notes: route.tab === 'notes' ? notesView(route, sermon) : null,
       edit: () => editSermonDialog({

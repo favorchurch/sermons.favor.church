@@ -9,6 +9,57 @@ import { coverFor, spineIndex } from '../covers.js';
 import { NO_LOCATION_ID, detailLocationGroups } from '../locations-model.js';
 import { isThemed, lineIcon, miniBookCover } from './covers.js';
 import { tagEditorSection } from './tag-editor.js';
+import { ApiError, describeError } from '../api.js';
+
+function queuedIsStale(updatedAt) {
+  const stamp = /^(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)/.exec(updatedAt || '');
+  if (!stamp) return false;
+  const time = Date.parse(`${stamp[1]}T${stamp[2]}Z`);
+  return Number.isFinite(time) && time < Math.floor(Date.now() / 1000) * 1000 - 15 * 60 * 1000;
+}
+
+const failureMessage = reason => ({
+  storage: 'The file could not be read from storage.',
+  no_text: 'No text was found in this PDF.',
+  unreadable: 'This PDF could not be read.',
+  text_too_large: 'The text in this PDF is too large to read.'
+}[reason] || 'The PDF could not be read.');
+
+function retryControl(version, ctx, statusNode) {
+  if (!canEdit(ctx.role) || version.source_type !== 'pdf' || !ctx.retryExtraction) return null;
+  const state = version.retryUi || (version.retryUi = { busy: false, message: '', error: false });
+  const eligible = ['failed', 'not_indexed'].includes(version.indexing_state) || (version.indexing_state === 'queued' && queuedIsStale(version.updated_at));
+  if (!eligible && !state.message) return null;
+  const message = h('p', { role: state.error ? 'alert' : 'status', class: state.error ? 'form-error' : 'hint' }, state.message);
+  const say = (text, error = false) => {
+    state.message = message.textContent = text; state.error = error;
+    message.setAttribute('role', error ? 'alert' : 'status');
+    message.setAttribute('class', error ? 'form-error' : 'hint');
+  };
+  const button = h('button', { type: 'button', class: 'btn', 'data-action': 'retry-extraction', 'aria-label': `Try reading ${version.label} again` }, 'Try reading again');
+  if (state.busy) button.setAttribute('disabled', '');
+  button.addEventListener('click', async () => {
+    if (state.busy) return;
+    state.busy = true;
+    button.setAttribute('disabled', '');
+    say('Reading the PDF…');
+    try {
+      const result = await ctx.retryExtraction(version.id);
+      version.indexing_state = result.state;
+      const status = indexingStatus(result.state);
+      statusNode.textContent = status.label;
+      statusNode.setAttribute('class', `pill pill-${status.tone}`);
+      if (result.state === 'failed') say(failureMessage(result.failure_reason), true);
+      else { say(result.state === 'awaiting_consent' ? 'Text read from the PDF. Owner consent is needed to index the text.' : 'Text read from the PDF.'); button.remove(); }
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        say('Loading the latest PDF status…');
+        if (!ctx.refreshSermon || !(await ctx.refreshSermon(version.id, state))) say('The latest status could not be loaded. Reload the page and try again.', true);
+      } else say(describeError(error), true);
+    } finally { state.busy = false; button.removeAttribute('disabled'); ctx.renderRetry?.(); }
+  });
+  return h('div', null, eligible ? button : null, message);
+}
 
 function versionLink(version) {
   return version.source_type === 'google_doc' && version.google_document_id
@@ -16,27 +67,31 @@ function versionLink(version) {
     : version.source_type === 'external' && /^https:\/\//.test(version.source_url || '') ? version.source_url : null;
 }
 
-function versionCard(version) {
+function versionCard(version, ctx) {
   const status = indexingStatus(version.indexing_state);
   const link = versionLink(version);
+  const statusNode = h('span', { class: `pill pill-${status.tone}` }, status.label);
   return h('li', { class: 'version-card' },
     h('div', { class: 'version-head' },
       h('strong', null, version.label),
-      h('span', { class: `pill pill-${status.tone}` }, status.label)),
+      statusNode),
     h('p', { class: 'muted' }, SOURCE_LABELS[version.source_type] || 'Source'),
-    link ? h('a', { href: link, target: '_blank', rel: 'noopener noreferrer' }, 'Open original ', h('span', { class: 'sr-only' }, '(opens in a new tab)'), '↗') : null);
+    link ? h('a', { href: link, target: '_blank', rel: 'noopener noreferrer' }, 'Open original ', h('span', { class: 'sr-only' }, '(opens in a new tab)'), '↗') : null,
+    retryControl(version, ctx, statusNode));
 }
 
-function themedVersionRow(version) {
+function themedVersionRow(version, ctx) {
   const status = indexingStatus(version.indexing_state);
   const link = versionLink(version);
+  const statusNode = h('span', { class: `pill pill-${status.tone}` }, status.label);
   return h('li', { class: 'version-row' },
     h('div', { class: 'version-top' },
       h('span', { class: 'version-name' }, version.label),
-      h('span', { class: `pill pill-${status.tone}` }, status.label)),
+      statusNode),
     h('span', { class: 'version-sub' }, SOURCE_LABELS[version.source_type] || 'Source'),
     link ? h('a', { class: 'version-link', href: link, target: '_blank', rel: 'noopener noreferrer' },
-      'Open original', h('span', { class: 'sr-only' }, ' (opens in a new tab)'), lineIcon('external', 14)) : null);
+      'Open original', h('span', { class: 'sr-only' }, ' (opens in a new tab)'), lineIcon('external', 14)) : null,
+    retryControl(version, ctx, statusNode));
 }
 
 function breadcrumb(ctx) {
@@ -186,7 +241,7 @@ function themedSermonPage(ctx, { editor, history }) {
           h('h2', { class: 'section-heading', id: 'versions-title' }, 'Versions ', h('span', { class: 'count' }, `(${versions.length})`)),
           versions.length
             ? h('div', { class: 'panel edge-list-mobile' },
-              h('ul', { class: 'versions' }, ...versions.map(themedVersionRow)))
+              h('ul', { class: 'versions' }, ...versions.map(version => themedVersionRow(version, ctx))))
             : h('p', { class: 'muted' }, 'No versions attached yet.'),
           editor ? h('p', null, h('a', { href: hrefFor({ name: 'settings', section: 'docs', sermon: sermon.id }) }, 'Manage documents and privacy')) : null),
         h('section', { class: 'detail-section', 'aria-labelledby': 'record-title' },
@@ -237,7 +292,7 @@ export function sermonPage(ctx) {
         h('section', { 'aria-labelledby': 'versions-title' },
           h('h2', { id: 'versions-title' }, 'Versions'),
           (sermon.versions || []).length
-            ? h('ul', { class: 'versions' }, ...sermon.versions.map(versionCard))
+            ? h('ul', { class: 'versions' }, ...sermon.versions.map(version => versionCard(version, ctx)))
             : h('p', { class: 'muted' }, 'No versions attached yet.'),
           editor ? h('p', null, h('a', { href: hrefFor({ name: 'settings', section: 'docs', sermon: sermon.id }) }, 'Manage documents and privacy')) : null),
         h('section', { 'aria-labelledby': 'record-title' },

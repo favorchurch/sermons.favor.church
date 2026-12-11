@@ -362,7 +362,7 @@ test('UI permission helpers match the server for every role pair', () => {
       for (const next of all4) assert.equal(ui && offered.includes(next), serverCanManage(actor, existing, next), `${actor} may set ${existing} -> ${next}`);
     }
   }
-  assert.deepEqual(all4.map(r => perms.canSeeSection(r, 'import')), [true, false, false, false]);
+  assert.deepEqual(all4.map(r => perms.canSeeSection(r, 'import')), [true, true, true, false]);
   assert.deepEqual(all4.map(r => perms.canSeeSection(r, 'people')), [true, true, false, false]);
   assert.deepEqual(all4.map(r => perms.canSeeSection(r, 'workspace')), [true, true, true, true]);
   assert.deepEqual(all4.map(r => perms.canSeeSection(r, 'places')), [false, false, false, false]);
@@ -767,8 +767,8 @@ test('Settings shows each role only the sections it can use', async () => {
   await withFixture(async f => {
     const expected = {
       owner: ['People & Access', 'Import Review', 'Docs & Privacy', 'Trash', 'Workspace'],
-      admin: ['People & Access', 'Docs & Privacy', 'Trash', 'Workspace'],
-      editor: ['Docs & Privacy', 'Trash', 'Workspace'],
+      admin: ['People & Access', 'Import Review', 'Docs & Privacy', 'Trash', 'Workspace'],
+      editor: ['Import Review', 'Docs & Privacy', 'Trash', 'Workspace'],
       viewer: ['Docs & Privacy', 'Workspace']
     };
     for (const role of ROLES) {
@@ -781,11 +781,6 @@ test('Settings shows each role only the sections it can use', async () => {
 
 test('a hidden section is refused in the UI and never calls its API', async () => {
   await withFixture(async f => {
-    const admin = await mountApp(f, 'admin', { hash: '#/settings/import' });
-    await settle();
-    assert.match(textOf(admin.root), /Import Review is not available to your role/);
-    assert.equal(all(admin.root, e => e.getAttribute('id') === 'import-file').length, 0, 'no upload control');
-    assert.ok(!admin.calls.some(c => c.includes('/imports')), 'no import request');
     const editor = await mountApp(f, 'editor', { hash: '#/settings/people' });
     await settle();
     assert.match(textOf(editor.root), /People & Access is not available to your role/);
@@ -793,6 +788,7 @@ test('a hidden section is refused in the UI and never calls its API', async () =
     assert.ok(!editor.calls.some(c => c.includes('/members')), 'no members request');
     const viewer = await mountApp(f, 'viewer', { hash: '#/settings/import?batch=' + ids.sermon1 });
     await settle();
+    assert.match(textOf(viewer.root), /Ask an Owner or Admin if you need access/);
     assert.ok(!viewer.calls.some(c => c.includes('/imports')));
     // The server still refuses even if someone calls it directly.
     assert.equal((await f.call('GET', f.w(`/imports/${ids.sermon1}/summary`), 'viewer')).status, 403);
@@ -814,7 +810,8 @@ test('Workspace section shows the workspace, the role, and what each role can do
       ['Add and edit sermons, places and PDFs', 'Yes', 'Yes', 'Yes', '—'],
       ['Delete sermons and restore them from Trash', 'Yes', 'Yes', 'Yes', '—'],
       ['Invite people and change roles', 'Yes', 'Yes', '—', '—'],
-      ['Consent to indexing, revoke it, review imports', 'Yes', '—', '—', '—']]);
+      ['Review imports', 'Yes', 'Yes', 'Yes', '—'],
+      ['Consent to indexing and revoke it', 'Yes', '—', '—', '—']]);
     f.db.execute('INSERT INTO workspace_memberships(workspace_id,account_id,role,accepted_at) VALUES (?,?,?,CURRENT_TIMESTAMP)', [ids.w2, ids.editor, 'viewer']);
     const two = await mountApp(f, 'editor', { hash: '#/settings/workspace' });
     await settle();
@@ -1150,10 +1147,10 @@ test('import review: upload, summary counts and a row table with flags', async (
     // Nothing chosen, then a wrong file.
     byAction(dom.root, 'stage')[0].dispatch('click');
     await settle();
-    assert.match(textOf(dom.root), /Choose the history CSV first/);
+    assert.match(textOf(dom.root), /Choose a CSV file first/);
     chooseFile(dom, e => e.getAttribute('id') === 'import-file', csvFile('not,the,right\nfile'));
     byAction(dom.root, 'stage')[0].dispatch('click');
-    await until(() => /could not be staged\. It may be too large, or not the unedited history CSV/.test(textOf(dom.root)), 'bad csv message');
+    await until(() => /could not be staged\. Check its size and column headers/.test(textOf(dom.root)), 'bad csv message');
     assert.equal(f.db.query('SELECT COUNT(*) AS n FROM import_review_batches')[0].n, 0);
 
     chooseFile(dom, e => e.getAttribute('id') === 'import-file', csvFile());
@@ -1162,7 +1159,7 @@ test('import review: upload, summary counts and a row table with flags', async (
     const batch = f.db.query('SELECT id FROM import_review_batches')[0].id;
     assert.equal(dom.hash(), `#/settings/import?batch=${batch}`, 'the batch is in the address, so a reload reopens it');
     const counts = Object.fromEntries(all(dom.root, e => e.hasClass('tile')).map(t => [t.getAttribute('data-count'), textOf(t.children[0])]));
-    assert.deepEqual(counts, { total: '4', parsed: '3', invalid: '1', flagged: '4', attested: '0', approved: '0' });
+    assert.deepEqual(counts, { total: '4', new: '3', matched: '0', duplicate: '0', error: '1' });
     assert.equal(all(dom.root, e => e.tag === 'tr' && e.parent.tag === 'tbody').length, 4);
     assert.match(textOf(dom.root), /4 rows/);
     const first = importRow(dom, 5);
@@ -1191,7 +1188,7 @@ test('import review: attest needs confirmation, approve is separate, ignore and 
     assert.equal(byAction(first, 'approve').length, 0, 'cannot approve before attesting');
     byAction(first, 'attest')[0].dispatch('click');
     let dialog = openDialog(dom);
-    assert.match(textOf(dialog), /you confirm that you, as Owner of this workspace, are responsible/);
+    assert.match(textOf(dialog), /you confirm that you have permission to import/);
     assert.match(textOf(dialog), /Nothing is created yet/);
     assert.equal(textOf(dom.document.activeElement), 'Cancel');
     assert.equal(rowStatus(f, 5), 'unreviewed', 'opening the dialog changes nothing');
@@ -1205,7 +1202,7 @@ test('import review: attest needs confirmation, approve is separate, ignore and 
     await until(() => byAction(importRow(dom, 5), 'approve').length === 1, 'approve offered');
     assert.match(textOf(importRow(dom, 5)), /Attested/);
     assert.equal(f.db.query("SELECT COUNT(*) AS n FROM sermons WHERE title='A New Beginning, Again'")[0].n, 0, 'attesting alone creates nothing');
-    assert.equal(textOf(one(dom.root, e => e.hasClass('tile') && e.getAttribute('data-count') === 'attested').children[0]), '1');
+    assert.match(textOf(one(dom.root, e => e.getAttribute('data-count') === 'attested')), /Attested: 1/);
     assert.equal(dom.document.activeElement, one(dom.root, e => e.hasClass('review-status')), 'focus moves to the status line');
     assert.match(textOf(dom.root), /1 row attested/);
 
@@ -1297,7 +1294,7 @@ test('import review: bulk attest and approve, filters, and unreadable rows', asy
     byAction(dom.root, 'approve-selected')[0].dispatch('click');
     await until(() => parsedRows.slice(0, 2).every(n => rowStatus(f, n) === 'approved'), 'two approved');
     assert.equal(rowStatus(f, parsedRows[2]), 'unreviewed');
-    await until(() => textOf(one(dom.root, e => e.hasClass('tile') && e.getAttribute('data-count') === 'approved').children[0]) === '2', 'summary updated');
+    await until(() => /Approved: 2/.test(textOf(one(dom.root, e => e.getAttribute('data-count') === 'approved'))), 'summary updated');
 
     // Filters
     const filter = one(dom.root, e => e.getAttribute('id') === 'import-filter');
@@ -1686,7 +1683,7 @@ test('import review: attesting one row keeps the other selections, and a bulk ap
     one(openDialog(dom), e => e.tag === 'form').dispatch('submit');
     await until(() => rowStatus(f, rows[0]) === 'attested' && rowStatus(f, rows[1]) === 'attested' && noDialog(dom), 'all attested');
     // The page re-renders after the server answers and clears the selection: wait for that before selecting again.
-    await until(() => textOf(one(dom.root, e => e.hasClass('tile') && e.getAttribute('data-count') === 'attested').children[0]) === '3', 'the summary shows all three attested');
+    await until(() => /Attested: 3/.test(textOf(one(dom.root, e => e.getAttribute('data-count') === 'attested'))), 'the summary shows all three attested');
     for (const number of rows) pick(number);
     f.db.execute("UPDATE import_review_rows SET status='ignored' WHERE source_row=?", [rows[1]]);
     byAction(dom.root, 'approve-selected')[0].dispatch('click');

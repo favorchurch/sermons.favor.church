@@ -1,14 +1,33 @@
-// Import Review (Owner only): stage the canonical history CSV, review each row's flags, then
+// Import Review: stage a CSV, review each row's flags, then
 // attest, ignore, approve or roll back. Attesting and approving are separate, explicit steps.
 import { h, mount, filePicker } from '../dom.js';
 import { describeError, ApiError } from '../api.js';
 import { hrefFor } from '../router.js';
 import { formatDay, plural } from '../format.js';
-import { FILTERS, MAX_ATTEST, filterRows, flagLabel, pageOf, rowActions, statusInfo } from '../import-model.js';
+import { FILTERS, MATCH_LABELS, MATCH_REASONS, MAX_ATTEST, filterRows, flagLabel, pageOf, rowActions, statusInfo } from '../import-model.js';
 import { confirmDialog } from './dialogs.js';
 import { panel, notice, sectionBox } from './panel.js';
+import { disclosure } from './place-tools.js';
 
 const MAX_CSV_CHARS = 9 * 1024 * 1024;
+const IMPORT_PROMPT = `Turn the sermon records I provide into a CSV with this exact header:
+title,date,place,city,country,scripture,series,link
+Include sermons preached by this workspace's pastors, with one row per preaching. Existing sermons are matched automatically. The title, date and place columns are required; title and place values are required, but date may be blank. Use YYYY-MM-DD for dates. Leave unknown optional values blank. Separate multiple scripture references with semicolons. Use only HTTPS links. Do not invent titles, dates, places, or other details. Return CSV only, quoting cells where needed.`;
+
+function importHelp(ctx) {
+  const prompt = h('textarea', { id: 'import-prompt', rows: '14', readonly: '' }, IMPORT_PROMPT);
+  const message = h('p', { role: 'status', class: 'hint' });
+  const copy = h('button', { type: 'button', class: 'btn', 'data-action': 'copy-import-prompt', onclick: async () => {
+    try { await navigator.clipboard.writeText(IMPORT_PROMPT); message.textContent = 'Prompt copied.'; }
+    catch { prompt.focus?.(); prompt.select?.(); message.textContent = 'Select the prompt and copy it manually.'; }
+  } }, 'Copy prompt');
+  return [
+    h('h3', null, 'Prepare your CSV'),
+    h('p', { class: 'import-guidance' }, "Add sermons preached by this workspace's pastors that you have permission to use, with one row per preaching. Existing sermons are matched automatically. The title, date and place columns are required; title and place values are required, and date may be blank."),
+    h('a', { class: 'btn', href: `/api/workspaces/${encodeURIComponent(ctx.state.workspaceId)}/imports/template`, download: '' }, 'Download CSV template'),
+    h('div', { class: 'field' }, h('label', { for: 'import-prompt' }, 'Prompt for an AI assistant'), prompt),
+    copy, message];
+}
 
 function uploadCard(ctx) {
   const input = h('input', { id: 'import-file', type: 'file', accept: '.csv,text/csv' });
@@ -17,7 +36,7 @@ function uploadCard(ctx) {
   const show = (text, tone) => mount(message, text && notice(text, tone));
   button.addEventListener('click', async () => {
     const file = input.files?.[0];
-    if (!file) { show('Choose the history CSV first.'); return; }
+    if (!file) { show('Choose a CSV file first.'); return; }
     button.setAttribute('disabled', '');
     show('');
     try {
@@ -28,22 +47,27 @@ function uploadCard(ctx) {
       ctx.setHash(hrefFor({ name: 'settings', section: 'import', batch: result.id }));
     } catch (error) {
       show(error instanceof ApiError && (error.field === 'csv' || error.field === 'body') && error.status === 400
-        ? 'That file could not be staged. It may be too large, or not the unedited history CSV.'
+        ? 'That file could not be staged. Check its size and column headers, then try again.'
         : describeError(error));
     } finally { button.removeAttribute('disabled'); }
   });
   return h('div', { class: 'upload-card' },
+    ...importHelp(ctx),
     h('div', { class: 'field' },
-      h('label', { for: 'import-file' }, 'History CSV'), filePicker(input, { prompt: 'Choose the history CSV' }).node,
+      h('label', { for: 'import-file' }, 'Sermon CSV'), filePicker(input, { prompt: 'Choose a CSV file' }).node,
       h('p', { class: 'hint' }, 'Uploading only stages the rows for review. The same file uploaded twice opens the existing review.')),
     button, message);
 }
 
-const SUMMARY = [['total', 'Rows'], ['parsed', 'Readable'], ['invalid', 'Could not be read'], ['flagged', 'Flagged'], ['attested', 'Attested'], ['approved', 'Approved']];
+const SUMMARY = [['total', 'Rows'], ['new', 'New'], ['matched', 'Matched'], ['duplicate', 'Duplicate'], ['error', 'Error']];
 
 function summaryList(summary) {
-  return h('dl', { class: 'import-summary' }, ...SUMMARY.flatMap(([key, label]) => [
-    h('div', { class: 'tile', 'data-count': key }, h('dd', null, String(summary?.[key] ?? 0)), h('dt', null, label))]));
+  return h('div', { class: 'import-summary-block' },
+    h('dl', { class: 'import-summary' }, ...SUMMARY.map(([key, label]) =>
+      h('div', { class: 'tile', 'data-count': key }, h('dd', null, String(summary?.[key] ?? 0)), h('dt', null, label)))),
+    h('p', { class: 'import-counts' }, ...[['flagged', 'Flagged'], ['attested', 'Attested'], ['approved', 'Approved']].map(([key, label], i) =>
+      h('span', { 'data-count': key }, `${i ? ' · ' : ''}${label}: ${summary?.[key] ?? 0}`))),
+    h('p', { class: 'hint import-legend' }, 'New: creates a sermon · Matched: adds a preaching · Duplicate: already preached on that date · Error: needs correction'));
 }
 
 function reviewPanel(ctx, batchId) {
@@ -100,7 +124,7 @@ function reviewPanel(ctx, batchId) {
   const attestDialog = ids => confirmDialog({
     title: `Attest ${plural(ids.length, 'row')}?`,
     body: [
-      `By attesting, you confirm that you, as Owner of this workspace, are responsible for importing ${ids.length === 1 ? 'this sermon record' : 'these sermon records'}.`,
+      `By attesting, you confirm that you have permission to import ${ids.length === 1 ? 'this sermon record' : 'these sermon records'} into this workspace.`,
       'Nothing is created yet. Approving is a separate step, and no owner is assumed from the file.'
     ],
     confirmLabel: `Attest ${plural(ids.length, 'row')}`,
@@ -159,7 +183,9 @@ function reviewPanel(ctx, batchId) {
       h('td', { 'data-label': 'Sermon' }, row.proposed_title || h('span', { class: 'muted' }, 'No title')),
       h('td', { 'data-label': 'Date' }, row.proposed_date ? formatDay(row.proposed_date) : h('span', { class: 'muted' }, 'No date')),
       h('td', { 'data-label': 'Place' }, row.proposed_place || h('span', { class: 'muted' }, 'No place')),
-      h('td', { 'data-label': 'Flags' }, h('ul', { class: 'flag-list' }, ...(row.flags || []).map(flag => h('li', { class: 'pill pill-warn', 'data-flag': flag }, flagLabel(flag))))),
+      h('td', { 'data-label': 'Match' }, h('span', { 'data-match': row.match, class: `pill ${row.match === 'duplicate' ? 'pill-warn' : row.match === 'error' ? 'pill-bad pill-danger' : 'pill-neutral'}` }, MATCH_LABELS[row.match] || 'Unknown'),
+        MATCH_REASONS[row.match_reason] ? h('p', { class: 'hint' }, MATCH_REASONS[row.match_reason]) : null),
+      h('td', { 'data-label': 'Flags', class: row.flags?.length ? null : 'flags-empty' }, h('ul', { class: 'flag-list' }, ...(row.flags || []).map(flag => h('li', { class: 'pill pill-warn', 'data-flag': flag }, flagLabel(flag))))),
       h('td', { 'data-label': 'Status' },
         h('span', { class: `pill pill-${info.tone}` }, info.label),
         row.parse_outcome !== 'parsed' ? h('span', { class: 'pill pill-bad' }, 'Could not be read') : null,
@@ -191,7 +217,7 @@ function reviewPanel(ctx, batchId) {
           h('caption', { class: 'sr-only' }, 'Rows staged for review'),
           h('thead', null, h('tr', null,
             h('th', { scope: 'col' }, allBox),
-            ...['Row', 'Sermon', 'Date', 'Place', 'Flags', 'Status', 'Actions'].map(label => h('th', { scope: 'col' }, label)))),
+            ...['Row', 'Sermon', 'Date', 'Place', 'Match', 'Flags', 'Status', 'Actions'].map(label => h('th', { scope: 'col' }, label)))),
           h('tbody', null, ...body)))
         : h('p', { class: 'muted' }, 'No rows to show.'),
       page.pages > 1 ? h('div', { class: 'pager' },
@@ -219,7 +245,7 @@ function reviewPanel(ctx, batchId) {
 export function importSection(ctx) {
   const { route } = ctx;
   return sectionBox('import-title', 'Import Review',
-    'Only Owners see this. Review the staged history row by row. Attest that you are responsible for it, then approve the rows you want in the workspace.',
-    uploadCard(ctx),
+    'Review staged rows before adding them to the workspace. Attest that you have permission to import them, then approve the rows you want.',
+    disclosure({ name: 'import-upload', title: 'Prepare or stage another CSV', open: !route.batch, children: [uploadCard(ctx)] }),
     route.batch ? reviewPanel(ctx, route.batch) : h('p', { class: 'muted' }, 'No file is open. Stage a CSV above to start a review.'));
 }

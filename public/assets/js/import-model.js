@@ -24,6 +24,13 @@ export const STATUS_LABELS = {
 };
 export const statusInfo = status => { const [label, tone] = STATUS_LABELS[status] || ['Unknown', 'neutral']; return { label, tone }; };
 
+export const MATCH_LABELS = { new: 'New', matched: 'Matched', duplicate: 'Duplicate', error: 'Error' };
+export const MATCH_REASONS = {
+  missing_title: 'Title required', missing_place: 'Place required', invalid_date: 'Date not understood',
+  duplicate_in_file: 'Repeated in this file', unknown_place: 'New place', no_sermon_at_place: 'New sermon at this place',
+  created_by_import: 'Created by import', title_and_place: 'Existing sermon at this place', title_place_date: 'Already preached on this date'
+};
+
 const parsed = row => row.parse_outcome === 'parsed';
 
 /** What the Owner can do with one row, mirroring the server's state rules. */
