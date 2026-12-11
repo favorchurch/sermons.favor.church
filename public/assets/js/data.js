@@ -105,7 +105,7 @@ export function createLibraryClient(api, workspaceId) {
     logPreaching: (id, fields) => api.post(`${base}/sermons/${id}/events`, fields),
     updateEvent: (id, fields) => api.patch(`${base}/events/${id}`, fields),
     deleteEvent: id => api.delete(`${base}/events/${id}`),
-    /** One place. A place that was merged away answers 200 {merged_into}, for the router to replace the address. */
+    /** One place. A merged-away place answers with its survivor in merged_into. */
     getPlace: id => api.get(`${base}/places/${id}`),
     addPlaceAlias: (id, alias) => api.post(`${base}/places/${id}/aliases`, { alias }),
     removePlaceAlias: (id, alias) => api.post(`${base}/places/${id}/aliases/remove`, { alias }),
