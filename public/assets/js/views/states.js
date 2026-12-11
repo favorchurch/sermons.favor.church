@@ -9,7 +9,8 @@ import { emptyBooksArt, isThemed } from './covers.js';
 const loadingHeading = title => h('header', { class: 'page-head' }, h('div', { class: 'page-head-left' },
   h('div', { class: 'page-head-copy' }, h('h1', { class: 'page-title' }, title))));
 
-export function loadingState(label = 'Loading…', title = null) {
+export function loadingState(label = 'Loading…', title = null, { splash = false } = {}) {
+  if (splash) return splashState(label, title);
   if (isThemed()) {
     const rows = h('section', { class: 'state state-loading skeleton-list edge-list-mobile', 'aria-busy': 'true' },
       h('p', { class: 'sr-only' }, label),
@@ -28,6 +29,20 @@ export function loadingState(label = 'Loading…', title = null) {
       ...Array.from({ length: 8 }, () => h('div', { class: 'skeleton-card' }))));
   if (!title) return screen;
   return h('div', { class: 'loading-page' }, loadingHeading(title), screen);
+}
+
+// The library and boot loading state: the logo centred on the viewport in place of the skeleton. It is the same box as
+// the boot HTML's .splash (index.html), so the logo does not move when the app replaces the boot screen. A heading keeps
+// its place above it, as on the other loading pages. The section has no role (QA12). The role=status region inside it
+// holds the visually hidden label and the logo (F4). #announcer also sets the label once, so a screen reader may read it
+// from both (T10.md, C11).
+function splashState(label, title) {
+  const screen = h('section', { class: 'state state-loading state-splash', 'aria-busy': 'true' },
+    h('div', { class: 'splash-status', role: 'status' },
+      h('p', { class: 'sr-only' }, label),
+      h('img', { class: 'splash-logo', src: '/assets/icon.svg', alt: '', width: 64, height: 64 })));
+  if (!title) return screen;
+  return h('div', { class: isThemed() ? 'browse-page loading-page' : 'loading-page' }, loadingHeading(title), screen);
 }
 
 function stateBox(kind, { title, body, actions = [], role }) {

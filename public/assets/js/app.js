@@ -82,10 +82,10 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   // QA12: announce a loading screen once when it appears, not again on each re-render while it stays up.
   let loadingShown = null;
   let loadingNext = null;
-  const loading = (label, title) => {
+  const loading = (label, title, options) => {
     if (loadingShown !== label) announce(label);
     loadingNext = label;
-    return loadingState(label, title);
+    return loadingState(label, title, options);
   };
   function toast(message) {
     if (!toastRoot) return;
@@ -962,7 +962,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     const focused = rememberFocus();
     let view;
     loadingNext = null;
-    if (state.phase === 'boot' || state.phase === 'loading') view = loading('Loading your library…', LOADING_TITLES[route.name]);
+    if (state.phase === 'boot' || state.phase === 'loading') view = loading('Loading your library…', LOADING_TITLES[route.name], { splash: true });
     else if (state.phase === 'signedout') {
       view = deniedState({
         title: 'Your session has ended', body: 'Sign in again to keep working. Nothing you have saved is lost.',
