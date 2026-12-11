@@ -16,6 +16,7 @@ applyRail(readRail());
 const app = createApp({
   api,
   prefs,
+  firstRunStorage: localStore(),
   root: document.getElementById('main'),
   headerRoot: document.getElementById('app-header'),
   announcer: document.getElementById('announcer'),

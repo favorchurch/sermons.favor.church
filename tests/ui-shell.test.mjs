@@ -670,7 +670,7 @@ function realApi(f, actor) {
   return createApi({ fetchImpl });
 }
 
-async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = '2026-11-13', layout = 'original', storage = { get: () => null, set() {} }, scrollToTop, searchDelay = 0 } = {}) {
+async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = '2026-11-13', layout = 'original', storage = { get: () => null, set() {} }, firstRunStorage = null, scrollToTop, searchDelay = 0 } = {}) {
   if (layout !== 'original') f.db.execute('UPDATE user_accounts SET layout_theme = ?', [layout]);
   const document = new FakeDocument();
   document.documentElement.setAttribute('data-layout', layout);
@@ -681,7 +681,7 @@ async function mountApp(f, actor, { hash = '', api = realApi(f, actor), today = 
   app = createApp({
     api, root: dom.root, headerRoot: dom.header, announcer: dom.announcer, toastRoot: dom.toast,
     getHash: () => current, setHash: next => { current = next; app.render(); },
-    storage, today: () => today, initialLayout: layout,
+    storage, firstRunStorage, today: () => today, initialLayout: layout,
     navigate: url => { dom.navigated = url; }, scrollToTop, searchDelay
   });
   dom.go = next => { current = next; app.render(); };
@@ -1085,11 +1085,36 @@ test('New workspace creates it, reloads the list and switches to it', async () =
     assert.equal(dom.app.state.role, 'owner');
     assert.match(textOf(dom.toast), /Workspace created/);
     assert.equal(textOf(one(dom.header, e => e.hasClass('brand-workspace'))), 'Youth Ministry');
-    assert.match(textOf(dom.root), /No locations yet/, 'the new workspace is empty');
+    assert.equal(one(dom.root, e => e.getAttribute('data-first-run') === 'welcome').getAttribute('data-first-run'), 'welcome', 'the new blank workspace opens the welcome');
     assert.ok(!textOf(dom.root).includes('Alpha'), 'the previous workspace is not shown');
     assert.ok(!textOf(dom.root).includes('Harbor Chapel'), 'the previous workspace locations are not shown');
     buttons(dom.header, 'Switch workspace ▾')[0].dispatch('click');
     assert.equal(all(dom.header, e => e.tag === 'button' && e.getAttribute('aria-pressed') === 'true').map(textOf).join('|'), 'Youth Ministry · Owner');
+  } finally { f.db.close(); }
+});
+
+test('retrying a failed new-workspace load still opens first run', async () => {
+  const f = await fixture();
+  try {
+    const base = realApi(f, 'owner');
+    let created = false;
+    let failed = false;
+    const api = { ...base,
+      post: async (path, body) => { const result = await base.post(path, body); if (path === '/api/workspaces') created = true; return result; },
+      get: path => {
+        if (created && !failed && path.includes('/sermons')) { failed = true; return Promise.reject(new ApiError(503, 'x')); }
+        return base.get(path);
+      }
+    };
+    const dom = await mountApp(f, 'owner', { api });
+    const dialog = openNewWorkspace(dom);
+    one(dialog, e => e.getAttribute('name') === 'name').value = 'Youth Ministry';
+    one(dialog, e => e.tag === 'form').dispatch('submit');
+    await until(() => dom.app.state.phase === 'error', 'new workspace load failed');
+    buttons(dom.root, 'Try again')[0].dispatch('click');
+    await until(() => dom.app.state.phase === 'ready', 'workspace load retried');
+    assert.equal(dom.hash(), '#/welcome');
+    one(dom.root, e => e.getAttribute('data-first-run') === 'welcome');
   } finally { f.db.close(); }
 });
 
@@ -1171,7 +1196,7 @@ test('empty, error, access-denied and signed-out states render with the right ro
     f.db.execute('DELETE FROM sermon_scripture_refs WHERE workspace_id = ?', [ids.w1]);
     f.db.execute('DELETE FROM sermons WHERE workspace_id = ?', [ids.w1]);
     f.db.execute('DELETE FROM places WHERE workspace_id = ?', [ids.w1]);
-    const empty = await mountApp(f, 'owner');
+    const empty = await mountApp(f, 'owner', { hash: '#/library' });
     assert.match(textOf(empty.root), /No locations yet/);
     assert.equal(one(empty.root, e => e.hasClass('state')).getAttribute('role'), 'status');
     assert.equal(buttons(empty.root, 'Add preaching').length >= 1, true);
@@ -2216,7 +2241,7 @@ test('blank workspace: Add location is first and Add sermon second, Add sermon c
   const f = await fixture();
   try {
     clearWorkspace(f, ids.w1);
-    const dom = await mountApp(f, 'owner');
+    const dom = await mountApp(f, 'owner', { hash: '#/library' });
     const state = one(dom.root, e => e.hasClass('state'));
     const actions = all(state, e => e.hasAttribute('data-empty-action'));
     assert.deepEqual(actions.map(e => textOf(e).trim()), ['Add location', 'Add sermon'], 'DOM order is the visual order');
@@ -2550,5 +2575,70 @@ test('moving to another page scrolls to the top once, and re-drawing the same pa
     assert.equal(scrolls, 1, 'the same page again');
     dom.go('#/search');
     assert.equal(scrolls, 2);
+  } finally { f.db.close(); }
+});
+
+
+test('first run creates locations, offers next steps, and excludes Viewer', async () => {
+  const f = await fixture();
+  try {
+    clearWorkspace(f, ids.w1);
+    const dom = await mountApp(f, 'owner');
+    const action = name => one(dom.root, e => e.getAttribute('data-first-run-action') === name);
+    const step = name => one(dom.root, e => e.getAttribute('data-first-run') === name);
+    step('welcome');
+    action('start').dispatch('click');
+    step('places');
+    for (const name of ['Hill Chapel', 'Lake Church']) {
+      action('add-location').dispatch('click');
+      const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
+      one(dialog, e => e.getAttribute('name') === 'display_name').value = name;
+      one(dialog, e => e.tag === 'form').dispatch('submit');
+      await until(() => !dialog.open, 'location dialog closed');
+      await until(() => textOf(dom.root).includes(name), 'location appears');
+    }
+    action('continue').dispatch('click');
+    step('next');
+    assert.ok(textOf(dom.root).includes('Google Docs import is coming soon.'));
+    action('import').dispatch('click');
+    assert.equal(dom.hash(), '#/settings/import');
+    dom.go('#/welcome?step=next');
+    action('library').dispatch('click');
+    assert.equal(dom.hash(), '#/library', 'Go to Library leaves the final step');
+    dom.go('#/welcome?step=next');
+    action('sermon').dispatch('click');
+    assert.equal(one(dom.document.body, e => e.tag === 'dialog' && e.open).getAttribute('data-dialog'), 'new-sermon');
+    one(dom.document.body, e => e.tag === 'dialog' && e.open).close();
+    dom.go('#/welcome');
+    action('skip').dispatch('click');
+    assert.equal(dom.hash(), '#/library');
+    clearWorkspace(f, ids.w1);
+    const blank = await mountApp(f, 'editor', { hash: '#/library' });
+    assert.equal(one(blank.root, e => e.getAttribute('data-action') === 'first-run-setup').getAttribute('href'), '#/welcome?step=places');
+    blank.go('#/welcome?step=places');
+    one(blank.root, e => e.getAttribute('data-first-run') === 'places');
+    const viewer = await mountApp(f, 'viewer', { hash: '#/welcome?step=places' });
+    assert.equal(viewer.hash(), '#/library');
+    assert.equal(all(viewer.root, e => e.hasAttribute('data-first-run')).length, 0);
+    assert.equal(all(viewer.root, e => e.hasAttribute('data-first-run-action')).length, 0);
+  } finally { f.db.close(); }
+});
+
+
+test('first-run completion persists per account and workspace', async () => {
+  const f = await fixture();
+  const values = new Map();
+  const firstRunStorage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+  try {
+    clearWorkspace(f, ids.w1);
+    clearWorkspace(f, ids.w2);
+    const first = await mountApp(f, 'owner', { firstRunStorage });
+    one(first.root, e => e.getAttribute('data-first-run-action') === 'skip').dispatch('click');
+    const returning = await mountApp(f, 'owner', { firstRunStorage });
+    assert.equal(all(returning.root, e => e.hasAttribute('data-first-run')).length, 0, 'skip persists for the same account and workspace');
+    const editor = await mountApp(f, 'editor', { firstRunStorage });
+    one(editor.root, e => e.getAttribute('data-first-run') === 'welcome', 'another account has its own choice');
+    const other = await mountApp(f, 'owner2', { firstRunStorage });
+    one(other.root, e => e.getAttribute('data-first-run') === 'welcome', 'another workspace has its own choice');
   } finally { f.db.close(); }
 });

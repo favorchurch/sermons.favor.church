@@ -69,7 +69,7 @@ export const PREVIEW_TRASH = [
   ['The Old Well, Second Draft', '', 'Genesis 26:18-25', true, 0, '2026-11-28 07:45:00']
 ];
 
-export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace = false, blank = false, many = false, lastWeekend = false, tagsFull = false, inviteLimit = false, trash = false, role = 'owner' } = {}) {
+export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace = false, blank = false, many = false, lastWeekend = false, tagsFull = false, inviteLimit = false, trash = false, firstRunPlaces = false, role = 'owner' } = {}) {
   if (!['a', 'c', 'original'].includes(layout)) throw new Error('Unsupported preview layout');
   if (!['owner', 'editor', 'viewer'].includes(role)) throw new Error('Unsupported preview role');
   const owner = PREVIEW_OWNER;
@@ -102,6 +102,11 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
       db.execute("INSERT INTO invitation_sends(id,invitation_id,workspace_id,kind,delivery) VALUES (?,?,?,'resend','off')",
         [`a4000000-0000-4000-8000-${String(900 + n).padStart(12, '0')}`, invitationId(99), workspaces[0].id]);
     }
+  }
+  if (firstRunPlaces) {
+    ['Hill Chapel', 'Lake Church'].forEach((name, i) => db.execute('INSERT INTO places(id,workspace_id,display_name) VALUES (?,?,?)',
+      [`d1000000-0000-4000-8000-${String(2000 + i).padStart(12, '0')}`, workspaces[0].id, name]));
+    return;
   }
   if (blank) return; // a workspace with no locations and no sermons
   const places = [

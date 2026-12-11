@@ -404,7 +404,7 @@ export function libraryPage(ctx) {
 
     if (!shown.length) {
       if (allLocations.length === 0) {
-        results.replaceChildren(emptyState({
+        const blank = emptyState({
           title: 'No locations yet',
           body: editor
             ? 'Add a location or a sermon to start your preaching history.'
@@ -414,7 +414,9 @@ export function libraryPage(ctx) {
             h('button', { type: 'button', class: 'btn btn-primary btn-touch', 'data-empty-action': 'add-location', onclick: () => ctx.newLocation() }, lineIcon('plus', 16), 'Add location'),
             h('button', { type: 'button', class: 'btn btn-touch', 'data-empty-action': 'add-sermon', onclick: () => ctx.newSermon() }, lineIcon('plus', 16), 'Add sermon')
           ] : []
-        }));
+        });
+        if (editor) blank.append(h('a', { href: '#/welcome?step=places', class: 'muted first-run-setup', 'data-action': 'first-run-setup' }, 'Set up your workspace'));
+        results.replaceChildren(blank);
       } else {
         results.replaceChildren(emptyState({
           title: filterLabels.length ? 'No locations match your filters' : 'No locations match your search',
