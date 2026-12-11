@@ -40,7 +40,7 @@ export function createApi({ fetchImpl = (...args) => fetch(...args) } = {}) {
 const FIELD_LABELS = {
   title: 'title', series_name: 'series', description: 'description', tags: 'tags', scripture_references: 'Scripture references',
   preached_on: 'date', date_precision: 'date precision', occasion: 'occasion', place_id: 'location', version_id: 'version', display_name: 'location name', city: 'city', country: 'country', cover: 'cover', name: 'name',
-  q: 'search', label: 'version name', target_place_id: 'place to merge into', target_sermon_id: 'sermon to merge into', alias: 'alias', email: 'email', role: 'role'
+  q: 'search', label: 'version name', target_place_id: 'location to merge into', target_sermon_id: 'sermon to merge into', alias: 'alias', email: 'email', role: 'role'
 };
 
 // Fixed text for the codes the Settings screens can meet. Anything unknown falls back to the status text.
@@ -65,7 +65,7 @@ const CODE_TEXT = {
   nothing_to_revoke: 'There is nothing to revoke for this version.',
   state_changed: 'This version changed while you were working. Reload and try again.',
   revoked: 'Access to this version has been revoked.',
-  place_changed: 'That place changed while you were working. Reload and try again.',
+  place_changed: 'That location changed while you were working. Reload and try again.',
   label_in_use: 'This sermon already has a version with that name.',
   source_locked: 'This version’s source can no longer be changed.',
   invalid_layout: 'That layout option is not available.',

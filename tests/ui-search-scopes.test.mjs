@@ -122,9 +122,9 @@ const byAttr = (dom, attr, value) => one(dom.root, e => e.getAttribute(attr) ===
 
 // ---------------------------------------------------------------- scope chips
 
-test('the Search page has four scope chips, Places, Sermons, Note text and Everything, and Everything is the default', () => withFixture(async f => {
+test('the Search page has four scope chips, Locations, Sermons, Note text and Everything, and Everything is the default', () => withFixture(async f => {
   const dom = await mountApp(f, 'owner', { hash: '#/search' });
-  assert.deepEqual(chips(dom).map(e => [e.getAttribute('data-scope'), textOf(e).trim()]), [['places', 'Places'], ['sermons', 'Sermons'], ['note_text', 'Note text'], ['everything', 'Everything']]);
+  assert.deepEqual(chips(dom).map(e => [e.getAttribute('data-scope'), textOf(e).trim()]), [['places', 'Locations'], ['sermons', 'Sermons'], ['note_text', 'Note text'], ['everything', 'Everything']]);
   assert.deepEqual(SCOPES.map(([key]) => key), ['places', 'sermons', 'note_text', 'everything']);
   assert.deepEqual(pressed(dom), ['everything']);
   assert.equal(one(dom.root, e => e.getAttribute('role') === 'group' && e.getAttribute('aria-label') === 'Search in').children.length, 4);
@@ -167,7 +167,7 @@ test('each scope shows only its part: Places lists locations, Sermons sermons, N
   await until(() => all(dom.root, e => e.getAttribute('data-search-location') === ids.place1).length === 1 && settled(dom), 'places');
   assert.equal(resultItems(dom).length, 0, 'Places lists no sermons');
   assert.match(textOf(one(dom.root, e => e.hasClass('result-count'))), /^1 matching location for “harbor”$/);
-  assert.match(textOf(one(dom.root, e => e.hasClass('search-group-empty'))), /5 sermons · 5 preachings/);
+  assert.match(textOf(one(dom.root, e => e.hasClass('search-group-empty'))), /5 sermons\u00a0· 5 preachings/);
   assert.equal(all(dom.root, e => e.tag === 'mark').length, 0);
 
   dom.go('#/search?q=beta&scope=sermons');
@@ -402,9 +402,7 @@ test('the filter is kept through a sort, a tag and a view change, and works in t
   await until(() => sermonRows(dom).length === 5, 'rows');
   type(byAttr(dom, 'id', 'all-sermons-search'), 'a');
   const before = sermonRows(dom).length;
-  const select = byAttr(dom, 'id', 'all-sermons-sort');
-  select.value = 'title';
-  select.dispatch('change');
+  byAttr(dom, 'data-compact-sort', 'title').dispatch('click');
   await until(() => dom.calls.some(call => call.includes('sort=title')) && sermonRows(dom).length === before, 'sorted');
   assert.equal(byAttr(dom, 'id', 'all-sermons-search').value, 'a', 'the words are still in the box after a redraw');
   type(byAttr(dom, 'id', 'all-sermons-search'), 'beta');

@@ -114,15 +114,12 @@ const activeTags = dom => all(dom.root, e => e.hasAttribute('data-active-tag')).
 const chipsNamed = (dom, name) => all(dom.root, e => e.getAttribute('data-tag-chip') === name);
 const byAttr = (dom, attr, value) => one(dom.root, e => e.getAttribute(attr) === value, `missing [${attr}=${value}]`);
 const view = dom => one(dom.root, e => e.hasAttribute('data-mode')).getAttribute('data-mode');
-const pressedGrouping = dom => all(dom.root, e => e.hasAttribute('data-grouping') && e.getAttribute('aria-pressed') === 'true').map(e => e.getAttribute('data-grouping'));
+const pressedGrouping = dom => all(dom.root, e => e.hasAttribute('data-compact-grouping') && e.getAttribute('aria-pressed') === 'true').map(e => e.getAttribute('data-compact-grouping'));
 const ready = (dom, count) => until(() => (view(dom) === 'list' ? rows(dom).length : entries(dom).length) === count && !all(dom.root, e => e.hasClass('state-loading')).length, `${count} rows or entries`);
 const lastCall = (dom, part) => [...dom.calls].reverse().find(call => call.includes(part));
 const account = async (f, actor) => (await f.call('GET', '/api/me', actor)).json.account;
-const chooseSort = async (dom, value) => {
-  const select = byAttr(dom, 'id', 'all-sermons-sort');
-  select.value = value;
-  select.dispatch('change');
-};
+const chooseSort = async (dom, value) => byAttr(dom, 'data-compact-sort', value).dispatch('click');
+const appliedSort = dom => all(dom.root, e => e.hasAttribute('data-compact-sort') && e.getAttribute('aria-pressed') === 'true').map(e => e.getAttribute('data-compact-sort')).join();
 const clickTimeline = async dom => { byAttr(dom, 'data-all-view', 'timeline').dispatch('click'); await until(() => view(dom) === 'timeline', 'timeline mode'); };
 
 // ---------------------------------------------------------------- the list
@@ -159,24 +156,64 @@ test('sort: each column and the Sort control order the rows, a second choice rev
   await order('title', () => header('title').dispatch('click'), [3, 4, 2, 1], 'the same column again reverses');
   assert.match(lastCall(dom, 'all-sermons?'), /sort=title&dir=desc/);
   await order('scripture', () => chooseSort(dom, 'scripture'), [1, 3, 2, 4], 'Scripture: John, Psalm, Romans, none last');
-  await order('scripture', () => byAttr(dom, 'data-action', 'sort-direction').dispatch('click'), [2, 3, 1, 4], 'the direction button reverses, and a sermon with no Scripture is still last');
+  await order('scripture', () => byAttr(dom, 'data-compact-direction', '').dispatch('click'), [2, 3, 1, 4], 'the direction button reverses, and a sermon with no Scripture is still last');
   await order('times_preached', () => header('times_preached').dispatch('click'), [2, 3, 1, 4], 'most preached first, ties by title');
   await order('times_preached', () => header('times_preached').dispatch('click'), [1, 4, 2, 3], 'fewest first');
   await order('created', () => chooseSort(dom, 'created'), [4, 2, 1, 3], 'Date added, newest first');
   await order('last_preached', () => header('last_preached').dispatch('click'), [3, 2, 1, 4], 'a new column starts in its own direction');
   await order('last_preached', () => header('last_preached').dispatch('click'), [1, 2, 3, 4], 'oldest first puts the undated sermon last too');
-  assert.equal(byAttr(dom, 'id', 'all-sermons-sort').value, 'last_preached');
+  assert.equal(appliedSort(dom), 'last_preached');
   assert.equal((await account(f, 'owner')).prefs.allSermonsSort, 'last_preached:asc', 'the sort is saved to the account');
   // The controls show what is applied, after a header click and after the Sort select (they are rebuilt on every change).
   await order('title', () => header('title').dispatch('click'), [1, 2, 4, 3], 'Title again');
-  const selected = () => byAttr(dom, 'id', 'all-sermons-sort');
-  assert.equal(selected().value, 'title', 'the select follows a header click');
-  assert.match(byAttr(dom, 'data-action', 'sort-direction').getAttribute('aria-label'), /^Sorted title, ascending\./);
+  assert.equal(appliedSort(dom), 'title', 'the popover follows a header click');
+  assert.match(byAttr(dom, 'data-compact-direction', '').getAttribute('aria-label'), /^Sorted title, ascending\./);
   await order('title', () => header('title').dispatch('click'), [3, 4, 2, 1], 'Title reversed');
-  assert.match(byAttr(dom, 'data-action', 'sort-direction').getAttribute('aria-label'), /^Sorted title, descending\./, 'the button names the direction that is applied');
+  assert.match(byAttr(dom, 'data-compact-direction', '').getAttribute('aria-label'), /^Sorted title, descending\./, 'the button names the direction that is applied');
   assert.equal(one(dom.root, e => e.tag === 'th' && e.hasAttribute('aria-sort')).getAttribute('aria-sort'), 'descending');
-  await order('scripture', () => chooseSort(dom, 'scripture'), [1, 3, 2, 4], 'Scripture from the select');
-  assert.equal(selected().value, 'scripture', 'the select shows the choice after it re-renders');
+  await order('scripture', () => chooseSort(dom, 'scripture'), [1, 3, 2, 4], 'Scripture from the popover');
+  assert.equal(appliedSort(dom), 'scripture', 'the popover shows the choice after it re-renders');
+}));
+
+test('the phone Sort and filter popover sorts, reverses, groups and includes archived through the same state as the desktop controls, and stays open', () => withFixture(async f => {
+  seed(f);
+  const dom = await mountApp(f, 'owner');
+  await ready(dom, 4);
+  const compactSort = key => byAttr(dom, 'data-compact-sort', key);
+  const details = () => one(dom.root, e => e.hasClass('all-compact-filter'));
+  const open = () => { details().setAttribute('open', ''); details().dispatch('toggle'); };
+  open();
+  assert.equal(compactSort('last_preached').getAttribute('aria-pressed'), 'true', 'the popover shows the applied sort');
+  compactSort('title').dispatch('click');
+  await until(() => lastCall(dom, 'all-sermons?')?.includes('sort=title') && rowTitles(dom).join() === TITLES([1, 2, 4, 3]).join(), 'Title A to Z from the popover');
+  assert.ok(details().hasAttribute('open'), 'the popover stays open after a choice, so several can be made in a row');
+  assert.equal(compactSort('title').getAttribute('aria-pressed'), 'true');
+  assert.match(byAttr(dom, 'data-compact-direction', '').getAttribute('aria-label'), /^Sorted title, ascending\. Reverse the order/);
+  byAttr(dom, 'data-compact-direction', '').dispatch('click');
+  await until(() => rowTitles(dom).join() === TITLES([3, 4, 2, 1]).join(), 'the direction button reverses');
+  assert.match(lastCall(dom, 'all-sermons?'), /sort=title&dir=desc/);
+  byAttr(dom, 'data-compact-direction', '').dispatch('click');
+  await until(() => rowTitles(dom).join() === TITLES([1, 2, 4, 3]).join(), 'the direction button reverses back');
+  compactSort('title').dispatch('click');
+  await until(() => rowTitles(dom).join() === TITLES([3, 4, 2, 1]).join(), 'choosing the applied sort again flips it, as a column header does');
+  compactSort('title').dispatch('click');
+  await until(() => rowTitles(dom).join() === TITLES([1, 2, 4, 3]).join(), 'and flips it back');
+  const archived = byAttr(dom, 'id', 'include-archived');
+  archived.checked = true;
+  archived.dispatch('change');
+  await ready(dom, 5);
+  assert.match(lastCall(dom, 'all-sermons?'), /archived=include/);
+  assert.ok(byAttr(dom, 'id', 'include-archived').hasAttribute('checked'), 'the switch shows the applied state');
+  assert.ok(details().hasAttribute('open'));
+  details().dispatch('keydown', { key: 'Escape' });
+  assert.ok(!details().hasAttribute('open'), 'Escape closes the popover');
+  open();
+  await clickTimeline(dom);
+  assert.equal(all(dom.root, e => e.hasAttribute('data-compact-direction')).length, 0, 'the timeline has no direction to reverse');
+  byAttr(dom, 'data-compact-grouping', 'month').dispatch('click');
+  await until(() => all(dom.root, e => e.hasAttribute('data-grouping-note')).some(note => /^Grouped by month\./.test(textOf(note))), 'the popover groups by month');
+  assert.deepEqual(pressedGrouping(dom), ['month']);
+  assert.equal(byAttr(dom, 'data-compact-grouping', 'month').getAttribute('aria-pressed'), 'true');
 }));
 
 test('a saved sort and view come back on the next load', () => withFixture(async f => {
@@ -324,7 +361,15 @@ test('archived sermons follow the Include archived switch, with and without a ta
 
 // ---------------------------------------------------------------- the timeline
 
-test('the timeline has one entry per preaching, newest first, grouped by the default grouping, with "preached again #N"', () => withFixture(async f => {
+test('repeat preaching labels use English ordinal endings including teens', () => {
+  for (const [number, suffix] of [[2, 'nd'], [3, 'rd'], [5, 'th'], [11, 'th'], [12, 'th'], [13, 'th'], [21, 'st'], [22, 'nd'], [23, 'rd'], [111, 'th']]) {
+    assert.equal(model.preachedAgainText({ repreach: true, preaching_number: number }), `${number}${suffix} time preached`);
+  }
+  assert.equal(model.preachedAgainText({ repreach: false, preaching_number: 1 }), null);
+  for (const bad of [undefined, null, 0, 'x']) assert.equal(model.preachedAgainText({ repreach: true, preaching_number: bad }), null, `no ordinal for ${bad}`);
+});
+
+test('the timeline has one entry per preaching, newest first, grouped by the default grouping, with repeat ordinals', () => withFixture(async f => {
   seed(f);
   const dom = await mountApp(f, 'owner');
   await ready(dom, 4);
@@ -333,10 +378,10 @@ test('the timeline has one entry per preaching, newest first, grouped by the def
   assert.equal(summary(dom), '6 preachings, newest first');
   assert.deepEqual(headings(dom), ['2026', '2025', '2024', '2022', 'Date unknown']);
   const text = entries(dom).map(entryText);
-  assert.match(text[0], /^Feb 1, 2026 · Harbor Chapel Gamma Trust Psalm 23 · Preached again #2 trust$/);
-  assert.match(text[1], /^Jun 1, 2025 · Harbor Chapel Beta Grace Romans 5:20 · Preached again #2 grace$/);
+  assert.match(text[0], /^Feb 1, 2026 · Harbor Chapel Gamma Trust Psalm 23 · 2nd time preached trust$/);
+  assert.match(text[1], /^Jun 1, 2025 · Harbor Chapel Beta Grace Romans 5:20 · 2nd time preached grace$/);
   assert.match(text[2], /^Mar 9, 2025 · Harbor Chapel Alpha Hope Sermon John 3:16 · Original Alpha grace trust$/);
-  assert.doesNotMatch(text[2], /Preached again/, 'the first preaching is not marked');
+  assert.doesNotMatch(text[2], /time preached/, 'the first preaching is not marked');
   assert.match(text[3], /^Jan 7, 2024 · Harbor Chapel Beta Grace Romans 5:20 grace$/);
   assert.match(text[4], /^2022 · Harbor Chapel Gamma Trust Psalm 23 trust$/, 'a year-only date shows the year');
   assert.match(text[5], /^Date unknown · Harbor Chapel Delta Mercy mercy$/, 'an undated preaching comes last');
@@ -354,7 +399,7 @@ test('the timeline honours the tag filter without renumbering, and archived foll
   chipsNamed(dom, 'grace')[0].dispatch('click');
   await ready(dom, 3);
   assert.equal(summary(dom), '3 preachings of sermons with the tag grace, newest first');
-  assert.match(entryText(entries(dom)[0]), /Beta Grace .*Preached again #2/, 'filtering does not renumber');
+  assert.match(entryText(entries(dom)[0]), /Beta Grace .*2nd time preached/, 'filtering does not renumber');
   assert.match(lastCall(dom, 'timeline'), new RegExp('tag_id=' + T(1)));
   const toggle = byAttr(dom, 'id', 'include-archived');
   toggle.checked = true;
@@ -373,10 +418,10 @@ test('a date known only to the year or month gets its own heading under a finer 
   await ready(dom, 4);
   await clickTimeline(dom);
   await ready(dom, 6);
-  byAttr(dom, 'data-grouping', 'month').dispatch('click');
+  byAttr(dom, 'data-compact-grouping', 'month').dispatch('click');
   await until(() => headings(dom).includes('February 2026'), 'month headings');
   assert.deepEqual(headings(dom), ['February 2026', 'June 2025', 'March 2025', 'January 2024', 'Dated to the year only', 'Date unknown']);
-  byAttr(dom, 'data-grouping', 'week').dispatch('click');
+  byAttr(dom, 'data-compact-grouping', 'week').dispatch('click');
   await until(() => headings(dom).includes('Week 5, 2026'), 'week headings');
   assert.deepEqual(headings(dom).slice(0, 4), ['Week 5, 2026', 'Week 22, 2025', 'Week 10, 2025', 'Week 1, 2024']);
 }));
@@ -384,9 +429,8 @@ test('a date known only to the year or month gets its own heading under a finer 
 test('model: a sermon with preachings but no usable date is not "No preachings yet", and the grouping note says whose choice it is', () => {
   assert.equal(model.lastPreachedText({ times_preached: 1, last_preached_on: null, last_date_precision: null }), 'Date unknown');
   assert.equal(model.lastPreachedText({ times_preached: 0, last_preached_on: null, last_date_precision: null }), 'No preachings yet');
-  assert.match(model.groupingNote({ grouping: 'year', total_preachings: 39 }, 'year'), /^Grouped by year, your choice\./, 'a saved choice equal to the default is still a choice');
-  assert.match(model.groupingNote({ grouping: 'week', total_preachings: 201 }, 'default'), /^Grouped by week, the default for 201 preachings\./);
-  assert.match(model.groupingNote({ grouping: 'month', total_preachings: 201 }, 'month'), /^Grouped by month, your choice\./, 'month saved at 201, where the default is week');
+  assert.equal(model.groupingNote({ grouping: 'year', total_preachings: 39 }), 'Grouped by year.');
+  assert.equal(model.groupingNote({ grouping: 'week', total_preachings: 201 }), 'Grouped by week.', 'no "default for N" wording and no count');
 });
 
 test('model: group labels, sections in the order sent, sort choices and the tag sentence', () => {
@@ -424,7 +468,7 @@ test('the default grouping follows the total: 39 by year, 40 and 200 by month, 2
     await clickTimeline(dom);
     await ready(dom, total);
     assert.deepEqual(pressedGrouping(dom), [grouping], `${total} preachings`);
-    assert.match(textOf(one(dom.root, e => e.hasAttribute('data-grouping-note'))), new RegExp(`^Grouped by ${grouping}, the default for ${total} preachings\\.`));
+    assert.match(textOf(one(dom.root, e => e.hasAttribute('data-grouping-note'))), new RegExp(`^Grouped by ${grouping}\\.`));
     assert.match(lastCall(dom, 'timeline'), /grouping=default/);
     assert.equal(all(dom.root, e => e.getAttribute('data-action') === 'use-default-grouping').length, 0, 'nothing to reset while following the default');
     await dom.app.idle();
@@ -442,11 +486,11 @@ test('a saved grouping overrides the default, comes back on the next load, and U
   await ready(dom, 39);
   assert.deepEqual(pressedGrouping(dom), ['year']);
   assert.ok(one(dom.root, e => e.hasAttribute('data-grouping-note')).hasAttribute('data-default'), 'the default note is marked, so a phone can hide it');
-  byAttr(dom, 'data-grouping', 'week').dispatch('click');
+  byAttr(dom, 'data-compact-grouping', 'week').dispatch('click');
   await until(() => pressedGrouping(dom).join() === 'week', 'the choice applies');
   await ready(dom, 39);
   assert.match(lastCall(dom, 'timeline'), /grouping=week/);
-  assert.match(textOf(one(dom.root, e => e.hasAttribute('data-grouping-note'))), /^Grouped by week, your choice\./);
+  assert.match(textOf(one(dom.root, e => e.hasAttribute('data-grouping-note'))), /^Grouped by week\./);
   assert.ok(!one(dom.root, e => e.hasAttribute('data-grouping-note')).hasAttribute('data-default'), 'a saved choice is always shown');
   assert.ok(byAttr(dom, 'data-action', 'use-default-grouping').hasClass('btn-touch'), 'Use default is a 44px target');
   await dom.app.idle();
@@ -472,7 +516,7 @@ test('Reset views in Settings puts the All Sermons choices back', () => withFixt
   byAttr(dom, 'data-sort', 'title').dispatch('click');
   await until(() => rowTitles(dom)[0] === 'Alpha Hope Sermon', 'sorted');
   await clickTimeline(dom);
-  byAttr(dom, 'data-grouping', 'month').dispatch('click');
+  byAttr(dom, 'data-compact-grouping', 'month').dispatch('click');
   await dom.app.idle();
   dom.go('#/settings/layout');
   await until(() => all(dom.root, e => e.getAttribute('data-action') === 'reset-views').length === 1, 'the settings page');
@@ -583,4 +627,7 @@ test('phone and keyboard rules in the style sheets: 16px sort select, no hidden 
   assert.match(browse, /\.sort-controls \.select, html\[data-layout="c"\] \.sort-controls \.select \{ font-size: 16px/, 'Layouts A and C set 14px selects, so the phone rule must reach them');
   assert.match(browse, /\.btn\.icon-toggle, html\[data-layout="c"\] \.btn\.icon-toggle \{ padding: 0; \}/, 'A and C button padding would squeeze the arrow');
   assert.match(app, /\.grouping-note\[data-default\] \{ display: none; \}/, 'the default-grouping note folds away on a phone');
+  assert.match(app, /html\[data-layout\] \.all-compact-panel \.compact-sort-options \.btn\[aria-pressed="true"\] \{[^}]*border-color: var\(--accent-strong\)/, 'the applied sort is visibly marked in every layout');
+  assert.match(app, /\.all-compact-panel \{[^}]*top: calc\(100% \+ 4px\); left: 0;/, 'the button sits at the left, so the panel opens rightwards and stays on screen');
+  assert.match(app, /html\[data-layout\] \.all-sermons \.all-toolbar \.filter-left \{[^}]*min-width: 0/, 'the shared max-content minimum would push the phone toolbar past 390px');
 });

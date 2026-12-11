@@ -580,7 +580,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
         placeLookup = null;
         if (currentRoute().id === id) {
           const survivor = state.places.find(p => p.id === survivorId);
-          toast(survivor ? `That place was merged. Showing “${survivor.display_name}”.` : 'That place was merged.');
+          toast(survivor ? `That location was merged. Showing “${survivor.display_name}”.` : 'That location was merged.');
           redirect(locationHref(survivorId));
         }
       } else if (state.places.some(p => p.id === id)) placeLookup = null;

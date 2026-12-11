@@ -5,18 +5,18 @@ export const FLAG_LABELS = {
   invalid_or_missing_date: 'Date missing or invalid',
   first_day_precision_review: 'Dated the 1st: check precision',
   missing_title: 'No title',
-  missing_place: 'No place',
+  missing_place: 'No location',
   missing_category: 'No category',
   missing_tags: 'No tags',
   undated: 'Undated',
-  venue_alias: 'Place matches an existing alias',
+  venue_alias: 'Location matches an existing alias',
   suspected_duplicate_event: 'Possible duplicate'
 };
 export const flagLabel = flag => FLAG_LABELS[flag] || String(flag).replace(/_/g, ' ');
 
 export const STATUS_LABELS = {
   unreviewed: ['Needs review', 'neutral'],
-  attested: ['Attested', 'warn'],
+  attested: ['Permission confirmed', 'warn'],
   ignored: ['Ignored', 'neutral'],
   approved: ['Approved', 'good'],
   rolled_back: ['Rolled back', 'neutral'],
@@ -26,9 +26,9 @@ export const statusInfo = status => { const [label, tone] = STATUS_LABELS[status
 
 export const MATCH_LABELS = { new: 'New', matched: 'Matched', duplicate: 'Duplicate', error: 'Error' };
 export const MATCH_REASONS = {
-  missing_title: 'Title required', missing_place: 'Place required', invalid_date: 'Date not understood',
-  duplicate_in_file: 'Repeated in this file', unknown_place: 'New place', no_sermon_at_place: 'New sermon at this place',
-  created_by_import: 'Created by import', title_and_place: 'Existing sermon at this place', title_place_date: 'Already preached on this date'
+  missing_title: 'Title required', missing_place: 'Location required', invalid_date: 'Date not understood',
+  duplicate_in_file: 'Repeated in this file', unknown_place: 'New location', no_sermon_at_place: 'New sermon at this location',
+  created_by_import: 'Created by import', title_and_place: 'Existing sermon at this location', title_place_date: 'Already preached on this date'
 };
 
 const parsed = row => row.parse_outcome === 'parsed';
@@ -47,12 +47,12 @@ export function rowActions(row) {
 export const FILTERS = [
   ['all', 'All rows'],
   ['unreviewed', 'Needs review'],
-  ['attested', 'Attested'],
+  ['attested', 'Permission confirmed'],
   ['flagged', 'Flagged'],
   ['invalid', 'Could not be read'],
   ['approved', 'Approved'],
   ['ignored', 'Ignored'],
-  ['blocked', 'Rolled back or blocked']
+  ['blocked', 'Blocked']
 ];
 
 export function filterRows(rows, filter) {

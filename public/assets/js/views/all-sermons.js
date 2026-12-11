@@ -106,32 +106,43 @@ function toolbar(ctx, data, filterBar) {
     ...VIEWS.map(([view, label, icon]) => h('button', {
       type: 'button', 'data-all-view': view, 'aria-pressed': String(state.view === view), 'aria-label': label, title: label,
       onclick: () => ctx.setView(view)
-    }, lineIcon(icon, 18), h('span', { class: 'view-label' }, label))));
+    }, lineIcon(icon, 20))));
 
-  let order;
-  if (state.view === 'list') {
-    const sortSelect = h('select', {
-      id: 'all-sermons-sort', class: 'select', 'aria-label': 'Sort sermons', 'data-focus-key': 'all-sermons-sort',
-      onchange: event => ctx.setSort(nextSort({ sort: '', dir: '' }, event.target.value))
-    }, ...LIST_SORTS.map(([value, label]) => h('option', { value, selected: state.sort === value }, label)));
-    sortSelect.value = state.sort;
-    const descending = state.dir === 'desc';
-    order = h('div', { class: 'sort-controls' }, sortSelect,
-      h('button', {
-        type: 'button', class: 'btn icon-toggle', id: 'all-sermons-dir', 'data-action': 'sort-direction', 'data-focus-key': 'all-sermons-dir',
-        'aria-label': `Sorted ${SORT_LABELS[state.sort].toLowerCase()}, ${descending ? 'descending' : 'ascending'}. Reverse the order`,
-        title: descending ? 'Descending: choose to reverse' : 'Ascending: choose to reverse',
-        onclick: () => ctx.setSort({ sort: state.sort, dir: descending ? 'asc' : 'desc' })
-      }, lineIcon(descending ? 'arrowDown' : 'arrowUp', 18)));
-  } else {
-    const applied = data?.grouping ?? (state.grouping === 'default' ? null : state.grouping);
-    order = h('div', { class: 'segmented grouping-switch', role: 'group', 'aria-label': 'Group preachings by' },
-      ...GROUPINGS.map(([grouping, label]) => h('button', {
-        type: 'button', 'data-grouping': grouping, 'aria-pressed': String(applied === grouping), onclick: () => ctx.setGrouping(grouping)
+  // The popover is rebuilt with the page on every choice, so its open state is kept in the All Sermons state and
+  // each control carries a focus key ("sort-" keys are put back by the loader when focus falls to the page).
+  const compactSort = state.view === 'list'
+    ? h('div', { class: 'compact-sort-options', role: 'group', 'aria-label': 'Sort sermons' },
+      ...LIST_SORTS.map(([value, label]) => h('button', {
+        type: 'button', class: 'btn', 'data-compact-sort': value, 'data-focus-key': `sort-compact-${value}`, 'aria-label': `Sort by ${label}`, 'aria-pressed': String(state.sort === value),
+        onclick: () => ctx.setSort(nextSort({ sort: state.sort, dir: state.dir }, value))
+      }, label)))
+    : h('div', { class: 'compact-sort-options', role: 'group', 'aria-label': 'Group preachings by' },
+      ...GROUPINGS.map(([value, label]) => h('button', {
+        type: 'button', class: 'btn', 'data-compact-grouping': value, 'data-focus-key': `sort-compact-grouping-${value}`,
+        'aria-pressed': String((data?.grouping ?? state.grouping) === value), onclick: () => ctx.setGrouping(value)
       }, label)));
-  }
-  return h('div', { class: 'all-toolbar' }, filterBar, viewSwitch, order,
-    archivedSwitch({ checked: ctx.includeArchived, onChange: on => ctx.setIncludeArchived(on) }));
+  const reverse = state.view === 'list'
+    ? h('button', {
+      type: 'button', class: 'btn', 'data-compact-direction': '', 'data-focus-key': 'sort-compact-direction',
+      'aria-label': `Sorted ${SORT_LABELS[state.sort].toLowerCase()}, ${state.dir === 'desc' ? 'descending' : 'ascending'}. Reverse the order`,
+      onclick: () => ctx.setSort({ sort: state.sort, dir: state.dir === 'desc' ? 'asc' : 'desc' })
+    }, 'Reverse order')
+    : null;
+  const summary = h('summary', { class: 'btn', 'data-action': 'sort-filter' }, 'Sort and filter');
+  const compact = h('details', {
+    class: 'all-compact-filter', open: state.compactOpen ? '' : null,
+    ontoggle: event => { state.compactOpen = event.target.hasAttribute('open'); },
+    onkeydown: event => {
+      if (event.key !== 'Escape' || !compact.hasAttribute('open')) return;
+      compact.removeAttribute('open');
+      state.compactOpen = false;
+      summary.focus();
+    }
+  },
+  summary,
+  h('div', { class: 'all-compact-panel' }, compactSort, reverse,
+    archivedSwitch({ checked: ctx.includeArchived, onChange: on => ctx.setIncludeArchived(on) })));
+  return h('div', { class: 'all-toolbar' }, filterBar, viewSwitch, compact);
 }
 
 /** The tags being filtered on, each with a way to take it off. With none, a line that says how to start. */
@@ -215,7 +226,7 @@ function quickFilter(ctx, refresh) {
   return {
     input,
     bar: h('div', { class: 'filter-left' },
-      h('div', { class: 'search-input-wrap filter-search' }, h('label', { class: 'sr-only', for: 'all-sermons-search' }, FILTER_LABEL), lineIcon('search', 16), input, mode))
+      h('div', { class: 'search-input-wrap filter-search' }, h('label', { class: 'sr-only', for: 'all-sermons-search' }, FILTER_LABEL), lineIcon('search', 16), input), mode)
   };
 }
 
@@ -230,7 +241,7 @@ export function allSermonsPage(ctx) {
   const active = new Set(state.tags.map(tag => tag.id));
   const summary = data ? (state.view === 'list' ? listSummary(data, state.tags) : timelineSummary(data, state.tags)) : ctx.answer.phase === 'failed' ? '' : 'Loading\u2026';
   const note = data && state.view === 'timeline'
-    ? h('p', { class: 'grouping-note', 'data-grouping-note': '', 'data-default': state.grouping === 'default' ? '' : null }, groupingNote(data, state.grouping),
+    ? h('p', { class: 'grouping-note', 'data-grouping-note': '', 'data-default': state.grouping === 'default' ? '' : null }, groupingNote(data),
       state.grouping !== 'default' ? [' ', h('button', { type: 'button', class: 'btn btn-quiet btn-sm btn-touch', 'data-action': 'use-default-grouping', onclick: () => ctx.setGrouping('default') }, 'Use default')] : null)
     : null;
 

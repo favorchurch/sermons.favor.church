@@ -119,7 +119,7 @@ function inviteRow(invite, ctx, { links, resend, revoke }) {
   const needsLink = invite.email_status !== 'sent' && !issued;
   const sent = [
     `Invited by ${invite.invited_by}`,
-    `Sent ${plural(invite.send_count || 0, 'time')}`,
+    `Invited ${plural(invite.send_count || 0, 'time')}`,
     invite.last_sent_at ? `Last sent ${formatStamp(invite.last_sent_at)}` : null,
     invite.expired ? 'Expired' : `Expires ${expiryDay(invite.expires_at)}`
   ].filter(Boolean);
@@ -131,7 +131,7 @@ function inviteRow(invite, ctx, { links, resend, revoke }) {
         h('span', { class: `pill pill-${info.tone}`, 'data-invite-email-status': '' }, info.label),
         invite.expired ? h('span', { class: 'pill pill-warn', 'data-invite-expired-pill': '' }, 'Expired') : null),
       h('p', { class: 'muted invite-meta' }, sent.join(' · ')),
-      invite.expired ? h('p', { class: 'hint' }, 'Resend to start a new 7 days.') : null),
+      invite.expired ? h('p', { class: 'hint' }, 'Resend to give them 7 more days.') : null),
     invite.can_manage
       ? h('div', { class: 'row-actions invite-actions' }, resendButton, revokeButton, status)
       : h('p', { class: 'hint' }, 'Only an Owner can resend or revoke an invitation for an Admin.'),

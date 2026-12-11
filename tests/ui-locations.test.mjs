@@ -133,6 +133,8 @@ test('the preview data has a sermon preached at three locations with different v
   const db = new DatabaseMock();
   try {
     seedPreviewData(db);
+    const failedPdf = db.query("SELECT label, indexing_state FROM sermon_versions WHERE id = ?", ['e1000000-0000-4000-8000-000000000103'])[0];
+    assert.deepEqual([failedPdf.label, failedPdf.indexing_state], ['PDF notes', 'failed'], 'the retry fixture uses a neutral version label');
     const grace = PREVIEW_SURVIVOR_SERMON_ID;
     const events = db.query('SELECT place_id, version_id FROM preaching_events WHERE sermon_id = ?', [grace]);
     assert.equal(new Set(events.map(e => e.place_id)).size, 3, 'three locations');

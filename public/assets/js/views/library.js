@@ -275,7 +275,7 @@ export function libraryPage(ctx) {
   const resultsActions = h('div', { class: 'results-actions' });
   const selectsHost = h('div', { class: 'filter-selects' });
   const rightHost = h('div', { class: 'filter-right' });
-  const placesHost = h('div', { class: 'filter-places', role: 'group', 'aria-label': 'Filter by place' });
+  const placesHost = h('div', { class: 'filter-places', role: 'group', 'aria-label': 'Filter by location' });
 
   const sheetTitleId = 'library-filter-sheet-title';
   const sheetSlot = (label, forId) => {

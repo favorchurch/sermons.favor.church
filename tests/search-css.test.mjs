@@ -146,11 +146,11 @@ const KINDS = {
   'error retry button': ['div.search-results', 'div.inline-error', 'button.btn'],
   'sermon title': ['div.search-results', 'section.result-group.location-search-group', 'div.search-group-body', 'div.search-subgroup', 'ul.result-list', 'li.result-item', 'a.result-title'],
   'sermon details': ['div.search-results', 'section.result-group.location-search-group', 'div.search-group-body', 'div.search-subgroup', 'ul.result-list', 'li.result-item', 'p.muted'],
-  'occurrence link': ['div.search-results', 'section.result-group.location-search-group', 'div.search-group-body', 'div.search-subgroup', 'ul.result-list', 'li.result-item', 'ul.occurrence-list', 'li.occurrence-item', 'a.occurrence-link'],
-  'occurrence dates': ['div.search-results', 'section.result-group.location-search-group', 'div.search-group-body', 'div.search-subgroup', 'ul.result-list', 'li.result-item', 'ul.occurrence-list', 'li.occurrence-item', 'span.muted'],
+  'occurrence link': ['div.search-results', 'section.result-group.location-search-group', 'div.search-group-body', 'div.search-subgroup', 'ul.result-list', 'li.result-item', 'ul.occurrence-list', 'li.occurrence-item', 'span.occurrence-text', 'a.occurrence-link'],
+  'occurrence dates': ['div.search-results', 'section.result-group.location-search-group', 'div.search-group-body', 'div.search-subgroup', 'ul.result-list', 'li.result-item', 'ul.occurrence-list', 'li.occurrence-item', 'span.occurrence-text', 'span.muted'],
   'notes pill': ['div.search-results', 'section.result-group.location-search-group', 'div.search-group-body', 'div.search-subgroup', 'ul.result-list', 'li.result-item', 'p.result-meta', 'span.pill.pill-good'],
-  'notes version': ['div.search-results', 'section.result-group.location-search-group', 'div.search-group-body', 'div.search-subgroup', 'ul.result-list', 'li.result-item', 'p.result-meta', 'strong'],
-  'notes source': ['div.search-results', 'section.result-group.location-search-group', 'div.search-group-body', 'div.search-subgroup', 'ul.result-list', 'li.result-item', 'p.result-meta', 'span.muted'],
+  'notes version': ['div.search-results', 'section.result-group.location-search-group', 'div.search-group-body', 'div.search-subgroup', 'ul.result-list', 'li.result-item', 'p.result-meta', 'span.result-meta-text', 'strong'],
+  'notes source': ['div.search-results', 'section.result-group.location-search-group', 'div.search-group-body', 'div.search-subgroup', 'ul.result-list', 'li.result-item', 'p.result-meta', 'span.result-meta-text', 'span.muted'],
   excerpt: ['div.search-results', 'section.result-group.location-search-group', 'div.search-group-body', 'div.search-subgroup', 'ul.result-list', 'li.result-item', 'p.excerpt'],
   'excerpt match': ['div.search-results', 'section.result-group.location-search-group', 'div.search-group-body', 'div.search-subgroup', 'ul.result-list', 'li.result-item', 'p.excerpt', 'mark']
 };

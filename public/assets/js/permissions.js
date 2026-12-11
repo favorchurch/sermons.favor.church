@@ -30,7 +30,7 @@ export function canManageMember(actor, existing) {
 
 export const ROLE_ABILITIES = [
   ['View, search and download', ['owner', 'admin', 'editor', 'viewer']],
-  ['Add and edit sermons, places and PDFs', ['owner', 'admin', 'editor']],
+  ['Add and edit sermons, locations and PDFs', ['owner', 'admin', 'editor']],
   ['Delete sermons and restore them from Trash', ['owner', 'admin', 'editor']],
   ['Invite people and change roles', ['owner', 'admin']],
   ['Review imports', ['owner', 'admin', 'editor']],

@@ -17,7 +17,7 @@ export const VIEWS = ['covers', 'rows', 'table'];
 export const VIEW_LABELS = { covers: 'Covers', rows: 'Quick rows', table: 'Table' };
 const UUID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 // The Search page's scope chips, in the order they show. Each name is also the `scope` the page sends to GET /search.
-export const SCOPES = [['places', 'Places'], ['sermons', 'Sermons'], ['note_text', 'Note text'], ['everything', 'Everything']];
+export const SCOPES = [['places', 'Locations'], ['sermons', 'Sermons'], ['note_text', 'Note text'], ['everything', 'Everything']];
 // Names from before the four scopes: Bible verses answers as Sermons and Inside notes as Note text.
 export const LEGACY_SCOPES = { bible: 'sermons', notes: 'note_text' };
 export const SETTINGS_SECTIONS = [

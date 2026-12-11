@@ -145,7 +145,7 @@ test('people: when the email was sent no link or code is shown, and the row says
     // Resend emails again and still shows nothing to copy.
     byAction(row, 'resend')[0].dispatch('click');
     await until(() => sentMail.length === 2, 'second email');
-    await until(() => /Sent 2 times/.test(textOf(rowFor(dom, 'guest@favor.church'))), 'send count');
+    await until(() => /Invited 2 times/.test(textOf(rowFor(dom, 'guest@favor.church'))), 'send count');
     assert.equal(all(dom.root, e => e.hasAttribute('data-invite-link')).length, 0);
     assert.match(textOf(dom.toast), /again/);
   });
@@ -159,7 +159,7 @@ test('people: Resend replaces the shown link and code, and the old ones stop wor
     let row = rowFor(dom, 'outsider@example.test');
     const oldCode = valueOf(row, 'copy-code'), oldLink = valueOf(row, 'copy-link');
     byAction(row, 'resend')[0].dispatch('click');
-    await until(() => /Sent 2 times/.test(textOf(rowFor(dom, 'outsider@example.test'))), 'resent');
+    await until(() => /Invited 2 times/.test(textOf(rowFor(dom, 'outsider@example.test'))), 'resent');
     row = rowFor(dom, 'outsider@example.test');
     const newCode = valueOf(row, 'copy-code');
     assert.notEqual(newCode, oldCode);
@@ -217,7 +217,7 @@ test('people: the 429 invite_limit_reached message is shown on a new invitation 
     const row = rowFor(dom, 'outsider@example.test');
     // 19 sends so far: the resend is the 20th and goes through; the next one is refused.
     byAction(row, 'resend')[0].dispatch('click');
-    await until(() => /Sent 2 times/.test(textOf(rowFor(dom, 'outsider@example.test'))), 'the 20th send');
+    await until(() => /Invited 2 times/.test(textOf(rowFor(dom, 'outsider@example.test'))), 'the 20th send');
     const after = valueOf(rowFor(dom, 'outsider@example.test'), 'copy-code');
     assert.notEqual(after, before);
     byAction(rowFor(dom, 'outsider@example.test'), 'resend')[0].dispatch('click');
@@ -229,7 +229,7 @@ test('people: the 429 invite_limit_reached message is shown on a new invitation 
     assert.ok(failed.children.indexOf(errorNode) < failed.children.findIndex(c => c.hasAttribute?.('data-invite-link')), 'the message sits above the link panel, next to the buttons');
     assert.equal(valueOf(failed, 'copy-code'), after, 'the link from the last good send is still shown');
     assert.ok([...byAction(failed, 'resend'), ...byAction(failed, 'revoke-invite')].length === 2 && [...byAction(failed, 'resend'), ...byAction(failed, 'revoke-invite')].every(b => !b.hasAttribute('disabled')), 'both buttons come back');
-    assert.match(textOf(failed), /Sent 2 times/, 'a refused resend does not count');
+    assert.match(textOf(failed), /Invited 2 times/, 'a refused resend does not count');
     // A new invitation is refused the same way, inside its dialog.
     byAction(dom.root, 'invite')[0].dispatch('click');
     const dialog = openDialog(dom);
@@ -250,8 +250,8 @@ test('people: a pending row from an earlier visit shows its status and expiry, a
     assert.equal(row.getAttribute('data-invite-expired'), 'true');
     assert.equal(all(row, e => e.hasAttribute('data-invite-expired-pill')).length, 1);
     assert.match(textOf(row), /Invited by owner/);
-    assert.match(textOf(row), /Sent 1 time\b/);
-    assert.match(textOf(row), /Resend to start a new 7 days/);
+    assert.match(textOf(row), /Invited 1 time\b/);
+    assert.match(textOf(row), /Resend to give them 7 more days/);
     assert.equal(all(row, e => e.hasAttribute('data-invite-link')).length, 0, 'the list never carries a token, so there is no link to show');
     byAction(row, 'resend')[0].dispatch('click');
     await until(() => rowFor(dom, 'old@example.test').getAttribute('data-invite-expired') === null, 'no longer expired');

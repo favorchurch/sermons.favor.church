@@ -7,6 +7,7 @@ import { handleRequest } from '../src/auth/app.ts';
 import { sha256, SESSION_COOKIE, canManageMember as serverCanManage, canInvite as serverCanInvite } from '../src/auth/security.ts';
 import { indexVersion } from '../src/search/index.ts';
 import { fixture, ids, origin, ROLES } from './helpers/library-fixture.mjs';
+import { PREVIEW_GUEST_NOTES } from '../scripts/theme-preview-data.mjs';
 
 const root = new URL('../', import.meta.url).pathname;
 const J = path => `${root}public/assets/js/${path}`;
@@ -226,6 +227,16 @@ test('highlightParts splits text on ranges, merges overlaps and drops bad ranges
 const ready = data => ({ phase: 'ready', data });
 const refQuery = { kind: 'reference', label: 'John 3:16' };
 
+test('P9: "No location" is not counted as a location in the search count', () => {
+  const textQuery = { kind: 'text' };
+  const placed = { place_id: 'p1', place_name: 'Harbor Chapel', preached_on: '2026-01-01', date_precision: 'exact' };
+  const count = sermonMatches => shapeSearch({ scope: 'everything', quick: ready({ query: textQuery, sermonMatches, limit: 50 }), deep: ready({ query: textQuery, notesMatches: [], limit: 50 }), q: 'grace' }).summary;
+  assert.equal(count([{ sermon_id: 's1', occasions: [placed] }, { sermon_id: 's2', occasions: [] }]), '2 sermons in 1 location and 1 with no location for “grace”');
+  assert.equal(count([{ sermon_id: 's1', occasions: [placed] }, { sermon_id: 's2', occasions: [] }, { sermon_id: 's3', occasions: [] }]), '3 sermons in 1 location and 2 with no location for “grace”');
+  assert.equal(count([{ sermon_id: 's2', occasions: [] }]), '1 sermon with no location for “grace”');
+  assert.equal(count([{ sermon_id: 's1', occasions: [placed] }]), '1 sermon in 1 location for “grace”', 'with every sermon placed the line is unchanged');
+});
+
 test('F26: the search count words what the cards show, so one sermon under three locations is "1 sermon in 3 locations"', () => {
   const occasions = ['p1', 'p2', 'p3'].map((id, i) => ({ place_id: id, place_name: `Place ${i + 1}`, preached_on: '2026-01-0' + (i + 1), date_precision: 'exact' }));
   const textQuery = { kind: 'text' };
@@ -259,7 +270,7 @@ test('scope decides which result groups are shown, and each stage counts only wh
   for (const scope of ['places', 'sermons', 'note_text']) assert.deepEqual(stagesFor(scope), { quick: false, deep: true }, `${scope} needs one request`);
   const everything = shapeSearch({ scope: 'everything', quick, deep, q: 'John 3:16' });
   assert.deepEqual([everything.showSermons, everything.sermons.length, everything.notes.length, everything.pending], [true, 2, 1, false]);
-  assert.equal(everything.summary, '3 sermons in 1 location for Bible reference John 3:16');
+  assert.equal(everything.summary, '3 sermons with no location for Bible reference John 3:16');
   // Sermons reads its list from its own (deep) answer, and a reference still finds the passage matches there.
   const sermons = shapeSearch({ scope: 'sermons', quick: null, deep, q: 'John 3:16' });
   assert.deepEqual([sermons.showSermons, sermons.sermons.length, sermons.notes.length, sermons.reference], [true, 2, 0, true]);
@@ -267,10 +278,10 @@ test('scope decides which result groups are shown, and each stage counts only wh
   assert.deepEqual([inside.showSermons, inside.sermons.length, inside.notes.length, inside.reference], [false, 0, 1, true], 'Note text shows only the notes group');
   // Quick landed, deep still pending: the count is what is shown so far.
   const early = shapeSearch({ scope: 'everything', quick, deep: { phase: 'loading' }, q: 'John 3:16' });
-  assert.deepEqual([early.sermons.length, early.notes.length, early.pending, early.summary], [2, 0, true, '2 sermons in 1 location so far for Bible reference John 3:16']);
+  assert.deepEqual([early.sermons.length, early.notes.length, early.pending, early.summary], [2, 0, true, '2 sermons with no location so far for Bible reference John 3:16']);
   // A failed stage shows nothing and is not "pending", and the other stage still counts.
   const failed = shapeSearch({ scope: 'everything', quick: { phase: 'failed', error: new ApiError(503) }, deep, q: 'x' });
-  assert.deepEqual([failed.sermons.length, failed.notes.length, failed.pending, failed.summary], [0, 1, false, '1 sermon in 1 location for Bible reference John 3:16']);
+  assert.deepEqual([failed.sermons.length, failed.notes.length, failed.pending, failed.summary], [0, 1, false, '1 sermon with no location for Bible reference John 3:16']);
   // A scope that did not ask for quick is not waiting for it.
   assert.equal(shapeSearch({ scope: 'note_text', quick: null, deep }).pending, false);
   assert.equal(shapeSearch({ scope: 'sermons', quick: null, deep: { phase: 'loading' } }).pending, true);
@@ -377,7 +388,7 @@ test('new error messages are fixed text, and a PDF is pre-checked locally', () =
   assert.match(describeError(new ApiError(413, 'too_large')), /size limit/);
   assert.match(describeError(new ApiError(409, 'pdf_already_uploaded')), /already has a file/);
   assert.match(describeError(new ApiError(400, 'invalid_request', 'q')), /Check the search/);
-  assert.match(describeError(new ApiError(400, 'invalid_request', 'target_place_id')), /place to merge into/);
+  assert.match(describeError(new ApiError(400, 'invalid_request', 'target_place_id')), /location to merge into/);
   assert.ok(!describeError(new ApiError(409, '<script>')).includes('<'));
   assert.equal(pdfProblem(null), 'Choose a PDF file first.');
   assert.equal(pdfProblem({ name: 'a.pdf', type: 'application/pdf', size: 10 }), null);
@@ -497,7 +508,9 @@ test('the Search nav link opens the search page and submits normalized queries',
   await withLibrary(async f => {
     const dom = await mountApp(f, 'viewer');
     const searchNav = one(dom.header, e => e.tag === 'a' && e.getAttribute('href') === '#/search');
+    dom.document.documentElement = { getAttribute: () => 'a' };
     dom.go(searchNav.getAttribute('href'));
+    assert.equal(textOf(one(dom.root, e => e.hasClass('search-sub'))), 'Find locations, sermons by title, Scripture or tag, or words inside your notes.');
     const form = one(dom.root, e => e.tag === 'form');
     const input = one(form, e => e.getAttribute('id') === 'search-q');
     input.value = '  John   3:16 ';
@@ -524,6 +537,8 @@ test('search groups by location and separates Sermon metadata from Found in note
     const noLoc = locationGroup(dom.root, 'none');
     assert.match(textOf(harbor), /Harbor Chapel/);
     assert.match(textOf(noLoc), /No location/);
+    assert.equal(all(noLoc, e => e.tag === 'a' && textOf(e) === 'Open location').length, 0, 'the No location group has no Open location link');
+    assert.equal(all(harbor, e => e.tag === 'a' && textOf(e) === 'Open location').length, 1, 'real locations keep their link');
 
     const passages = sermonItems(dom.root);
     const notes = noteItems(dom.root);
@@ -549,11 +564,11 @@ test('search groups by location and separates Sermon metadata from Found in note
     assert.match(textOf(notes[0]), /Alpha Hope Sermon/);
     assert.match(textOf(notes[0]), /Original Alpha/);
     assert.match(textOf(notes[0]), /Google Doc/);
-    assert.match(textOf(notes[0]), /2 matches/);
+    assert.match(textOf(notes[0]), /2\u00a0matches/, 'a count keeps its words together');
     const marks = all(notes[0], e => e.tag === 'mark').map(textOf);
     assert.ok(marks.length >= 1 && marks.every(m => /John 3:16|Jn 3:16/.test(m)), `marks: ${marks}`);
     assert.match(textOf(one(notes[0], e => e.hasClass('excerpt'))), /God so loved the world/);
-    assert.match(textOf(dom.root), /2 sermons in 2 locations for Bible reference John 3:16/);
+    assert.match(textOf(dom.root), /2 sermons in 1 location and 1 with no location for Bible reference John 3:16/);
 
     // Context-specific links preserve location and search return parameters.
     const noteLink = one(notes[0], e => e.tag === 'a' && e.hasAttribute('data-notes-link')).getAttribute('href');
@@ -563,7 +578,7 @@ test('search groups by location and separates Sermon metadata from Found in note
     assert.match(noteLink, /from=search/);
     assert.match(noteLink, /sq=John\+3%3A16/);
     // Location + date list is shown on the hit.
-    assert.match(textOf(one(harbor, e => e.hasClass('occurrence-list'))), /Harbor Chapel.*Mar 9, 2025/);
+    assert.match(textOf(one(harbor, e => e.hasClass('occurrence-list'))), /Harbor Chapel.*Mar\u00a09,\u00a02025/);
   });
 });
 
@@ -576,7 +591,7 @@ test('scopes: each chip sends its own scope to GET /search and shows only its pa
     assert.match(textOf(dom.root), /Found in notes/);
     assert.ok(!textOf(dom.root).includes('Sermon metadata'));
     const chips = () => all(dom.root, e => e.getAttribute('data-scope')).map(e => [e.getAttribute('data-scope'), textOf(e), e.getAttribute('aria-pressed')]);
-    assert.deepEqual(chips(), [['places', 'Places', 'false'], ['sermons', 'Sermons', 'false'], ['note_text', 'Note text', 'true'], ['everything', 'Everything', 'false']]);
+    assert.deepEqual(chips(), [['places', 'Locations', 'false'], ['sermons', 'Sermons', 'false'], ['note_text', 'Note text', 'true'], ['everything', 'Everything', 'false']]);
     const searches = () => dom.calls.filter(c => c.includes('/search?'));
     const quickCalls = () => dom.calls.filter(c => c.includes('/search/quick?')).length;
     assert.equal(searches().length, 1);
@@ -651,7 +666,7 @@ test('search handles no query, no results, archived sermons, and server errors',
     dom.go('#/search?q=Psalm%20107&scope=everything');
     await until(() => /0 results/.test(textOf(dom.root)), 'archived excluded');
     dom.go('#/search?q=Psalm%20107&scope=everything&archived=1');
-    await until(() => /1 sermon in 1 location for/.test(textOf(dom.root)), 'archived included');
+    await until(() => /1 sermon with no location for/.test(textOf(dom.root)), 'archived included');
     assert.equal(all(dom.root, e => e.getAttribute('id') === 'search-archived')[0].hasAttribute('checked'), true);
 
     // Ticking the box and searching asks for archived sermons too.
@@ -693,6 +708,11 @@ test('searching again with the same text runs the search again', async () => {
   });
 });
 
+test('the sign-off search fixture uses plain prose while keeping a match', () => {
+  assert.match(PREVIEW_GUEST_NOTES, /grace is enough/);
+  assert.doesNotMatch(PREVIEW_GUEST_NOTES, /[<>]/);
+});
+
 test('search results never inject note text as markup', async () => {
   await withFixture(async f => {
     consent(f.db, ids.version1);
@@ -716,7 +736,7 @@ test('Find in notes lists matched, not in notes and not searchable versions', as
     const byLabel = Object.fromEntries(all(dom.root, e => e.hasClass('version-result')).map(li => [textOf(one(li, e => e.tag === 'strong')), li]));
     assert.equal(byLabel['Original Alpha'].getAttribute('data-status'), 'matched');
     assert.match(textOf(byLabel['Original Alpha']), /Found in notes/);
-    assert.match(textOf(byLabel['Original Alpha']), /2 matches/);
+    assert.match(textOf(byLabel['Original Alpha']), /2\u00a0matches/);
     assert.ok(all(byLabel['Original Alpha'], e => e.tag === 'mark').length >= 1);
     assert.equal(byLabel['Indexed miss'].getAttribute('data-status'), 'not_in_notes');
     assert.match(textOf(byLabel['Indexed miss']), /notes do not contain it/);
@@ -807,7 +827,7 @@ test('Workspace section shows the workspace, the role, and what each role can do
     const rows = all(dom.root, e => e.tag === 'tr' && e.parent.tag === 'tbody').map(tr => all(tr, e => e.tag === 'th' || e.tag === 'td').map(textOf));
     assert.deepEqual(rows, [
       ['View, search and download', 'Yes', 'Yes', 'Yes', 'Yes'],
-      ['Add and edit sermons, places and PDFs', 'Yes', 'Yes', 'Yes', '—'],
+      ['Add and edit sermons, locations and PDFs', 'Yes', 'Yes', 'Yes', '—'],
       ['Delete sermons and restore them from Trash', 'Yes', 'Yes', 'Yes', '—'],
       ['Invite people and change roles', 'Yes', 'Yes', '—', '—'],
       ['Review imports', 'Yes', 'Yes', 'Yes', '—'],
@@ -1150,7 +1170,7 @@ test('import review: upload, summary counts and a row table with flags', async (
     assert.match(textOf(dom.root), /Choose a CSV file first/);
     chooseFile(dom, e => e.getAttribute('id') === 'import-file', csvFile('not,the,right\nfile'));
     byAction(dom.root, 'stage')[0].dispatch('click');
-    await until(() => /could not be staged\. Check its size and column headers/.test(textOf(dom.root)), 'bad csv message');
+    await until(() => /could not be uploaded\. Check its size and column headers/.test(textOf(dom.root)), 'bad csv message');
     assert.equal(f.db.query('SELECT COUNT(*) AS n FROM import_review_batches')[0].n, 0);
 
     chooseFile(dom, e => e.getAttribute('id') === 'import-file', csvFile());
@@ -1177,7 +1197,7 @@ test('import review: upload, summary counts and a row table with flags', async (
     byAction(dom.root, 'stage')[0].dispatch('click');
     await until(() => dom.hash() === `#/settings/import?batch=${batch}`, 'same batch');
     assert.equal(f.db.query('SELECT COUNT(*) AS n FROM import_review_batches')[0].n, 1);
-    assert.match(textOf(dom.toast), /already staged/);
+    assert.match(textOf(dom.toast), /already uploaded/);
   });
 });
 
@@ -1188,7 +1208,7 @@ test('import review: attest needs confirmation, approve is separate, ignore and 
     assert.equal(byAction(first, 'approve').length, 0, 'cannot approve before attesting');
     byAction(first, 'attest')[0].dispatch('click');
     let dialog = openDialog(dom);
-    assert.match(textOf(dialog), /you confirm that you have permission to import/);
+    assert.match(textOf(dialog), /Confirm that you have permission to import/);
     assert.match(textOf(dialog), /Nothing is created yet/);
     assert.equal(textOf(dom.document.activeElement), 'Cancel');
     assert.equal(rowStatus(f, 5), 'unreviewed', 'opening the dialog changes nothing');
@@ -1200,11 +1220,11 @@ test('import review: attest needs confirmation, approve is separate, ignore and 
     one(dialog, e => e.tag === 'form').dispatch('submit');
     await until(() => rowStatus(f, 5) === 'attested' && noDialog(dom), 'attested');
     await until(() => byAction(importRow(dom, 5), 'approve').length === 1, 'approve offered');
-    assert.match(textOf(importRow(dom, 5)), /Attested/);
+    assert.match(textOf(importRow(dom, 5)), /Permission confirmed/);
     assert.equal(f.db.query("SELECT COUNT(*) AS n FROM sermons WHERE title='A New Beginning, Again'")[0].n, 0, 'attesting alone creates nothing');
-    assert.match(textOf(one(dom.root, e => e.getAttribute('data-count') === 'attested')), /Attested: 1/);
+    assert.match(textOf(one(dom.root, e => e.getAttribute('data-count') === 'attested')), /Permission confirmed: 1/);
     assert.equal(dom.document.activeElement, one(dom.root, e => e.hasClass('review-status')), 'focus moves to the status line');
-    assert.match(textOf(dom.root), /1 row attested/);
+    assert.match(textOf(dom.root), /Permission confirmed for 1 row/);
 
     byAction(importRow(dom, 5), 'approve')[0].dispatch('click');
     await until(() => rowStatus(f, 5) === 'approved', 'approved');
@@ -1273,12 +1293,12 @@ test('import review: bulk attest and approve, filters, and unreadable rows', asy
       box.checked = true;
       box.dispatch('change');
     }
-    assert.match(textOf(bulkAttest()), /Attest selected \(2\)/);
+    assert.match(textOf(bulkAttest()), /Confirm permission \(2\)/);
     assert.match(textOf(dom.root), /2 rows selected/);
     assert.ok(!bulkAttest().hasAttribute('disabled'));
     bulkAttest().dispatch('click');
     const dialog = openDialog(dom);
-    assert.match(textOf(dialog), /Attest 2 rows\?/);
+    assert.match(textOf(dialog), /Confirm permission for 2 rows\?/);
     one(dialog, e => e.tag === 'form').dispatch('submit');
     await until(() => parsedRows.slice(0, 2).every(n => rowStatus(f, n) === 'attested') && noDialog(dom), 'two attested');
     assert.equal(rowStatus(f, parsedRows[2]), 'unreviewed');
@@ -1289,7 +1309,7 @@ test('import review: bulk attest and approve, filters, and unreadable rows', asy
     const all1 = one(header, e => e.tag === 'input');
     all1.checked = true;
     all1.dispatch('change');
-    assert.match(textOf(bulkAttest()), /Attest selected \(1\)/, 'only the unreviewed row can still be attested');
+    assert.match(textOf(bulkAttest()), /Confirm permission \(1\)/, 'only the unreviewed row can still be attested');
     assert.match(textOf(byAction(dom.root, 'approve-selected')[0]), /Approve selected \(2\)/);
     byAction(dom.root, 'approve-selected')[0].dispatch('click');
     await until(() => parsedRows.slice(0, 2).every(n => rowStatus(f, n) === 'approved'), 'two approved');
@@ -1297,16 +1317,15 @@ test('import review: bulk attest and approve, filters, and unreadable rows', asy
     await until(() => /Approved: 2/.test(textOf(one(dom.root, e => e.getAttribute('data-count') === 'approved'))), 'summary updated');
 
     // Filters
-    const filter = one(dom.root, e => e.getAttribute('id') === 'import-filter');
-    filter.value = 'approved';
-    filter.dispatch('change');
+    const filter = value => one(dom.root, e => e.getAttribute('data-import-filter') === value);
+    filter('approved').dispatch('click');
+    assert.equal(filter('approved').getAttribute('aria-pressed'), 'true');
+    assert.equal(filter('all').getAttribute('aria-pressed'), 'false');
     assert.equal(all(dom.root, e => e.tag === 'tr' && e.parent.tag === 'tbody').length, 2);
     assert.match(textOf(dom.root), /2 rows match this filter/);
-    filter.value = 'invalid';
-    filter.dispatch('change');
+    filter('invalid').dispatch('click');
     assert.equal(all(dom.root, e => e.tag === 'tr' && e.parent.tag === 'tbody').length, 1);
-    filter.value = 'ignored';
-    filter.dispatch('change');
+    filter('ignored').dispatch('click');
     assert.match(textOf(dom.root), /No rows to show/);
   });
 });
@@ -1655,13 +1674,13 @@ test('import review: selection never reaches rows that are filtered out or on an
     const pick = number => { const box = one(importRow(dom, number), e => e.tag === 'input'); box.checked = true; box.dispatch('change'); };
     pick(parsedRows[0]); pick(parsedRows[1]);
     assert.match(textOf(dom.root), /2 rows selected/);
-    const filter = one(dom.root, e => e.getAttribute('id') === 'import-filter');
-    filter.value = 'approved';
-    filter.dispatch('change');
+    const filter = value => one(dom.root, e => e.getAttribute('data-import-filter') === value);
+    filter('approved').dispatch('click');
+    assert.equal(filter('approved').getAttribute('aria-pressed'), 'true');
+    assert.equal(filter('all').getAttribute('aria-pressed'), 'false');
     assert.match(textOf(dom.root), /0 rows selected/, 'changing the filter clears the selection');
     assert.ok(byAction(dom.root, 'attest-selected')[0].hasAttribute('disabled'));
-    filter.value = 'all';
-    filter.dispatch('change');
+    filter('all').dispatch('click');
     assert.equal(rowStatus(f, parsedRows[0]), 'unreviewed');
     assert.ok(all(dom.root, e => e.tag === 'input' && e.getAttribute('data-row')).every(box => !box.checked), 'no box is ticked after the change');
   });
@@ -1683,7 +1702,7 @@ test('import review: attesting one row keeps the other selections, and a bulk ap
     one(openDialog(dom), e => e.tag === 'form').dispatch('submit');
     await until(() => rowStatus(f, rows[0]) === 'attested' && rowStatus(f, rows[1]) === 'attested' && noDialog(dom), 'all attested');
     // The page re-renders after the server answers and clears the selection: wait for that before selecting again.
-    await until(() => /Attested: 3/.test(textOf(one(dom.root, e => e.getAttribute('data-count') === 'attested'))), 'the summary shows all three attested');
+    await until(() => /Permission confirmed: 3/.test(textOf(one(dom.root, e => e.getAttribute('data-count') === 'attested'))), 'the summary shows all three attested');
     for (const number of rows) pick(number);
     f.db.execute("UPDATE import_review_rows SET status='ignored' WHERE source_row=?", [rows[1]]);
     byAction(dom.root, 'approve-selected')[0].dispatch('click');
@@ -1791,7 +1810,7 @@ test('QA6/QA7: search results are spoken through the page live region and the se
   await withLibrary(async f => {
     const dom = await mountApp(f, 'owner', { hash: '#/search?q=lanterns&scope=everything' });
     await until(() => searchDone(dom), 'first run');
-    assert.match(textOf(dom.announcer), /^\d+ sermons? in \d+ locations? for “lanterns”/, 'the count reaches the persistent #announcer');
+    assert.match(textOf(dom.announcer), /^\d+ sermons? in \d+ locations? and \d+ with no location for “lanterns”/, 'the count reaches the persistent #announcer');
     assert.equal(all(dom.root, e => e.getAttribute('role') === 'status').length, 0, 'no live region is created and destroyed with the results');
     // Search again from the keyboard: the form re-renders, and focus must stay in the search box.
     const box = one(dom.root, e => e.getAttribute('id') === 'search-q');
@@ -1804,7 +1823,7 @@ test('QA6/QA7: search results are spoken through the page live region and the se
     assert.equal(active.getAttribute('id'), 'search-q');
     // Choosing another chip is announced too: the search starts, then the new scope's count.
     one(dom.root, e => e.getAttribute('data-scope') === 'note_text').dispatch('click');
-    await until(() => /^2 sermons in 2 locations for “lanterns”/.test(textOf(dom.announcer)) && dom.calls.some(c => /scope=note_text/.test(c)), 'the scope change is announced');
+    await until(() => /^2 sermons in 1 location and 1 with no location for “lanterns”/.test(textOf(dom.announcer)) && dom.calls.some(c => /scope=note_text/.test(c)), 'the scope change is announced');
     dom.go('#/search?q=lanterns&scope=places');
     await until(() => /^0 results for “lanterns”/.test(textOf(dom.announcer)), 'a scope with nothing found is announced');
   });
@@ -1850,15 +1869,15 @@ test('two-stage search: sermons render when the quick request lands, notes follo
     assert.match(textOf(busy[0]), /^Searching notes…$/);
     assert.ok(busy[0].hasClass('muted'));
     assert.deepEqual(sermonItems(dom.root).map(item => textOf(one(item, e => e.hasClass('result-title')))).sort(), ['Alpha Hope Sermon', 'Beta Light Sermon']);
-    assert.equal(textOf(one(dom.root, e => e.hasClass('result-count'))), '2 sermons in 2 locations so far for Bible reference John 3:16');
+    assert.equal(textOf(one(dom.root, e => e.hasClass('result-count'))), '2 sermons in 1 location and 1 with no location so far for Bible reference John 3:16');
     dom.app.render(); dom.app.render(); // re-rendering while waiting speaks nothing more
     release();
     await until(() => searchDone(dom), 'notes landed');
     assert.equal(noteItems(dom.root).length, 1);
     assert.equal(sermonItems(dom.root).length, 2, 'the sermons stay');
-    assert.equal(textOf(one(dom.root, e => e.hasClass('result-count'))), '2 sermons in 2 locations for Bible reference John 3:16', 'the count updates when the deep pass lands');
+    assert.equal(textOf(one(dom.root, e => e.hasClass('result-count'))), '2 sermons in 1 location and 1 with no location for Bible reference John 3:16', 'the count updates when the deep pass lands');
     dom.app.render(); dom.app.render();
-    assert.deepEqual(spoken, ['Searching…', '2 sermons in 2 locations so far for Bible reference John 3:16', '2 sermons in 2 locations for Bible reference John 3:16'],
+    assert.deepEqual(spoken, ['Searching…', '2 sermons in 1 location and 1 with no location so far for Bible reference John 3:16', '2 sermons in 1 location and 1 with no location for Bible reference John 3:16'],
       'the live region speaks once per stage');
     const firstHref = one(sermonItems(dom.root)[0], e => e.hasClass('result-title')).getAttribute('href');
     assert.match(firstHref, /from=search/);
@@ -1944,7 +1963,7 @@ test('two-stage search: each stage fails on its own and retries on its own', asy
     assert.equal(sermonItems(dom.root).length, 2, 'metadata results are kept');
     const deepErr = one(dom.root, e => e.hasClass('inline-error'));
     assert.equal(deepErr.getAttribute('role'), 'alert');
-    assert.equal(textOf(one(dom.root, e => e.hasClass('result-count'))), '2 sermons in 2 locations for Bible reference John 3:16', 'the count is what is shown');
+    assert.equal(textOf(one(dom.root, e => e.hasClass('result-count'))), '2 sermons in 1 location and 1 with no location for Bible reference John 3:16', 'the count is what is shown');
     fail.deep = false;
     const before = stageCalls();
     buttons(deepErr, 'Try again')[0].dispatch('click');
@@ -2006,7 +2025,7 @@ test('search lists every location and date of a sermon, newest first, under each
     const text = textOf(list);
     assert.match(text, /Harbor Chapel/);
     assert.match(text, /Annex Hall/, 'every location the sermon was preached at is listed');
-    assert.ok(/Jun(e)? 1, 2025/.test(text) && /Mar(ch)? 9, 2025/.test(text) && /Feb(ruary)? 2, 2024/.test(text), 'every date is listed');
-    assert.ok(text.search(/Jun(e)? 1, 2025/) < text.search(/Mar(ch)? 9, 2025/), 'newest first within a location');
+    assert.ok(/Jun(e)?\u00a01,\u00a02025/.test(text) && /Mar(ch)?\u00a09,\u00a02025/.test(text) && /Feb(ruary)?\u00a02,\u00a02024/.test(text), 'every date is listed, each on one line');
+    assert.ok(text.search(/Jun(e)?\u00a01,\u00a02025/) < text.search(/Mar(ch)?\u00a09,\u00a02025/), 'newest first within a location');
   });
 });

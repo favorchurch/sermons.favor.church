@@ -8,6 +8,7 @@ import {
   DEEP_PENDING, NO_MATCH, groupOccasionsByPlace, highlightParts, matchedOn, noteReason, shapeSearch, truncated, VERSION_STATUS
 } from '../search-model.js';
 import { SOURCE_LABELS, formatWhenShort, plural } from '../format.js';
+import { NO_LOCATION_ID } from '../locations-model.js';
 import { lineIcon } from './covers.js';
 
 /** The box's placeholder: what the chosen scope looks in. */
@@ -36,6 +37,9 @@ const errorBox = (error, retry) => h('div', { class: 'inline-error', role: 'aler
   h('p', null, `Search could not run. ${describeError(error)}`),
   retry ? h('button', { type: 'button', class: 'btn', onclick: retry }, 'Try again') : null);
 
+/** A count or date that must stay on one line: a wrapped line breaks between items, never inside "1 match" or "Sep 20, 2026". */
+const nowrap = text => String(text).replace(/ /g, '\u00a0');
+
 function searchReturnFor(route) {
   return { q: route.q, scope: route.scope, archived: route.archived };
 }
@@ -49,11 +53,13 @@ function occurrencesList(sermonId, occasions, route, toNotes) {
       const href = toNotes
         ? notesHref(sermonId, route.q, { loc: entry.placeId, from: 'search', searchReturn })
         : sermonHref(sermonId, { loc: entry.placeId, from: 'search', searchReturn });
-      const dateStr = entry.occasions.map(o => formatWhenShort(o.preached_on, o.date_precision)).join(', ');
+      const dateStr = entry.occasions.map(o => nowrap(formatWhenShort(o.preached_on, o.date_precision))).join(', ');
       return h('li', { class: 'occurrence-item' },
         lineIcon('pin', 14),
-        h('a', { class: 'occurrence-link', href }, entry.placeName),
-        h('span', { class: 'muted' }, ` · ${dateStr}`));
+        // Link and dates are one run of text, so a wrapped line can only end with the separator, never start with it.
+        h('span', { class: 'occurrence-text' },
+          h('a', { class: 'occurrence-link', href }, entry.placeName),
+          h('span', { class: 'muted' }, `\u00a0· ${dateStr}`)));
     }));
 }
 
@@ -63,7 +69,7 @@ function resultItem({ sermonId, sermon, notes }, placeId, route) {
   const first = sermon || notes[0];
   const details = sermon
     ? [sermon.series_name ? `Series: ${sermon.series_name}` : '', ...(sermon.scripture_references || []), sermon.archived ? 'Archived' : '']
-      .filter(Boolean).join(' · ')
+      .filter(Boolean).join('\u00a0· ')
     : '';
   const titleHref = sermon
     ? sermonHref(sermonId, { loc: placeId, from: 'search', searchReturn })
@@ -82,9 +88,11 @@ function resultItem({ sermonId, sermon, notes }, placeId, route) {
     ...notes.flatMap(hit => [
       h('p', { class: 'result-meta' },
         h('span', { class: 'pill pill-good' }, 'Found in notes'), ' ',
-        h('strong', null, hit.version_label), ' ',
-        h('span', { class: 'muted' }, `· ${SOURCE_LABELS[hit.source_type] || 'Source'} · ${plural(hit.match_count, 'match', 'matches')} · `),
-        h('a', { href: notesHref(sermonId, route.q, { loc: placeId, from: 'search', searchReturn }), 'data-notes-link': '' }, 'Open in notes')),
+        // One run of text beside the pill, so a wrapped line can only end with a separator, never start with one.
+        h('span', { class: 'result-meta-text' },
+          h('strong', null, hit.version_label),
+          h('span', { class: 'muted' }, `\u00a0· ${SOURCE_LABELS[hit.source_type] || 'Source'}\u00a0· ${nowrap(plural(hit.match_count, 'match', 'matches'))}\u00a0· `),
+          h('a', { href: notesHref(sermonId, route.q, { loc: placeId, from: 'search', searchReturn }), 'data-notes-link': '' }, 'Open in notes'))),
       hit.excerpt ? excerptNode(hit.excerpt) : null
     ]),
     occurrencesList(sermonId, first.occasions, route, !sermon));
@@ -119,7 +127,7 @@ export function searchPage(ctx) {
     : idleCopy(isThemed, route.scope);
   return h('section', { class: 'search-page', 'data-view': 'search', 'data-search-key': JSON.stringify([route.q, route.scope, route.archived]), 'aria-labelledby': 'page-title' },
     h('h1', { id: 'page-title', tabindex: '-1' }, 'Search'),
-    isThemed ? h('p', { class: 'search-sub' }, 'Find locations, sermons by Scripture passage metadata, or words inside indexed notes.') : null,
+    isThemed ? h('p', { class: 'search-sub' }, 'Find locations, sermons by title, Scripture or tag, or words inside your notes.') : null,
     form,
     h('div', { class: 'search-results', id: 'search-results' }, body));
 }
@@ -152,12 +160,12 @@ function locationGroupSection(group, route) {
       lineIcon('pin', 18),
       h('div', { class: 'search-group-title' },
         h('h2', { id: headingId }, group.placeName, hitCount > 0 ? [' ', h('span', { class: 'count' }, `(${hitCount})`)] : null),
-        subParts.length ? h('p', { class: 'muted' }, subParts.join(' · ')) : null),
-      h('a', { class: 'btn btn-sm', href: locationHref(group.placeId) }, 'Open location')),
+        subParts.length ? h('p', { class: 'muted' }, subParts.join('\u00a0· ')) : null),
+      group.placeId === NO_LOCATION_ID ? null : h('a', { class: 'btn btn-sm', href: locationHref(group.placeId) }, 'Open location')),
     hitCount === 0
       ? h('p', { class: 'muted search-group-empty' },
         group.eventCount === 0 ? 'No sermons preached here yet.'
-          : group.sermonCount > 0 ? `${plural(group.sermonCount, 'sermon')} · ${plural(group.eventCount, 'preaching')}. Open to view its preaching history.`
+          : group.sermonCount > 0 ? `${plural(group.sermonCount, 'sermon')}\u00a0· ${plural(group.eventCount, 'preaching')}. Open to view its preaching history.`
             : 'Matching location. Open to view its preaching history.')
       : h('div', { class: 'search-group-body' },
         h('div', { class: 'search-subgroup', 'data-result-section': 'sermons' },
@@ -225,7 +233,7 @@ function versionList(data, announce) {
           h('strong', null, version.label),
           h('span', { class: `pill pill-${tone}` }, label)),
         h('p', { class: 'muted' }, SOURCE_LABELS[version.source_type] || 'Source',
-          version.status === 'matched' ? ` · ${plural(version.match_count, 'match', 'matches')}` : ''),
+          version.status === 'matched' ? `\u00a0· ${nowrap(plural(version.match_count, 'match', 'matches'))}` : ''),
         version.status === 'not_in_notes' ? h('p', null, 'This version is searchable, and the notes do not contain it.') : null,
         version.status === 'not_searchable' ? h('p', null, noteReason(version.reason)) : null,
         version.status === 'matched'

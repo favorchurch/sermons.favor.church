@@ -172,6 +172,8 @@ test('Edit location: the modal carries data-place-tools and three groups, detail
   assert.equal(dialog.getAttribute('data-dialog'), 'edit-location');
   assert.ok(dialog.hasAttribute('data-place-tools'), 'data-place-tools is on the modal');
   assert.deepEqual(all(dialog, e => e.hasAttribute('data-tool')).map(e => e.getAttribute('data-tool')), ['details', 'aliases', 'merge']);
+  assert.equal(textOf(toggleOf(dialog, 'merge')), 'Merge into another location');
+  assert.ok(!/\bplace\b/i.test(textOf(dialog)), 'location tools do not call the location a place');
   const expected = { details: 'true', aliases: 'false', merge: 'false' };
   for (const [tool, value] of Object.entries(expected)) {
     const toggle = toggleOf(dialog, tool);
@@ -266,7 +268,7 @@ test('aliases: an empty or too long alias is refused on the field and nothing is
   byAction(dialog, 'add-alias')[0].dispatch('click');
   assert.equal(aliasInput(dialog).getAttribute('aria-invalid'), 'true');
   assert.ok(!aliasError(dialog).hasAttribute('hidden'));
-  assert.match(textOf(aliasError(dialog)), /Enter another name/);
+  assert.match(textOf(aliasError(dialog)), /Enter another name for this location\./);
   aliasInput(dialog).value = 'x'.repeat(121);
   byAction(dialog, 'add-alias')[0].dispatch('click');
   assert.match(textOf(aliasError(dialog)), /120 characters or fewer/);
@@ -378,7 +380,7 @@ test('merge: with no other place the group says so and offers no controls', () =
   const dom = await mountApp(f, 'editor', { hash: placePage(ids.place1) });
   const dialog = await openEdit(dom);
   open(dialog, 'merge');
-  assert.match(textOf(bodyOf(dialog, 'merge')), /no other place to merge into/);
+  assert.match(textOf(bodyOf(dialog, 'merge')), /no other location to merge into/);
   assert.equal(byAction(dialog, 'merge-location').length, 0);
   assert.equal(all(bodyOf(dialog, 'merge'), e => e.tag === 'select').length, 0);
 }));

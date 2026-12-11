@@ -113,7 +113,12 @@ export const lastPreachedText = row => (row.last_preached_on
   ? formatWhenShort(row.last_preached_on, row.last_date_precision)
   : (row.times_preached > 0 ? 'Date unknown' : 'No preachings yet'));
 export const timesPreachedText = row => `${row.times_preached}\u00d7`;
-export const preachedAgainText = entry => (entry.repreach ? `Preached again #${entry.preaching_number}` : null);
+export const preachedAgainText = entry => {
+  const n = entry.preaching_number;
+  if (!entry.repreach || !Number.isInteger(n) || n < 1) return null;
+  const suffix = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th');
+  return `${n}${suffix} time preached`;
+};
 
 /** "prayer" or "prayer and trust" or "prayer, trust and hope": the tags a filter names. */
 export function tagNames(tags) {
@@ -132,7 +137,8 @@ export function timelineSummary(data, tags) {
   return tags.length ? `${count} of sermons with ${tags.length === 1 ? 'the tag' : 'all of the tags'} ${tagNames(tags)}, newest first` : `${count}, newest first`;
 }
 
-export function groupingNote(data, saved) {
+/** The timeline's one-line note. It names the grouping only: no counts, so it never disagrees with a filtered list. */
+export function groupingNote(data) {
   const label = GROUPINGS.find(([key]) => key === data.grouping)?.[1].toLowerCase() ?? data.grouping;
-  return saved === 'default' ? `Grouped by ${label}, the default for ${plural(data.total_preachings, 'preaching')}.` : `Grouped by ${label}, your choice.`;
+  return `Grouped by ${label}.`;
 }

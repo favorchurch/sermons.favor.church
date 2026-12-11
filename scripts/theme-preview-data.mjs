@@ -34,10 +34,10 @@ const SERMONS = [
 ];
 
 /**
- * The Guest edition's notes (Lakeside Hall). "grace is enough" is found twice in the middle of it, once inside <em> tags with an & after it:
+ * The Guest edition's notes (Lakeside Hall). "grace is enough" is found twice in the middle of it, in plain prose:
  * the page must show those characters as text and highlight only the words.
  */
-export const PREVIEW_GUEST_NOTES = 'Welcome to Lakeside. Before we open the text, a word about the week: the storm came on Tuesday and the hall flooded, and we cleaned it together on Wednesday night with borrowed mops. Now to the reading. Paul asks three times and hears <em>my grace is enough</em> & nothing more, not a plan and not a promise of strength. Notice that the answer is a gift & not an assignment. If you came tired, hear it again: grace is enough for today, and tomorrow has its own. Let us pray, and then we will share lunch in the hall.';
+export const PREVIEW_GUEST_NOTES = 'Welcome to Lakeside. Before we open the text, a word about the week: the storm came on Tuesday and the hall flooded, and we cleaned it together on Wednesday night with borrowed mops. Now to the reading. Paul asks three times and hears my grace is enough and nothing more, not a plan and not a promise of strength. Notice that the answer is a gift and not an assignment. If you came tired, hear it again: grace is enough for today, and tomorrow has its own. Let us pray, and then we will share lunch in the hall.';
 
 /** Grace Enough for Today with 20 active tags (the most a sermon can have), so the over-limit message can be captured. */
 export const PREVIEW_FULL_TAGS = ['grace', 'sufficiency', 'weakness', 'strength', 'rest', 'trust', 'hope', 'peace', 'faith', 'mercy',
@@ -193,7 +193,7 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
   db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,r2_object_key,indexing_state) VALUES (?,?,?,'PDF notes','pdf',?,'not_indexed')",
     [pdfVersion, workspaces[0].id, firstSermon, PREVIEW_PDF_KEY]);
   // A failed extraction on the third sermon exercises Retry without altering the first sermon's history.
-  db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,r2_object_key,indexing_state) VALUES (?,?,?,'Failed PDF notes','pdf',?,'failed')",
+  db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,r2_object_key,indexing_state) VALUES (?,?,?,'PDF notes','pdf',?,'failed')",
     ['e1000000-0000-4000-8000-000000000103', workspaces[0].id, uuid(3), PREVIEW_PDF_KEY]);
   db.execute("INSERT INTO preaching_events(id,workspace_id,sermon_id,version_id,place_id,preached_on,date_precision,occasion) VALUES (?,?,?,?,?,?,'exact',?)",
     [uuid(++eventSeq), workspaces[0].id, firstSermon, pdfVersion, placeId('Hilltop Community Center'), '2026-11-29', 'Pilot weekend']);
