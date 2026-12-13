@@ -40,7 +40,8 @@ const rowFor = (rows: SermonTagRow[], ref: TagRef): SermonTagRow | undefined =>
  * suggestions for the sermon's text as it is now. Suggestions are computed on every read, so they are never stale
  * after a title, series, description or note change, and the read writes nothing. `id` is the workspace tag a
  * suggestion already has (an existing tag or a stored suggestion), null for a new word; accept and hide take it, or
- * the name through /tag-suggestions/accept and /hide.
+ * the name through /tag-suggestions/accept and /hide. Stored suggestions (the note job's, DESIGN.md rule 25) that the
+ * live computation does not return are listed after the computed ones, so each can still be added or hidden.
  */
 export async function listSermonTags(c: Ctx): Promise<Response> {
   const sermon = await liveSermon(c);
@@ -49,7 +50,7 @@ export async function listSermonTags(c: Ctx): Promise<Response> {
   const { suggestions, vocab } = await computeSuggestions(c, sermon, rows);
   return reply(200, {
     tags: activeDto(rows),
-    suggested: withIds(suggestions, [...rows, ...vocab]).map(({ tag_id, ...s }) => ({ id: tag_id, ...s })),
+    suggested: withIds(withStored(suggestions, rows, vocab), [...rows, ...vocab]).map(({ tag_id, ...s }) => ({ id: tag_id, ...s })),
     hidden: rows.filter(r => r.status === 'hidden').map(({ id, name }) => ({ id, name })),
     limit: MAX_TAGS
   });
@@ -84,6 +85,15 @@ async function computeSuggestions(c: Ctx, sermon: { id: string; title: string; s
   return { suggestions, vocab };
 }
 
+/** The computed suggestions, then any stored 'suggested' row they do not already name (the note job stores these). */
+function withStored(suggestions: Suggestion[], rows: SermonTagRow[], vocab: { name: string; uses: number }[]): Suggestion[] {
+  const named = new Set(suggestions.map(s => tagKey(s.name)));
+  const uses = new Map(vocab.map(t => [tagKey(t.name), t.uses]));
+  const stored = rows.filter(r => r.status === 'suggested' && !named.has(tagKey(r.name)))
+    .map(r => ({ name: r.name, existing: true, uses: uses.get(tagKey(r.name)) ?? 0 }));
+  return [...suggestions, ...stored];
+}
+
 function withIds(suggestions: Suggestion[], known: { id: string; name: string }[]) {
   const ids = new Map(known.map(t => [tagKey(t.name), t.id]));
   return suggestions.map(s => ({ ...s, tag_id: ids.get(tagKey(s.name)) ?? null }));
@@ -95,7 +105,7 @@ export async function suggestForSermon(c: Ctx): Promise<Response> {
   if (!sermon) return notFound();
   const rows = await sermonRows(c);
   const { suggestions, vocab } = await computeSuggestions(c, sermon, rows);
-  return reply(200, { suggestions: withIds(suggestions, [...rows, ...vocab]) });
+  return reply(200, { suggestions: withIds(withStored(suggestions, rows, vocab), [...rows, ...vocab]) });
 }
 
 /**

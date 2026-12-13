@@ -574,6 +574,27 @@ test('generated suggestions never use up the 20 tag limit', async () => {
   });
 });
 
+test('the sermon page lists the job\'s suggestions, and + Add is what makes one a tag', async () => {
+  await withFixture(async f => {
+    await f.upload(NOTE);
+    await sweepNoteJobs(f.env);
+    const stored = f.suggested();
+    assert.ok(stored.length > 0);
+    const list = await f.call('GET', f.w(`/sermons/${SERMON}/tags`), 'editor');
+    assert.equal(list.status, 200);
+    const offered = list.json.suggested;
+    for (const name of stored) {
+      const s = offered.find(x => x.name.toLowerCase() === name.toLowerCase());
+      assert.ok(s && s.id, `${name} is offered with its tag id`);
+    }
+    assert.deepEqual(list.json.tags, [], 'nothing is a tag yet');
+    const pick = offered.find(x => x.name === stored[0]);
+    assert.equal((await f.call('POST', f.w(`/sermons/${SERMON}/tags/${pick.id}/accept`), 'editor')).status, 201);
+    assert.deepEqual(f.sermon().tags, [stored[0]]);
+    assert.ok(!f.suggested().includes(stored[0]));
+  });
+});
+
 // ---- races, failures and recovery -------------------------------------------------------------------------------
 
 const SERMON_B = 'c0000000-0000-4000-8000-0000000000b1';
