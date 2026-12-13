@@ -543,7 +543,9 @@ test('css honours reduced motion, shows focus, and stacks the table on phones', 
   assert.match(reduced, /transition:\s*none\s*!important/);
   assert.match(css, /:focus-visible\s*\{[^}]*outline:\s*3px/);
   assert.match(css, /@media \(max-width: 720px\)[\s\S]*\.sermon-table td::before/);
-  assert.ok(!/outline:\s*none/.test(css.replace(/main:focus[^}]*\}/, '').replace(/\.card-link:focus-visible[^}]*\}/, '')), 'focus outlines are never removed');
+  assert.ok(!/outline:\s*none/.test(css.replace(/main:focus[^}]*\}/, '').replace(/\.card-link:focus-visible[^}]*\}/, '').replace(/\.chip-link:focus-visible[^}]*\}/, '')), 'focus outlines are never removed');
+  // The one other exemption moves the ring to the pill that holds the link (see ui-all-sermons.test.mjs).
+  assert.match(css, /\.chip:has\(> \.chip-link:focus-visible\)[^{]*\{ outline: 3px solid/);
   for (const motion of ['shelfSway', 'riseIn', 'slowTurn']) assert.ok(css.includes('@keyframes ' + motion));
 });
 

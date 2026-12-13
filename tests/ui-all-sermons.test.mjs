@@ -28,7 +28,7 @@ function realApi(f, actor, calls = []) {
   return createApi({ fetchImpl });
 }
 
-async function mountApp(f, actor, { hash = '#/all-sermons', api, calls = [] } = {}) {
+async function mountApp(f, actor, { hash = '#/all-sermons', api, calls = [], layout = 'original' } = {}) {
   api ||= realApi(f, actor, calls);
   const document = new FakeDocument();
   document.documentElement = new FakeElement(document, 'html');
@@ -41,9 +41,10 @@ async function mountApp(f, actor, { hash = '#/all-sermons', api, calls = [] } = 
     getHash: () => current,
     setHash: next => { dom.pushed.push(next); current = next; app.render(); },
     replaceHash: next => { current = next; app.render(); }, redirect: next => { current = next; app.render(); },
-    today: () => '2026-11-13', navigate() {}, initialLayout: 'original'
+    today: () => '2026-11-13', navigate() {}, initialLayout: layout
   });
   dom.go = next => { current = next; app.render(); };
+  dom.hash = () => current;
   dom.app = app;
   document.body.append(dom.root);
   await app.start();
@@ -583,4 +584,247 @@ test('phone and keyboard rules in the style sheets: 16px sort select, no hidden 
   assert.match(browse, /\.sort-controls \.select, html\[data-layout="c"\] \.sort-controls \.select \{ font-size: 16px/, 'Layouts A and C set 14px selects, so the phone rule must reach them');
   assert.match(browse, /\.btn\.icon-toggle, html\[data-layout="c"\] \.btn\.icon-toggle \{ padding: 0; \}/, 'A and C button padding would squeeze the arrow');
   assert.match(app, /\.grouping-note\[data-default\] \{ display: none; \}/, 'the default-grouping note folds away on a phone');
+});
+
+// ---------------------------------------------------------------- addresses: tag links and deep links
+
+const router = await import(J('router.js'));
+const addressOf = hash => router.parseRoute(hash);
+
+test('the All Sermons address names view, sort, dir, group and each tag once, and rejects what is not valid', () => {
+  assert.deepEqual(addressOf('#/all-sermons'), { name: 'all-sermons' }, 'a plain address names nothing');
+  assert.deepEqual(addressOf('#/all-sermons?view=timeline&group=month&tag=grace&tag=Hope+in+God'),
+    { name: 'all-sermons', view: 'timeline', group: 'month', tags: ['grace', 'Hope in God'] });
+  assert.deepEqual(addressOf('#/all-sermons?sort=title&dir=asc'), { name: 'all-sermons', sort: 'title', dir: 'asc' });
+  assert.deepEqual(addressOf('#/all-sermons?view=grid&sort=colour&dir=up&group=decade'), { name: 'all-sermons' }, 'unknown choices are ignored');
+  assert.deepEqual(addressOf('#/all-sermons?tag=Grace&tag=grace&tag=%20GRACE%20&tag=&tag=%20').tags, ['Grace'], 'a tag counts once, spacing and case aside, and an empty one is dropped');
+  assert.deepEqual(addressOf('#/all-sermons?tag=' + 'x'.repeat(41) + '&tag=' + 'y'.repeat(40)).tags, ['y'.repeat(40)], 'a name over 40 characters can be no tag, so it never reaches the server');
+  assert.deepEqual(addressOf('#/all-sermons?tag=a%00b%09c').tags, ['a b c'], 'control characters become spaces');
+  const many = Array.from({ length: 25 }, (_, i) => 'tag=t' + i).join('&');
+  assert.equal(addressOf('#/all-sermons?' + many).tags.length, 20, 'at most 20 tags, the most the server takes');
+  assert.deepEqual(addressOf('#/all-sermons/extra?tag=grace'), { name: 'missing' });
+});
+
+test('a tag link uses encodeURIComponent and round-trips through the router', () => {
+  assert.equal(router.tagHref('grace'), '#/all-sermons?tag=grace');
+  assert.equal(router.tagHref('Hope in God & more?'), '#/all-sermons?tag=Hope%20in%20God%20%26%20more%3F');
+  assert.deepEqual(addressOf(router.tagHref('Hope in God & more?')).tags, ['Hope in God & more?']);
+  const full = router.hrefFor({ name: 'all-sermons', view: 'list', sort: 'title', dir: 'asc', tags: [{ name: 'a' }, 'b'] });
+  assert.equal(full, '#/all-sermons?view=list&sort=title&dir=asc&tag=a&tag=b');
+  assert.deepEqual(addressOf(full), { name: 'all-sermons', view: 'list', sort: 'title', dir: 'asc', tags: ['a', 'b'] });
+});
+
+/** The tag links in the page header. The Tags section below has its own (tests/ui-tag-editor.test.mjs), with the same hrefs. */
+const headerTagLinks = dom => all(dom.root, e => {
+  if (!e.hasAttribute('data-tag-link')) return false;
+  for (let node = e.parent; node; node = node.parent) if (node.hasAttribute?.('data-tag-editor')) return false;
+  return true;
+});
+
+for (const layout of ['original', 'a', 'c']) {
+  test(`a tag on the sermon page links to All Sermons filtered on it (layout ${layout})`, () => withFixture(async f => {
+    seed(f);
+    f.db.execute('UPDATE sermons SET tags_json = ? WHERE id = ?', [JSON.stringify(['grace', 'trust']), ids.sermon1]); // the detail page reads the sermon's own list
+    const dom = await mountApp(f, 'owner', { hash: '#/sermons/' + ids.sermon1, layout });
+    await until(() => headerTagLinks(dom).length === 2, 'two tag links');
+    const links = headerTagLinks(dom);
+    assert.deepEqual(links.map(link => [link.tag, link.getAttribute('data-tag-link'), link.getAttribute('href')]),
+      [['a', 'grace', '#/all-sermons?tag=grace'], ['a', 'trust', '#/all-sermons?tag=trust']], 'every tag is a real link, not a plain pill');
+    assert.ok(all(dom.root, e => e.hasClass('chip-ref') || e.hasClass('chip-scripture')).every(e => !e.children.some(c => c.tag === 'a')), 'Scripture chips stay plain');
+
+    // Following the link: the page that opens is filtered on that tag.
+    dom.go(links[1].getAttribute('href'));
+    await until(() => view(dom) === 'list' && rows(dom).length === 2, 'the trust list');
+    assert.deepEqual(activeTags(dom), ['trust'], 'the tag shows as an active filter chip');
+    assert.deepEqual(rowTitles(dom), TITLES([3, 1]));
+    assert.match(lastCall(dom, 'all-sermons?'), /[?&]tag=trust(&|$)/, 'the name goes to the endpoint as a tag term');
+    assert.ok(!lastCall(dom, 'all-sermons?').includes('tag_id'));
+    assert.equal(summary(dom), '2 sermons with the tag trust');
+  }));
+}
+
+test('a deep link with tags, view, sort and group is taken in, sent to both endpoints and shown as chips', () => withFixture(async f => {
+  seed(f);
+  const dom = await mountApp(f, 'owner', { hash: '#/all-sermons?tag=Grace&tag=trust&sort=title&dir=asc' });
+  await ready(dom, 1);
+  assert.deepEqual(rowTitles(dom), TITLES([1]), 'a sermon needs both tags, the name matched ignoring case');
+  assert.deepEqual(activeTags(dom), ['Grace', 'trust']);
+  assert.match(lastCall(dom, 'all-sermons?'), /sort=title&dir=asc&archived=exclude&tag=Grace&tag=trust$/);
+  assert.equal(chipsNamed(dom, 'grace')[0].getAttribute('aria-pressed'), 'true', 'the row chip for the same tag shows as chosen');
+
+  const timeline = await mountApp(f, 'owner', { hash: '#/all-sermons?view=timeline&group=month&tag=grace', calls: [] });
+  await ready(timeline, 3);
+  assert.equal(view(timeline), 'timeline');
+  assert.deepEqual(pressedGrouping(timeline), ['month']);
+  assert.deepEqual(activeTags(timeline), ['grace']);
+  assert.match(lastCall(timeline, 'timeline'), /grouping=month&archived=exclude&tag=grace$/);
+  assert.deepEqual(headings(timeline), ['June 2025', 'March 2025', 'January 2024'], 'preachings of grace-tagged sermons only, grouped by month, newest first');
+}));
+
+test('a link\'s choices are a visit: they are not saved, and a tag it names replaces the ones already chosen', () => withFixture(async f => {
+  seed(f);
+  const dom = await mountApp(f, 'owner', { hash: '#/all-sermons?view=timeline&sort=title&dir=asc&tag=grace' });
+  await ready(dom, 3);
+  await settle();
+  const prefs = (await account(f, 'owner')).prefs;
+  assert.ok(!prefs.allSermonsView && !prefs.allSermonsSort, 'nothing from the address was written to the account');
+  dom.go('#/all-sermons?tag=mercy');
+  await until(() => activeTags(dom).join() === 'mercy', 'the tag from the new address');
+  assert.equal(view(dom), 'timeline', 'a choice the address leaves out is kept');
+  dom.go('#/all-sermons');
+  await settle();
+  assert.deepEqual(activeTags(dom), ['mercy'], 'the rail link to a plain #/all-sermons keeps the page as it was');
+}));
+
+test('choosing and removing chips keeps the address in step, and a chip from an address toggles by name', () => withFixture(async f => {
+  seed(f);
+  const dom = await mountApp(f, 'owner', { hash: '#/all-sermons?tag=GRACE' });
+  await ready(dom, 2);
+  assert.deepEqual(activeTags(dom), ['GRACE']);
+  chipsNamed(dom, 'trust')[0].dispatch('click');
+  await ready(dom, 1);
+  assert.equal(dom.hash(), '#/all-sermons?view=list&sort=last_preached&dir=desc&tag=GRACE&tag=trust', 'the address names every choice, so a reload or Back comes to the same list');
+  assert.deepEqual(dom.pushed, [], 'the address is replaced, not pushed');
+  // The row chip "grace" is the same tag as the address's "GRACE": pressing it takes it off instead of adding a second.
+  chipsNamed(dom, 'grace')[0].dispatch('click');
+  await ready(dom, 2);
+  assert.deepEqual(activeTags(dom), ['trust']);
+  assert.equal(dom.hash(), '#/all-sermons?view=list&sort=last_preached&dir=desc&tag=trust');
+  byAttr(dom, 'data-action', 'clear-tags').dispatch('click');
+  await ready(dom, 4);
+  assert.equal(dom.hash(), '#/all-sermons?view=list&sort=last_preached&dir=desc');
+  await clickTimeline(dom);
+  byAttr(dom, 'data-grouping', 'month').dispatch('click');
+  await until(() => pressedGrouping(dom).join() === 'month', 'month');
+  assert.equal(dom.hash(), '#/all-sermons?view=timeline&group=month', 'a timeline names its grouping, not a sort');
+}));
+
+test('leaving All Sermons and coming back through an address takes that address in again', () => withFixture(async f => {
+  seed(f);
+  const dom = await mountApp(f, 'owner', { hash: '#/all-sermons?tag=grace' });
+  await ready(dom, 2);
+  dom.go('#/library');
+  await settle();
+  dom.go('#/all-sermons?tag=mercy');
+  await ready(dom, 1);
+  assert.deepEqual(activeTags(dom), ['mercy']);
+  assert.deepEqual(rowTitles(dom), TITLES([4]));
+}));
+
+// ---------------------------------------------------------------- review fixes: encoding, partial addresses, bare address, archived, CSS
+
+test('a tag that needs encoding makes a working link on the sermon page and a request with the name intact', () => withFixture(async f => {
+  seed(f);
+  const name = 'Hope in God & more?';
+  f.db.execute('UPDATE sermons SET tags_json = ? WHERE id = ?', [JSON.stringify(['grace', name]), ids.sermon1]);
+  f.db.execute('UPDATE tags SET name = ?, name_key = ? WHERE id = ?', [name, name.toLowerCase(), T(2)]); // the Tags section below lists the tag rows, so they carry the name too
+  const dom = await mountApp(f, 'owner', { hash: '#/sermons/' + ids.sermon1, layout: 'a' });
+  await until(() => headerTagLinks(dom).length === 2, 'two tag links');
+  await settle();
+  const link = headerTagLinks(dom).find(a => a.getAttribute('data-tag-link') === name);
+  assert.equal(link.getAttribute('href'), '#/all-sermons?tag=Hope%20in%20God%20%26%20more%3F');
+  dom.go(link.getAttribute('href'));
+  await until(() => activeTags(dom).join() === name, 'the encoded tag as a chip');
+  await until(() => lastCall(dom, 'all-sermons?')?.includes('tag=Hope+in+God+%26+more%3F'), 'the name reaches the endpoint whole');
+}));
+
+test('an address with a sort and no direction, or a direction and no sort, fills the other from the defaults', () => withFixture(async f => {
+  seed(f);
+  const byTitle = await mountApp(f, 'owner', { hash: '#/all-sermons?sort=title' });
+  await ready(byTitle, 4);
+  assert.match(lastCall(byTitle, 'all-sermons?'), /sort=title&dir=asc&/, 'Title starts A to Z');
+  assert.deepEqual(rowTitles(byTitle), [...TITLES([1, 2, 3, 4])].sort());
+  const byTimes = await mountApp(f, 'owner', { hash: '#/all-sermons?sort=times_preached' });
+  await ready(byTimes, 4);
+  assert.match(lastCall(byTimes, 'all-sermons?'), /sort=times_preached&dir=desc&/, 'Times preached starts with the most');
+  const reversed = await mountApp(f, 'owner', { hash: '#/all-sermons?dir=asc' });
+  await ready(reversed, 4);
+  assert.match(lastCall(reversed, 'all-sermons?'), /sort=last_preached&dir=asc&/, 'the direction alone reverses the current sort');
+}));
+
+test('the address of a timeline on the default grouping names the view and no group', () => withFixture(async f => {
+  seed(f);
+  const dom = await mountApp(f, 'owner');
+  await ready(dom, 4);
+  await clickTimeline(dom);
+  assert.equal(dom.hash(), '#/all-sermons?view=timeline', 'group=default is not a grouping the address can name');
+}));
+
+test('a tag name with a compatibility form is read the way the server reads it, and a final sigma keys the same on both sides', () => {
+  const fullwidth = String.fromCodePoint(0xff47, 0xff52, 0xff41, 0xff43, 0xff45);
+  const capitalSigma = String.fromCodePoint(0x391, 0x3a3);
+  const lowerMedial = String.fromCodePoint(0x3b1, 0x3c3);
+  const lowerFinal = String.fromCodePoint(0x3b1, 0x3c2);
+  assert.deepEqual(addressOf('#/all-sermons?tag=' + encodeURIComponent(fullwidth)).tags, ['grace'], 'full-width letters are NFKC-normalized');
+  assert.equal(model.tagKey(capitalSigma), lowerMedial, 'each character is lowercased alone, so a capital sigma stays a medial sigma, as src/tags/names.ts does');
+  assert.equal(addressOf('#/all-sermons?tag=' + encodeURIComponent(capitalSigma) + '&tag=' + encodeURIComponent(lowerFinal)).tags.length, 2, 'two names the server keeps apart stay two chips');
+  assert.deepEqual(addressOf('#/all-sermons?tag=why?&tag=a%3Fb').tags, ['why?', 'a?b'], 'only the first ? starts the query');
+});
+
+test('a tag from an address that no sermon has shows the empty state with a chip to remove, and clearing it fixes the address', () => withFixture(async f => {
+  seed(f);
+  const dom = await mountApp(f, 'owner', { hash: '#/all-sermons?tag=nosuchtag' });
+  await until(() => all(dom.root, e => e.hasClass('state-empty')).length === 1, 'the empty state');
+  assert.deepEqual(activeTags(dom), ['nosuchtag']);
+  assert.match(lastCall(dom, 'all-sermons?'), /[?&]tag=nosuchtag(&|$)/);
+  assert.ok(!lastCall(dom, 'all-sermons?').includes('tag_id'), 'a name from an address is a tag term, not a tag_id');
+  all(dom.root, e => e.getAttribute('data-action') === 'clear-tags' && e.tag === 'button')[0].dispatch('click');
+  await ready(dom, 4);
+  assert.equal(dom.hash(), '#/all-sermons?view=list&sort=last_preached&dir=desc');
+}));
+
+test('the page still filtering on tags when a bare address arrives writes them back into the address', () => withFixture(async f => {
+  seed(f);
+  const dom = await mountApp(f, 'owner', { hash: '#/all-sermons?tag=grace' });
+  await ready(dom, 2);
+  dom.go('#/library');
+  await settle();
+  dom.go('#/all-sermons');
+  await ready(dom, 2);
+  assert.deepEqual(activeTags(dom), ['grace'], 'the filter is kept');
+  assert.equal(dom.hash(), '#/all-sermons?view=list&sort=last_preached&dir=desc&tag=grace', 'and the address says so, so a reload or a copied link keeps it');
+}));
+
+test('a tag link on an archived sermon turns Include archived on, and the address follows the switch', () => withFixture(async f => {
+  seed(f);
+  f.db.execute('UPDATE sermons SET tags_json = ? WHERE id = ?', [JSON.stringify(['retired']), S(5)]);
+  const calls = [];
+  const base = realApi(f, 'owner', calls);
+  let slowRefresh = false;
+  const api = { ...base, get: async path => {
+    if (slowRefresh && path.includes('/places?include_archived=false')) await new Promise(resolve => setTimeout(resolve, 150));
+    return base.get(path);
+  } };
+  const dom = await mountApp(f, 'owner', { hash: '#/sermons/' + S(5), layout: 'a', api, calls });
+  await until(() => headerTagLinks(dom).some(a => a.getAttribute('data-tag-link') === 'retired'), 'the tag link');
+  const href = headerTagLinks(dom).find(a => a.getAttribute('data-tag-link') === 'retired').getAttribute('href');
+  assert.equal(href, '#/all-sermons?archived=1&tag=retired');
+  dom.go(href);
+  await ready(dom, 1);
+  assert.deepEqual(rowTitles(dom), TITLES([5]), 'the archived sermon the person came from is listed');
+  assert.match(lastCall(dom, 'all-sermons?'), /archived=include/);
+  assert.match(dom.hash(), /archived=1/);
+  const off = byAttr(dom, 'id', 'include-archived');
+  off.checked = false;
+  slowRefresh = true;
+  const change = off.listeners.change[0];
+  let update;
+  off.listeners.change[0] = event => { update = change(event); };
+  off.dispatch('change');
+  await until(() => !dom.hash().includes('archived=1'), 'archived=1 leaves the address with the switch');
+  await update; // The counts refresh must finish before the fixture removes document and closes the database.
+  assert.equal(router.tagHref('grace', { archived: false }), '#/all-sermons?tag=grace', 'a link from a live sermon does not ask for archived ones');
+}));
+
+test('the tag link on the detail page fills the pill, rings the pill when focused and shows it is a link', () => {
+  const css = readFileSync(root + 'public/assets/app.css', 'utf8');
+  const browse = readFileSync(root + 'public/assets/themes/browse.css', 'utf8');
+  assert.match(css, /\.chip:has\(> \.chip-link\), \.chip-tag:has\(> \.chip-link\) \{ padding: 0; \}/, 'the pill gives its padding to the link, so the whole pill is the target');
+  assert.match(css, /\.chip-link::after \{ content: ''; position: absolute; inset: -9px 0; \}/, 'a 44 px tall touch area');
+  assert.match(css, /\.chip-link \{[^}]*color: var\(--accent-strong\)/, 'the link colour token');
+  assert.match(css, /\.chip-link:focus-visible \{ outline: none; \}/);
+  assert.match(css, /\.chip:has\(> \.chip-link:focus-visible\), \.chip-tag:has\(> \.chip-link:focus-visible\) \{ outline: 3px solid var\(--focus\)/, 'the focus ring goes round the pill');
+  assert.match(css, /\.chip:has\(> \.chip-link:hover\)/, 'the pill itself reacts to hover');
+  assert.match(browse, /\.chip-tag:has\(> \.chip-link\)[^}]*\{\s*padding: 0;/, 'layouts A and C do the same');
+  assert.match(browse, /\.chip-tag > \.chip-link[^}]*\{[^}]*padding: 3px 8px;[^}]*color: var\(--theme-accent-strong\)/);
 });
