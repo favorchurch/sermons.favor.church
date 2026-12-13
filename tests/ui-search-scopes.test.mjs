@@ -14,7 +14,7 @@ const J = path => `${root}public/assets/js/${path}`;
 const { createApp } = await import(J('app.js'));
 const { createApi } = await import(J('api.js'));
 const { legacyRedirect, parseRoute, hrefFor, hasSearchScope, SCOPES, canonicalScope } = await import(J('router.js'));
-const { highlightParts } = await import(J('search-model.js'));
+const { highlightParts, shapeSearch } = await import(J('search-model.js'));
 const { filterRows, filterEntries } = await import(J('all-sermons-model.js'));
 
 /** The real Worker handler as `actor`; every request is recorded as "METHOD path". */
@@ -148,6 +148,26 @@ test('each chip sends its scope to GET /search', () => withFixture(async f => {
   assert.equal(quickCalls(dom).length, 2, 'only the Everything chip asks for the quick pass, and it did so twice');
 }));
 
+test('a chip keeps Include archived: the address and the request carry it for every scope', () => withFixture(async f => {
+  await seed(f);
+  const dom = await mountApp(f, 'owner', { hash: '#/search?q=grace&scope=everything&archived=1' });
+  await until(() => done(dom), 'everything results');
+  for (const scope of ['places', 'sermons', 'note_text', 'everything']) {
+    const before = searchCalls(dom).length;
+    byAttr(dom, 'id', 'search-archived').checked = true; // a browser sets this from the checked attribute; the fake DOM does not
+    chip(dom, scope).dispatch('click');
+    await until(() => pressed(dom).join() === scope && searchCalls(dom).length === before + 1, `${scope} chip sent its request`);
+    assert.equal(dom.hash(), `#/search?q=grace&scope=${scope}&archived=1`);
+    assert.match(searchCalls(dom).at(-1), /include_archived=true/, `the ${scope} chip keeps Include archived`);
+    await until(() => settled(dom), `${scope} settled`);
+  }
+  const off = await mountApp(f, 'owner', { hash: '#/search?q=grace&scope=everything' });
+  await until(() => done(off), 'results without archived');
+  chip(off, 'sermons').dispatch('click');
+  await until(() => off.hash() === '#/search?q=grace&scope=sermons', 'no archived when it is off');
+  assert.match(searchCalls(off).at(-1), /include_archived=false/);
+}));
+
 test('the scope that is sent is the one in the address, and the other parts of the query are kept', () => withFixture(async f => {
   await seed(f);
   for (const scope of ['places', 'sermons', 'note_text', 'everything']) {
@@ -261,7 +281,7 @@ test('highlight offsets at the start, middle and end of a snippet land on the ma
     const [first] = server.highlights;
     const marks = shown.filter(p => p.mark);
     assert.ok(marks.length >= 1, where);
-    assert.equal(marks[0].text.toLowerCase(), where === 'middle' ? 'grace' : 'grace', where);
+    assert.equal(marks[0].text, where === 'start' ? 'Grace' : 'grace', `${where}: the match keeps the casing of the notes`);
     const before = shown.slice(0, shown.findIndex(p => p.mark)).map(p => p.text).join('');
     assert.equal(before.length, first.start, `${where}: the mark starts at the server's offset`);
     if (where === 'start') { assert.equal(first.start, 0); assert.equal(shown[0].mark, true, 'the snippet opens on the match'); }
@@ -292,12 +312,30 @@ test('a snippet with markup characters stays text: no element, no entity, the ch
   assert.deepEqual(highlightParts(text, [{ start: 28, end: 33 }]).map(p => p.text), ['<img src=x onerror=alert(1)>', 'grace', '&amp;<b>']);
 }));
 
+test('a highlight past the end of the text is cut to it, and overlapping ranges are merged', () => {
+  assert.deepEqual(highlightParts('grace is enough', [{ start: 9, end: 99 }]), [{ text: 'grace is ', mark: false }, { text: 'enough', mark: true }]);
+  assert.deepEqual(highlightParts('grace', [{ start: 5, end: 9 }]), [{ text: 'grace', mark: false }], 'a range that starts after the text is dropped');
+  assert.deepEqual(highlightParts('grace is enough', [{ start: 0, end: 7 }, { start: 4, end: 9 }]).map(p => [p.text, p.mark]), [['grace is ', true], ['enough', false]]);
+  assert.deepEqual(highlightParts('🙏 grace', [{ start: 3, end: 8 }]).map(p => [p.text, p.mark]), [['🙏 ', false], ['grace', true]]);
+});
+
 test('a highlight can sit at the first and the last character of a snippet', () => {
   assert.deepEqual(highlightParts('grace is enough', [{ start: 0, end: 5 }]), [{ text: 'grace', mark: true }, { text: ' is enough', mark: false }]);
   assert.deepEqual(highlightParts('is enough grace', [{ start: 10, end: 15 }]), [{ text: 'is enough ', mark: false }, { text: 'grace', mark: true }]);
   assert.deepEqual(highlightParts('grace', [{ start: 0, end: 5 }]), [{ text: 'grace', mark: true }]);
   assert.deepEqual(highlightParts('a grace b', [{ start: 2, end: 7 }]).map(p => p.mark), [false, true, false]);
   assert.deepEqual(highlightParts('grace and grace', [{ start: 0, end: 5 }, { start: 10, end: 15 }]).map(p => [p.text, p.mark]), [['grace', true], [' and ', false], ['grace', true]]);
+});
+
+test('each scope shapes only its own part, even when the stage holds more', () => {
+  const data = { query: { kind: 'text' }, locations: [{ id: 'p1', name: 'Harbor' }], sermonMatches: [{ sermon_id: 's1', place_id: 'p1' }], notesMatches: [{ sermon_id: 's2', place_id: 'p1' }] };
+  const stage = { phase: 'ready', data };
+  const shape = scope => shapeSearch({ scope, quick: scope === 'everything' ? stage : null, deep: stage, q: 'x' });
+  const counts = s => [s.sermons.length, s.notes.length, s.locations.length];
+  assert.deepEqual(counts(shape('places')), [0, 0, 1]);
+  assert.deepEqual(counts(shape('sermons')), [1, 0, 0]);
+  assert.deepEqual(counts(shape('note_text')), [0, 1, 0]);
+  assert.deepEqual(counts(shape('everything')), [1, 1, 1]);
 });
 
 // ---------------------------------------------------------------- quick filters jump to the Search page
@@ -314,6 +352,10 @@ test('the Library quick filter jumps to Everything with the query kept', () => w
   assert.match(searchCalls(dom).at(-1), /[?&]q=harbor&scope=everything/);
   // Spaces are tidied, not lost, and an empty box jumps with no query.
   dom.go('#/library');
+  type(byAttr(dom, 'id', 'location-search'), 'harbor');
+  byAttr(dom, 'data-search-mode', 'everything').dispatch('click');
+  assert.doesNotMatch(dom.pushed.at(-1), /archived/, 'no archived while the switch is off');
+  dom.go('#/library');
   type(byAttr(dom, 'id', 'location-search'), '  grace   is enough ');
   byAttr(dom, 'data-search-mode', 'everything').dispatch('click');
   assert.equal(dom.pushed.at(-1), '#/search?q=grace+is+enough&scope=everything');
@@ -322,6 +364,18 @@ test('the Library quick filter jumps to Everything with the query kept', () => w
   type(byAttr(dom, 'id', 'location-search'), '');
   byAttr(dom, 'data-search-mode', 'everything').dispatch('click');
   assert.equal(dom.pushed.at(-1), '#/search?scope=everything');
+
+  // Include archived is carried from the Library too. The switch is shared, so turn it on from All Sermons.
+  dom.go('#/all-sermons');
+  await until(() => all(dom.root, e => e.getAttribute('id') === 'include-archived').length === 1, 'switch');
+  const archived = byAttr(dom, 'id', 'include-archived');
+  archived.checked = true;
+  archived.dispatch('change');
+  await settle();
+  dom.go('#/library');
+  type(byAttr(dom, 'id', 'location-search'), 'harbor');
+  byAttr(dom, 'data-search-mode', 'everything').dispatch('click');
+  assert.equal(dom.pushed.at(-1), '#/search?q=harbor&scope=everything&archived=1');
 }));
 
 test('the All Sermons quick filter jumps to Everything with the query kept, from the toggle and from the no-match action', () => withFixture(async f => {
@@ -330,7 +384,18 @@ test('the All Sermons quick filter jumps to Everything with the query kept, from
   await until(() => sermonRows(dom).length === 5, 'rows');
   const box = byAttr(dom, 'id', 'all-sermons-search');
   assert.deepEqual(all(dom.root, e => e.hasAttribute('data-search-mode')).map(e => [e.getAttribute('data-search-mode'), e.getAttribute('aria-pressed')]), [['sermons', 'true'], ['everything', 'false']]);
-  type(box, 'grace');
+  type(box, '  grace   is enough ');
+  byAttr(dom, 'data-search-mode', 'everything').dispatch('click');
+  assert.deepEqual(dom.pushed, ['#/search?q=grace+is+enough&scope=everything'], 'the toggle tidies spaces like the no-match action');
+  dom.go('#/all-sermons');
+  await until(() => sermonRows(dom).length === 0, 'rows filtered by the untidy words');
+  type(byAttr(dom, 'id', 'all-sermons-search'), '');
+  byAttr(dom, 'data-search-mode', 'everything').dispatch('click');
+  assert.equal(dom.pushed.at(-1), '#/search?scope=everything', 'an empty box jumps with no query');
+  dom.pushed.length = 0;
+  dom.go('#/all-sermons');
+  await until(() => sermonRows(dom).length === 5, 'rows again');
+  type(byAttr(dom, 'id', 'all-sermons-search'), 'grace');
   byAttr(dom, 'data-search-mode', 'everything').dispatch('click');
   assert.deepEqual(dom.pushed, ['#/search?q=grace&scope=everything']);
   await until(() => done(dom), 'search ran');
