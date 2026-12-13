@@ -104,6 +104,8 @@ const acceptButton = (dom, name) => one(byAttr(section(dom), 'data-suggestion', 
 const hideButton = (dom, name) => one(byAttr(section(dom), 'data-suggestion', name), e => e.getAttribute('data-action') === 'hide-tag');
 const removeButton = (dom, name) => one(byAttr(section(dom), 'data-tag-name', name), e => e.getAttribute('data-action') === 'remove-tag');
 const input = dom => one(section(dom), e => e.getAttribute('id') === 'tag-add-input');
+/** The links inside the Tags section: each tag's name, pointing at All Sermons filtered on it. */
+const tagLinks = dom => all(section(dom), e => e.tag === 'a');
 const form = dom => one(section(dom), e => e.hasAttribute('data-tag-form'));
 const errorBox = dom => one(section(dom), e => e.hasAttribute('data-tag-error'));
 const shownError = dom => { const box = errorBox(dom); return box.hasAttribute('hidden') ? '' : textOf(box).trim(); };
@@ -149,6 +151,45 @@ for (const layout of ['original', 'a']) {
   }));
 }
 
+for (const layout of ['original', 'a']) {
+  test(`each tag in the Tags section links to All Sermons filtered on it, and the link opens that list (layout ${layout})`, () => withFixture(async f => {
+    seed(f, { active: ['grace', 'Hope in God & more'] });
+    const calls = [];
+    const dom = await mountApp(f, 'owner', { layout, calls });
+    await ready(dom);
+    const links = tagLinks(dom);
+    assert.deepEqual(links.map(a => textOf(a)), ['grace', 'Hope in God & more']);
+    assert.deepEqual(links.map(a => a.getAttribute('href')), ['#/all-sermons?tag=grace', '#/all-sermons?tag=Hope%20in%20God%20%26%20more']);
+    assert.ok(links.every(a => a.getAttribute('data-tag-link') && !a.getAttribute('href').includes('/sermons/')), 'the link filters the list, it does not reopen the sermon');
+    assert.equal(removeButton(dom, 'grace').tag, 'button', 'Remove stays a separate button, not part of the link');
+    // Following the link shows All Sermons with the tag as an active chip and sends it to the list endpoint.
+    dom.go(links[1].getAttribute('href'));
+    await until(() => all(dom.root, e => e.getAttribute('data-active-tag') === 'Hope in God & more').length === 1, 'the active tag chip on All Sermons');
+    assert.ok(calls.some(call => /^GET \/api\/workspaces\/[^/]+\/all-sermons\?.*tag=Hope(%20|\+)in(%20|\+)God(%20|\+)%26(%20|\+)more/.test(call)), 'the tag reaches the list endpoint');
+  }));
+}
+
+test('a tag added in the editor links to All Sermons at once, and an archived sermon turns Include archived on', () => withFixture(async f => {
+  seed(f);
+  const dom = await mountApp(f, 'owner');
+  await ready(dom);
+  type(dom, 'Perseverance');
+  submit(dom);
+  await until(() => pills(dom).includes('Perseverance'), 'the new tag');
+  assert.deepEqual(tagLinks(dom).map(a => a.getAttribute('href')), ['#/all-sermons?tag=grace', '#/all-sermons?tag=trust', '#/all-sermons?tag=Perseverance']);
+  assert.ok(tagLinks(dom).every(a => !a.getAttribute('href').includes('archived')), 'a live sermon does not touch Include archived');
+}));
+
+test('a tag link on an archived sermon turns Include archived on, so the sermon is in the list it opens', () => withFixture(async f => {
+  seed(f);
+  f.db.execute("UPDATE sermons SET archived_at = '2026-11-01T00:00:00.000Z' WHERE id = ?", [A]);
+  const dom = await mountApp(f, 'viewer');
+  await settle();
+  const hrefs = tagLinks(dom).map(a => a.getAttribute('href'));
+  assert.equal(hrefs.length, 2);
+  assert.ok(hrefs.every(href => /^#\/all-sermons\?.*tag=/.test(href) && /archived/.test(href)), hrefs.join(' '));
+}));
+
 for (const actor of ['owner', 'admin', 'editor']) {
   test(`${actor} gets the editor and can add a tag`, () => withFixture(async f => {
     seed(f);
@@ -168,7 +209,8 @@ test('a Viewer sees the tags and no write control, never reads suggestions, and 
   const box = section(dom);
   assert.equal(box.getAttribute('data-tag-editor'), 'view');
   assert.deepEqual(pills(dom), ['grace', 'trust']);
-  assert.deepEqual(all(box, e => ['button', 'input', 'form', 'a'].includes(e.tag)), [], 'no control of any kind inside the section');
+  assert.deepEqual(all(box, e => ['button', 'input', 'form'].includes(e.tag)), [], 'no write control of any kind inside the section');
+  assert.deepEqual(tagLinks(dom).map(a => a.getAttribute('href')), ['#/all-sermons?tag=grace', '#/all-sermons?tag=trust'], 'the only links are the read-only tag links');
   assert.equal(all(dom.root, e => e.hasAttribute('data-suggestion') || e.hasAttribute('data-tag-form')).length, 0);
   assert.equal(dom.calls.some(call => call.includes('/tags')), false, 'the Viewer page does not even read the tag list');
   assert.deepEqual(headerTags(dom), ['grace', 'trust']);
