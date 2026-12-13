@@ -6,6 +6,8 @@ export type ViewPrefs = {
   libraryView?: 'covers' | 'rows' | 'table' | 'calendar';
   locationView?: 'covers' | 'rows' | 'table';
   historyView?: 'covers' | 'rows' | 'table';
+  /** The Library place page's sort (location history), saved like historyView. */
+  historySort?: 'date-desc' | 'date-asc' | 'count-desc' | 'count-asc' | 'title-asc' | 'title-desc';
   sort?: 'recent' | 'title' | 'added';
   archive?: 'active' | 'archived';
   series?: string;
@@ -28,6 +30,7 @@ const FIELDS: Record<keyof ViewPrefs, Check> = {
   libraryView: oneOf('covers', 'rows', 'table', 'calendar'),
   locationView: oneOf('covers', 'rows', 'table'),
   historyView: oneOf('covers', 'rows', 'table'),
+  historySort: oneOf('date-desc', 'date-asc', 'count-desc', 'count-asc', 'title-asc', 'title-desc'),
   sort: oneOf('recent', 'title', 'added'),
   archive: oneOf('active', 'archived'),
   series: text(200),

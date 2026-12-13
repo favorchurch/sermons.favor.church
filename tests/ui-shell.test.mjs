@@ -545,7 +545,12 @@ test('css honours reduced motion, shows focus, and stacks the table on phones', 
   assert.match(reduced, /transition:\s*none\s*!important/);
   assert.match(css, /:focus-visible\s*\{[^}]*outline:\s*3px/);
   assert.match(css, /@media \(max-width: 720px\)[\s\S]*\.sermon-table td::before/);
-  assert.ok(!/outline:\s*none/.test(css.replace(/main:focus[^}]*\}/, '').replace(/\.card-link:focus-visible[^}]*\}/, '').replace(/\.chip-link:focus-visible[^}]*\}/, '')), 'focus outlines are never removed');
+  // Exemptions: the place page's count pill button moves its ring to the visible pill inside it, and the opened history
+  // regions (tabindex -1) only take focus from a script, after "Show N more dates", so they carry no ring of their own.
+  const exempt = css.replace(/main:focus[^}]*\}/, '').replace(/\.card-link:focus-visible[^}]*\}/, '').replace(/\.chip-link:focus-visible[^}]*\}/, '')
+    .replace(/\.ch-toggle:focus-visible \{ outline: none; \}/, '').replace(/\.ch-history:focus \{ outline: none; \}/, '').replace(/\.ch-earlier-list:focus \{ outline: none; \}/, '');
+  assert.ok(!/outline:\s*none/.test(exempt), 'focus outlines are never removed');
+  assert.match(css, /\.ch-toggle:focus-visible \.ch-pill \{ outline: 3px solid var\(--focus\)/, 'the count pill shows the ring the button gives up');
   // The one other exemption moves the ring to the pill that holds the link (see ui-all-sermons.test.mjs).
   assert.match(css, /\.chip:has\(> \.chip-link:focus-visible\)[^{]*\{ outline: 3px solid/);
   for (const motion of ['shelfSway', 'riseIn', 'slowTurn']) assert.ok(css.includes('@keyframes ' + motion));
@@ -1672,7 +1677,9 @@ test('location history is one row per sermon listing every date preached there, 
     assert.ok(history.hasClass('history-table'), 'history opens in Table');
     const rows = all(history, e => e.tag === 'tr' && e.hasClass('clickable-row'));
     assert.equal(rows.length, 1, 'repeated occasions of one sermon are one row');
-    const text = textOf(rows[0]);
+    assert.match(textOf(rows[0]), /\+1 earlier/, 'the latest date shows first, the rest behind "+1 earlier"');
+    one(rows[0], e => e.hasClass('ch-earlier')).dispatch('click');
+    const text = textOf(all(one(dom.root, e => e.getAttribute('data-view') === 'location-history'), e => e.tag === 'tr' && e.hasClass('clickable-row'))[0]);
     assert.match(text, /Alpha Hope Sermon/);
     assert.ok(/Jun(e)? 1, 2025/.test(text) && /Mar(ch)? 9, 2025/.test(text), 'every date here is listed');
     assert.ok(text.search(/Jun(e)? 1, 2025/) < text.search(/Mar(ch)? 9, 2025/), 'most recent occurrence first');

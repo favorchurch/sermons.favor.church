@@ -31,6 +31,9 @@ const app = createApp({
   today: () => manilaToday(),
   navigate: url => location.assign(url),
   scrollToTop: () => window.scrollTo(0, 0),
+  // A place page returns to where it was scrolled when Back leaves one of its sermons.
+  readScroll: () => window.scrollY,
+  scrollTo: y => window.scrollTo(0, y),
   initialLayout
 });
 

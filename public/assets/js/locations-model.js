@@ -309,6 +309,45 @@ export function sermonsForLocation(locationId, sermons, events) {
   });
 }
 
+// Location history (a place page): six orders, one choice shared by Covers, Quick rows and Table.
+// [key, select label, phone button label, phone button label at 360px and narrower]
+export const HISTORY_SORTS = [
+  ['date-desc', 'Date: newest first', 'Newest', 'Newest'],
+  ['date-asc', 'Date: oldest first', 'Oldest', 'Oldest'],
+  ['count-desc', 'Times preached: most first', 'Most preached', 'Most'],
+  ['count-asc', 'Times preached: least first', 'Least preached', 'Least'],
+  ['title-asc', 'Title: A–Z', 'Title A–Z', 'A–Z'],
+  ['title-desc', 'Title: Z–A', 'Title Z–A', 'Z–A']
+];
+export const HISTORY_SORT_KEYS = HISTORY_SORTS.map(([key]) => key);
+export const DEFAULT_HISTORY_SORT = 'date-desc';
+/** An opened history shows this many dates; the rest sit behind "Show N more dates". */
+export const HISTORY_OCCASION_CAP = 6;
+
+/**
+ * Orders sermonsForLocation rows for the place page, over the whole filtered list. "Date" is the latest dated preaching
+ * here (lastHere) and "Times preached" the occasions here (countHere). A sermon with no usable date sits at the end of
+ * both date orders: first those preached on an unknown date, then those never preached. Ties: date orders then title
+ * A–Z; count orders then newest date, then title A–Z; title orders (same title) newest date first. The id ends every tie.
+ */
+export function sortHistoryRows(rows, sort = DEFAULT_HISTORY_SORT) {
+  const title = (a, b) => a.sermon.title.localeCompare(b.sermon.title, undefined, { sensitivity: 'base', numeric: true });
+  const id = (a, b) => String(a.sermon.id).localeCompare(String(b.sermon.id));
+  const undated = (a, b) => (a.lastHere ? 0 : 1) - (b.lastHere ? 0 : 1) ||
+    (a.lastHere || b.lastHere ? 0 : Number(b.countHere > 0) - Number(a.countHere > 0));
+  const newest = (a, b) => undated(a, b) || (a.lastHere && b.lastHere ? b.lastHere.date.localeCompare(a.lastHere.date) : 0);
+  const oldest = (a, b) => undated(a, b) || (a.lastHere && b.lastHere ? a.lastHere.date.localeCompare(b.lastHere.date) : 0);
+  const orders = {
+    'date-desc': (a, b) => newest(a, b) || title(a, b) || id(a, b),
+    'date-asc': (a, b) => oldest(a, b) || title(a, b) || id(a, b),
+    'count-desc': (a, b) => b.countHere - a.countHere || newest(a, b) || title(a, b) || id(a, b),
+    'count-asc': (a, b) => a.countHere - b.countHere || newest(a, b) || title(a, b) || id(a, b),
+    'title-asc': (a, b) => title(a, b) || newest(a, b) || id(a, b),
+    'title-desc': (a, b) => title(b, a) || newest(a, b) || id(a, b)
+  };
+  return [...(rows || [])].sort(orders[sort] || orders[DEFAULT_HISTORY_SORT]);
+}
+
 /**
  * The sermon detail's locations[] (see docs/library-api.md) as list groups. The API already groups by place,
  * newest first, with No location last, so this only names the fallback group and puts the location the reader
