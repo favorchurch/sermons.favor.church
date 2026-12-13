@@ -4,9 +4,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { FakeDocument, FakeElement, all, one, textOf } from './helpers/fake-dom.mjs';
 
-const root = new URL('../', import.meta.url).pathname;
+const root = fileURLToPath(new URL('../', import.meta.url));
 const read = path => readFileSync(root + path, 'utf8');
 
 function installDom(layout) {
@@ -55,7 +56,7 @@ test('the boot HTML shows the logo in a status splash with a visually hidden lab
   assert.equal(html.split('Loading your library').length - 1, 1, 'the label appears once in the boot HTML');
   assert.doesNotMatch(html, /<p class="boot" role="status">/, 'the text-only line is gone (the noscript message stays text)');
   assert.match(html, /<link rel="stylesheet" href="\/assets\/themes\/browse\.css">/, 'the splash styles load with the page');
-  assert.ok(html.indexOf('class="splash"') > html.indexOf('<main'), 'the splash sits in main, where the app renders');
+  assert.ok(box > html.indexOf('<main') && box < html.indexOf('</main>'), 'the splash sits inside main, where the app renders');
 });
 
 test('the library and boot loading state is the logo splash: heading kept, no skeleton, the label kept for the page announcer', async () => {
@@ -198,7 +199,8 @@ test('the splash box is one fixed box centred on the viewport, takes no pointer 
 
 test('the splash motion is declared only under prefers-reduced-motion: no-preference, and the reduce block turns it off', () => {
   const css = read('public/assets/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  const animated = rules(css).filter(r => selectorsOf(r).includes('.splash-logo') && /animation\s*:/.test(r.body));
+  const isSplash = selector => /\.(state-)?splash/.test(selector);
+  const animated = rules(css).filter(r => selectorsOf(r).some(isSplash) && /animation\s*:/.test(r.body));
   assert.ok(animated.length >= 1, 'the logo animates');
   for (const r of animated) {
     if (/animation\s*:\s*none/.test(r.body)) assert.match(r.media, /prefers-reduced-motion:\s*reduce/, 'a disabled animation sits in the reduce block');
@@ -210,11 +212,87 @@ test('the splash motion is declared only under prefers-reduced-motion: no-prefer
   assert.match(decl(motion.body, 'animation'), /^splashPulse\b/, 'the declared animation is the pulse');
   const frames = /@keyframes splashPulse\s*\{([\s\S]*?)\n\}/.exec(css);
   assert.ok(frames, 'the keyframes it names exist');
-  assert.doesNotMatch(frames[1], /\b(?!transform\b)(top|left|width|height|margin|padding|opacity)\s*:/, 'the pulse moves only transform, so the box does not change size');
+  const props = [...frames[1].matchAll(/([a-z-]+)\s*:/g)].map(m => m[1]);
+  assert.ok(props.length > 0 && props.every(p => p === 'transform'), 'the pulse moves only transform, so the box does not change size');
 });
 
 test('visual-states.md: the reduced-motion splash state is the default splash state with preview_motion=reduce', async () => {
   const doc = read('docs/qa/visual-states.md');
   const line = doc.split('\n').find(l => l.startsWith('splash-library-reduced-motion = '));
   assert.equal(line, 'splash-library-reduced-motion = navigate /?preview=loading&preview_layout=a&preview_motion=reduce&state=splash-library-reduced-motion#/library ;; wait .state-splash .splash-logo -> expect .state-splash .splash-logo');
+});
+
+test('no theme stylesheet changes the splash box: position, size, spacing and background come from app.css alone', () => {
+  const BOX = ['position', 'inset', 'top', 'right', 'bottom', 'left', 'margin', 'padding', 'max-width', 'width', 'height', 'display', 'place-items', 'background', 'border', 'box-shadow', 'pointer-events', 'z-index'];
+  const SPLASH = /\.(state|state-loading|state-splash|splash|splash-logo|splash-status)(?![\w-])/;
+  for (const themeFile of ['browse.css', 'layout.css', 'other.css']) {
+    for (const r of rules(read('public/assets/themes/' + themeFile).replace(/\/\*[\s\S]*?\*\//g, ''))) {
+      for (const selector of r.selector.split(/,\s*/)) {
+        const element = selector.trim().split(/\s+|>/).pop(); // the compound that names the element itself
+        if (!SPLASH.test(element)) continue;
+        for (const property of BOX) assert.equal(decl(r.body, property), undefined, themeFile + ': "' + selector + '" sets ' + property + ' on the splash or its base state');
+      }
+    }
+  }
+});
+
+test('a boot splash left in main is replaced when the app renders, so one splash never sits over a page', async () => {
+  const { createApp } = await import('../public/assets/js/app.js');
+  const doc = installDom('a');
+  try {
+    const main = doc.createElement('main');
+    const bootSplash = doc.createElement('div');
+    bootSplash.setAttribute('class', 'splash');
+    main.append(bootSplash);
+    const headerRoot = doc.createElement('header');
+    const announcer = doc.createElement('div');
+    const toastRoot = doc.createElement('div');
+    doc.body.append(main, headerRoot, announcer, toastRoot);
+    assert.equal(all(main, n => n.hasClass('splash')).length, 1, 'the boot splash is in main before the app starts');
+    const api = { get: () => new Promise(() => {}), post: () => new Promise(() => {}) };
+    const app = createApp({ api, root: main, headerRoot, announcer, toastRoot, getHash: () => '#/library', setHash() {}, today: () => '2026-12-09', navigate() {}, initialLayout: 'a' });
+    app.start();
+    await settle();
+    assert.equal(all(main, n => n.hasClass('splash')).length, 0, 'the boot splash is replaced, not kept');
+    assert.equal(all(main, n => n.hasClass('state-splash')).length, 1, 'the loading splash takes its place');
+  } finally { delete globalThis.document; }
+});
+
+test('a sermon whose record is still loading keeps its own skeleton: the splash is only the library loading screen', async () => {
+  const { handleRequest } = await import('../src/auth/app.ts');
+  const { SESSION_COOKIE } = await import('../src/auth/security.ts');
+  const { fixture, ids, origin } = await import('./helpers/library-fixture.mjs');
+  const { createApi } = await import('../public/assets/js/api.js');
+  const { createApp } = await import('../public/assets/js/app.js');
+  const f = await fixture();
+  try {
+    const sermonPath = '/api/workspaces/' + ids.w1 + '/sermons/' + ids.sermon1;
+    const api = createApi({ fetchImpl: async (path, init) => {
+      if (init.method === 'GET' && path === sermonPath) return new Promise(() => {}); // the sermon record never arrives
+      return handleRequest(new Request(origin + path, { method: init.method, headers: { ...init.headers, cookie: SESSION_COOKIE + '=' + f.tokens.owner }, body: init.body }), f.env);
+    } });
+    const doc = installDom('a');
+    const main = doc.createElement('main');
+    const headerRoot = doc.createElement('header');
+    const announcer = doc.createElement('div');
+    const toastRoot = doc.createElement('div');
+    doc.body.append(main, headerRoot, announcer, toastRoot);
+    const app = createApp({ api, root: main, headerRoot, announcer, toastRoot, getHash: () => '#/sermons/' + ids.sermon1, setHash() {}, today: () => '2026-12-09', navigate() {}, initialLayout: 'a' });
+    await app.start();
+    await settle();
+    assert.equal(all(main, n => n.hasClass('state-splash') || n.hasClass('splash-logo')).length, 0, 'no splash while the sermon record loads');
+    assert.ok(all(main, n => n.hasClass('skeleton-list') || n.hasClass('skeleton-card')).length > 0, 'the sermon loading state keeps its skeleton');
+    assert.equal(textOf(main), 'Loading sermon…');
+  } finally { f.db.close(); delete globalThis.document; }
+});
+
+test('visual-states.md: every library loading state expects the splash, and no description calls it a skeleton', async () => {
+  const doc = read('docs/qa/visual-states.md');
+  const lines = doc.split('\n');
+  const libraryLoading = lines.filter(l => /^loading-[\w-]*library = /.test(l));
+  assert.ok(libraryLoading.length >= 3, 'the three library loading states are listed');
+  for (const line of libraryLoading) assert.match(line, /-> expect \.splash-logo$/, line.split(' = ')[0] + ' expects the splash');
+  for (const line of lines.filter(l => /loading-(side-rail|top-bar|original)-library/.test(l) && !/^loading-[\w-]*library = /.test(l))) {
+    assert.doesNotMatch(line, /skeleton/i, 'a library loading row describes the splash, not skeleton rows: ' + line.slice(0, 60));
+  }
 });
