@@ -73,6 +73,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   let headerSignature = null;
   let needsFocus = false;
   let toastTimer = null;
+  let toastHasTrashLink = false;
 
   // The same message twice in a row is still a change for a screen reader, so a repeated search is announced again.
   const announce = message => {
@@ -87,17 +88,23 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     loadingNext = label;
     return loadingState(label, title, options);
   };
-  function toast(message, { trashLink = false } = {}) {
-    if (!toastRoot) return;
+  function clearToast() {
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = null;
+    toastHasTrashLink = false;
+    if (toastRoot) toastRoot.textContent = '';
+  }
+
+  function toast(message, { trashLink = false } = {}) {
+    if (!toastRoot) return;
+    clearToast();
+    toastHasTrashLink = trashLink;
     if (trashLink) {
-      const clear = () => { toastRoot.textContent = ''; };
-      toastRoot.replaceChildren(message + ' ', h('a', { href: '#/settings/trash', onclick: clear }, 'View Trash'),
-        h('button', { type: 'button', onclick: clear }, 'Dismiss'));
+      toastRoot.replaceChildren(message + ' ', h('a', { href: '#/settings/trash', onclick: clearToast }, 'View Trash'),
+        h('button', { type: 'button', onclick: clearToast }, 'Dismiss'));
     } else {
       toastRoot.textContent = message;
-      toastTimer = setTimeout(() => { toastRoot.textContent = ''; }, 6000);
+      toastTimer = setTimeout(clearToast, 6000);
     }
   }
 
@@ -277,6 +284,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
 
   function switchWorkspace(id) {
     if (id === state.workspaceId) return;
+    if (toastHasTrashLink) clearToast();
     state.workspaceId = id;
     state.locationQuery = '';
     state.locationFilters = { ...NO_FILTERS };

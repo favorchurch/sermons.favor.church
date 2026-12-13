@@ -275,6 +275,22 @@ test('delete: switching workspace during a delete does not offer a Trash link fo
   });
 });
 
+test('delete: switching workspace after success removes the old workspace Trash link', async () => {
+  await withFixture(async f => {
+    f.db.execute("INSERT INTO workspace_memberships(workspace_id,account_id,role,accepted_at) VALUES (?,?,'viewer',CURRENT_TIMESTAMP)", [ids.w2, ids.editor]);
+    const dom = await mountApp(f, 'editor', { hash: sermonPage(ids.sermon1) });
+    const dialog = await openEditSermon(dom);
+    toggle(dialog, 'delete').dispatch('click');
+    byAction(dialog, 'delete-sermon')[0].dispatch('click');
+    byAction(dialog, 'confirm-delete')[0].dispatch('click');
+    await until(() => all(dom.toast, e => e.tag === 'a' && e.getAttribute('href') === '#/settings/trash').length === 1, 'Trash link shown');
+    one(dom.header, e => e.tag === 'button' && textOf(e).startsWith('Private Beta')).dispatch('click');
+    await until(() => dom.app.state.workspaceId === ids.w2 && dom.app.state.phase === 'ready', 'second workspace loaded');
+    assert.equal(textOf(dom.toast), '', 'the previous workspace’s delete confirmation is cleared');
+    assert.equal(all(dom.toast, e => e.tag === 'a' && e.getAttribute('href') === '#/settings/trash').length, 0, 'no misleading Trash link');
+  });
+});
+
 test('delete: a Viewer has no Edit, no Delete, no Trash, and the server refuses a direct call', async () => {
   await withFixture(async f => {
     const dom = await mountApp(f, 'viewer', { hash: sermonPage(ids.sermon1) });
