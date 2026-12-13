@@ -191,6 +191,15 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 650; background: #ffffffb3; color: #26392c; border: 1px solid #ffffff80; overflow-wrap: anywhere; }
 .chip:not(.chip-ref) { font-weight: 500; border-style: dashed; border-color: #26392c80; }
+/* A tag on the detail page links to All Sermons filtered on it. The link fills the pill (the pill's padding moves onto it), so the whole pill is the target, 44 px tall with the ::after. */
+.chip:has(> .chip-link), .chip-tag:has(> .chip-link) { padding: 0; }
+.chip-link { position: relative; display: inline-flex; align-items: center; padding: 3px 10px; color: var(--accent-strong); text-decoration: none; }
+.chip-link::after { content: ''; position: absolute; inset: -9px 0; }
+.chip-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.chip:has(> .chip-link:hover), .chip-tag:has(> .chip-link:hover) { border-color: var(--accent); background: var(--accent-soft); }
+/* The focus ring goes round the pill, not the link text inside it. */
+.chip-link:focus-visible { outline: none; }
+.chip:has(> .chip-link:focus-visible), .chip-tag:has(> .chip-link:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
 .detail-actions { display: flex; gap: 8px; flex-wrap: wrap; align-content: start; }
 .view-only { font-size: 12.5px; font-weight: 650; background: #ffffffb3; color: var(--ink); padding: 6px 12px; border-radius: 999px; align-self: start; }
 .detail-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 28px; margin-top: 26px; }

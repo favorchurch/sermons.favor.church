@@ -771,6 +771,17 @@ html[data-layout="a"] .chip-tag, html[data-layout="c"] .chip-tag {
   color: var(--theme-text);
   font-size: 13px;
 }
+html[data-layout="a"] .chip-tag:has(> .chip-link), html[data-layout="c"] .chip-tag:has(> .chip-link) {
+  padding: 0;
+}
+html[data-layout="a"] .chip-tag > .chip-link, html[data-layout="c"] .chip-tag > .chip-link {
+  padding: 3px 8px;
+  color: var(--theme-accent-strong);
+}
+html[data-layout="a"] .chip-tag:has(> .chip-link:hover), html[data-layout="c"] .chip-tag:has(> .chip-link:hover) {
+  background: var(--browse-hover);
+  border-color: var(--theme-accent);
+}
 html[data-layout="a"] .detail-actions, html[data-layout="c"] .detail-actions {
   display: flex;
   gap: 8px;

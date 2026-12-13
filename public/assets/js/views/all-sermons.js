@@ -8,8 +8,8 @@ import { describeError } from '../api.js';
 import { formatWhenShort, plural } from '../format.js';
 import { canEdit } from '../permissions.js';
 import {
-  GROUPINGS, LIST_SORTS, groupingNote, lastPreachedText, listSummary, nextSort, preachedAgainText, tagNames, timelineSections,
-  timelineSummary, timesPreachedText
+  GROUPINGS, LIST_SORTS, groupingNote, hasTag, lastPreachedText, listSummary, nextSort, preachedAgainText, tagFocusKey, tagNames,
+  timelineSections, timelineSummary, timesPreachedText
 } from '../all-sermons-model.js';
 import { lineIcon } from './covers.js';
 import { archivedSwitch } from './library.js';
@@ -20,7 +20,7 @@ const VIEWS = [['list', 'List', 'rows'], ['timeline', 'Timeline', 'timeline']];
 
 /** A tag as a button: choosing it adds it to the filter, choosing it again takes it off. */
 function tagChip(tag, active, toggleTag) {
-  const on = active.has(tag.id);
+  const on = hasTag(active, tag);
   return h('button', {
     type: 'button', class: `tag-chip${on ? ' is-active' : ''}`, 'data-tag-chip': tag.name, 'data-tag-id': tag.id,
     'aria-pressed': String(on), onclick: () => toggleTag(tag)
@@ -140,7 +140,7 @@ function tagBar(ctx) {
   return h('div', { class: 'tag-bar', id: 'all-sermons-tags', tabindex: '-1', role: 'group', 'aria-label': 'Tag filters' },
     h('span', { class: 'tag-bar-label' }, 'Tags:'),
     ...tags.map(tag => h('button', {
-      type: 'button', class: 'tag-chip is-active tag-remove', 'data-active-tag': tag.name, 'data-tag-id': tag.id, 'data-focus-key': `active-tag-${tag.id}`,
+      type: 'button', class: 'tag-chip is-active tag-remove', 'data-active-tag': tag.name, 'data-tag-id': tag.id ?? null, 'data-focus-key': tagFocusKey(tag),
       'aria-label': `Remove tag ${tag.name}`, onclick: () => ctx.toggleTag(tag)
     }, tag.name, h('span', { class: 'tag-x', 'aria-hidden': 'true' }, '\u00d7'))),
     h('button', { type: 'button', class: 'btn btn-quiet btn-sm btn-touch', 'data-action': 'clear-tags', onclick: () => ctx.clearTags() }, 'Clear tags'));
@@ -186,7 +186,7 @@ function results(ctx, active) {
 export function allSermonsPage(ctx) {
   const { state } = ctx;
   const data = ctx.answer.phase === 'ready' ? ctx.answer.data : null;
-  const active = new Set(state.tags.map(tag => tag.id));
+  const active = state.tags;
   const summary = data ? (state.view === 'list' ? listSummary(data, state.tags) : timelineSummary(data, state.tags)) : ctx.answer.phase === 'failed' ? '' : 'Loading\u2026';
   const note = data && state.view === 'timeline'
     ? h('p', { class: 'grouping-note', 'data-grouping-note': '', 'data-default': state.grouping === 'default' ? '' : null }, groupingNote(data, state.grouping),
