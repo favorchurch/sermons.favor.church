@@ -1,0 +1,9 @@
+/* Prototype-only chrome. None of this is part of the design. */
+.proto-panel { position: fixed; left: 8px; bottom: 8px; z-index: 300; max-width: 250px; padding: 6px 10px; border: 1px dashed #8a6d1f; border-radius: 6px; background: #fffbea; color: #4a3b10; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.proto-panel summary { cursor: pointer; font-weight: 700; }
+.proto-panel p { margin: 6px 0; }
+.proto-panel label { display: grid; gap: 2px; margin: 6px 0; }
+.proto-panel select, .proto-panel button { font: inherit; min-height: 30px; }
+.proto-toast { position: fixed; left: 50%; bottom: 20px; z-index: 310; transform: translateX(-50%); max-width: min(92vw, 520px); padding: 10px 14px; border: 1px dashed #8a6d1f; border-radius: 6px; background: #fffbea; color: #4a3b10; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; opacity: 0; pointer-events: none; }
+.proto-toast[data-show] { opacity: 1; }
+.proto-note { max-width: 60ch; margin: 0 0 16px; padding: 10px 14px; border: 1px dashed #8a6d1f; border-radius: 6px; background: #fffbea; color: #4a3b10; font-size: 13px; }
