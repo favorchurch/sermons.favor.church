@@ -151,7 +151,7 @@ Lists of records in Settings (pending invitations, Trash) are cards on the paper
 22. A sermon chooser shows full title plus where and when it was last preached and the preaching count, so same-titled sermons can be told apart. Closest and recent matches come first. Rico 2026-12-07.
 23. Every file uploader is a styled drop zone or button with a filename chip and replace/remove. Never the raw browser "Choose File / No file chosen". Rico 2026-12-07.
 24. Make adding easy: prefill what is known (last-used location, most recent Sunday), hide the rest under "More details", remove fields the server can detect. A typed title that matches an existing sermon links to it with a visible "Adding to" line and an undo. Rico 2026-12-07.
-25. Generated tags apply automatically and the owner can remove them afterwards. Scripture is detected from notes and the owner can correct it on the sermon page. Rico 2026-12-07.
+25. Generated tags are suggestions. They show as outlined pills and apply only when an Owner, Admin or Editor clicks + Add, and they can be hidden. Scripture is detected from notes and the owner can correct it on the sermon page. Rico 2026-12-07; suggestions opt-in per Rico 2026-12-11 ("Keep Add click").
 26. Archived items are excluded by default with a switch to include them. Rico 2026-12-03.
 
 **Behavior**
