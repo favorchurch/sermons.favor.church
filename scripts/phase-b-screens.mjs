@@ -5,7 +5,7 @@ const root = '/Users/rico/.local/state/auto-office/worktrees/ca03a333/T9';
 // Screenshots are evidence for Rico's sign-off and are never committed: they go outside the repository.
 const shots = '/Users/rico/.claude/skills/rico-mode/state/evidence/sermons-phaseb';
 await fs.mkdir(shots, {recursive:true});
-const names = ['nav-all-sermons-selected','place-page-owner','place-tools-modal','place-tools-aliases-expanded','place-tools-merge-expanded','location-merge-preview','all-sermons-list','all-sermons-timeline-tag','tag-editor-default','search-scope-everything','search-scope-places','search-scope-sermons','search-scope-note-text','search-snippet-middle','people-pending-list','people-invite-copy-link','delete-confirm','trash-list','pdf-retry-owner','import-start-owner','import-review-owner','import-review-editor','first-run-welcome','first-run-places','first-run-next'];
+const names = ['nav-all-sermons-selected','place-page-owner','place-tools-modal','place-tools-aliases-expanded','place-tools-merge-expanded','location-merge-preview','all-sermons-list','all-sermons-timeline-tag','tag-editor-default','search-scope-everything','search-scope-places','search-scope-sermons','search-scope-note-text','search-snippet-middle','people-pending-list','people-invite-copy-link','delete-confirm','trash-list','pdf-retry-owner','import-start-owner','import-review-owner','import-review-editor','first-run-welcome','first-run-places','first-run-next','detail-tag-link-viewer','detail-tag-link','all-sermons-link-two-tags','delete-return-all-sermons'];
 const doc = await fs.readFile(`${root}/docs/qa/visual-states.md`, 'utf8');
 const lines = new Map(doc.split('\n').filter(line => line.includes(' = navigate ')).map(line => [line.split(' = ')[0], line.split(' = ')[1]]));
 const missing = names.filter(name => !lines.has(name));
@@ -31,6 +31,10 @@ try {
         else if (step.startsWith('wait ')) await page.waitForSelector(step.slice(5), {state:'visible', timeout:15000});
         else if (step.startsWith('click ')) {
           if (name === 'nav-all-sermons-selected') await page.screenshot({path:`${shots}/nav-library-before-${width}.png`, clip:navClip});
+          if (name === 'detail-tag-link') {
+            await page.evaluate(() => document.fonts.ready);
+            await page.screenshot({path:`${shots}/detail-tag-links-${width}.png`, fullPage:true});
+          }
           await page.evaluate(selector => document.querySelector(selector)?.scrollIntoView({block:'center'}), step.slice(6));
           await page.click(step.slice(6));
           await page.evaluate(async () => {
@@ -45,6 +49,10 @@ try {
       }
       await page.waitForSelector(expected, {state:'visible', timeout:15000});
       if (name === 'people-invite-copy-link') await page.waitForFunction(() => !document.querySelector('#toast')?.textContent?.trim(), undefined, {timeout:10000});
+      if (name === 'detail-tag-link' || name === 'all-sermons-link-two-tags') {
+        const hash = await page.evaluate(() => location.hash);
+        if (!hash.includes('tag=grace')) throw Error(`${name}: missing grace tag in ${hash}`);
+      }
       if (name === 'import-review-owner' || name === 'import-review-editor') {
         await page.click('.import-table thead input[type=checkbox]');
         await page.waitForSelector('.import-table thead input:checked', {state:'visible', timeout:15000});
