@@ -30,9 +30,19 @@ export function nextSort(current, key) {
   return { sort: key, dir: SORT_DEFAULT_DIR[key] };
 }
 
-/** The tag ids of a list of { id, name } tags as the repeated tag_id query parameter. */
+/** The key two spellings of one tag share: the server matches names ignoring case and extra spaces. */
+// Each character lowercased on its own, as the server does (src/tags/names.ts), so a final sigma keys the same on both sides.
+export const tagKey = name => [...String(name ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim()].map(ch => ch.toLowerCase()).join('');
+export const hasTag = (tags, tag) => tags.some(entry => tagKey(entry.name) === tagKey(tag.name));
+/** A focus key for a tag's chip that is safe inside a quoted attribute selector. */
+export const tagFocusKey = tag => 'active-tag-' + encodeURIComponent(tagKey(tag.name));
+
+/**
+ * The tags a filter names, as the repeated tag_id query parameter for a chip that came from a row (it has an id) and the
+ * repeated tag parameter for one that came from an address (a name only).
+ */
 function addTags(params, tags) {
-  for (const tag of tags) params.append('tag_id', tag.id);
+  for (const tag of tags) { if (tag.id) params.append('tag_id', tag.id); else params.append('tag', tag.name); }
 }
 
 export function listQuery({ sort, dir, archived, tags }) {
