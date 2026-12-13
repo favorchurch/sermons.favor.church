@@ -2,7 +2,7 @@
 // Owner, Admin and Editor get Edit location, whose modal holds the place tools (name, thumbnail, aliases, merge).
 // Opens in Table by default and persists historyView independently of Library's locationView. The six sorts
 // (historySort) are shared by Covers, Quick rows and Table and saved the same way. Each row's count pill ("3×") opens
-// that sermon's dates and versions in place. Design: docs/prototypes/compact-history (Gold Stamp r1), DESIGN.md rules 38-41.
+// that sermon's dates and versions in place. Design: docs/prototypes/compact-history (Gold Stamp r1), DESIGN.md rules 36-40.
 import { FOCUSABLE, focusWithRing, h, wrapFocus } from '../dom.js';
 import { VIEWS, libraryHref, sermonHref } from '../router.js';
 import { matchesQuery } from '../library-model.js';

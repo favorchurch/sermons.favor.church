@@ -11,7 +11,7 @@ export const HISTORY_SCENARIOS = {
   '01-phone-quick-rows': { screen: '01-phone-390-quick-rows.png', size: phone, loc: 'riverbend', view: 'rows' },
   '02-phone-quick-rows-scrolled': { screen: '02-phone-390-quick-rows-scrolled.png', size: phone, loc: 'riverbend', view: 'rows', scroll: { title: 'Enough for Today', offset: 0 } },
   '03-phone-history-open': { screen: '03-phone-390-history-open.png', size: phone, loc: 'riverbend', view: 'rows', open: ['s0001', 's0003'] },
-  '04-phone-history-all-14-dates': { screen: '04-phone-390-history-open-all-14-dates.png', size: phone, loc: 'riverbend', view: 'rows', open: ['s0003'], more: ['s0003'], scroll: { to: 's0002', offset: 38 } },
+  '04-phone-history-all-14-dates': { screen: '04-phone-390-history-open-all-14-dates.png', size: phone, loc: 'riverbend', view: 'rows', open: ['s0003'], more: ['s0003'], scroll: { to: 's0002', offset: 27 } },
   '05-phone-sort-sheet': { screen: '05-phone-390-sort-sheet.png', size: phone, loc: 'riverbend', view: 'rows', sort: 'count-desc', archived: true, sheet: true },
   '06-phone-search': { screen: '06-phone-390-search.png', size: phone, loc: 'riverbend', view: 'rows', q: 'grace' },
   '07-phone-no-matches': { screen: '07-phone-390-no-matches.png', size: phone, loc: 'riverbend', view: 'rows', q: 'zzzz' },
@@ -81,7 +81,7 @@ const settle = async () => { let page = null; let since = Date.now(); while (Dat
     if (S.scroll === 'bottom') window.scrollTo(0, document.documentElement.scrollHeight);
     else if (S.scroll) {
       const row = S.scroll.to ? document.querySelector('#history-results [data-sermon="' + S.scroll.to + '"]')
-        : [...document.querySelectorAll('#history-results [data-sermon]')].find(r => r.querySelector('strong, a')?.textContent === S.scroll.title);
+        : [...document.querySelectorAll('#history-results [data-sermon]')].find(r => r.querySelector('.ch-title strong')?.textContent === S.scroll.title);
       if (row) window.scrollTo(0, row.getBoundingClientRect().top + window.scrollY - S.scroll.offset);
     }
     document.documentElement.setAttribute('data-preview-history', 'done');

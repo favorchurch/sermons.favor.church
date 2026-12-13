@@ -1146,7 +1146,7 @@ html .dialog .notes-pending-item .pill-bad { color: var(--danger); }
 .more-details-body { display: grid; gap: 12px; padding: 0 12px 12px; }
 
 /* ---------- Location history (Library place page): compact rows, the count pill, six sorts, phone header ----------
-   DESIGN.md rules 38 to 41, built from the Gold Stamped reference docs/prototypes/compact-history (r1, compact-history.css).
+   DESIGN.md rules 36 to 40, built from the Gold Stamped reference docs/prototypes/compact-history (r1, compact-history.css).
    Every rule is scoped to the place page and applies in all three layouts, so it lives here and not in a layout theme
    (themes/*.css hold only html[data-layout] rules, token colours and 13px-and-up text). Those themes load after this file,
    so the scope "html body .location-history.browse-page" is written to outrank their "html[data-layout] .x" rules without

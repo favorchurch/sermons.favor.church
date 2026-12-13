@@ -1025,3 +1025,117 @@ Every state below runs at 1280x800 and 390x844. Re-checked on 2026-12-04 with th
 | Settings > Workspace role matrix on a phone: values left-aligned under their labels | `layout-settings-column` |
 | C top padding, Original mobile header, Original scroll reset | `top-bar-library-top-padding`, `original-header-one-line`, `original-scroll-reset-on-navigation` (the page was at scrollY 1500 before Search was chosen and at 0 after, at both widths) |
 | More than 500 locations: picker and search to detail | `many-add-preaching-picker-501`, `many-add-preaching-picker-last`, `many-search-501-opens-detail`, `many-library-last-location`, `many-library-count-table`, `many-place-page-501` |
+
+
+# Compact location history (Gold Stamp r1, task T2)
+
+The place page rebuilt from `docs/prototypes/compact-history/` (mission: `docs/prototypes/compact-history-implementation-mission.md`). Every state below uses the synthetic **compact-history** fixture and runs against the theme preview only; nothing connects to or writes to production.
+
+## Fixture and scenarios
+
+- **`?preview=compact-history`** (Owner) and **`?preview=compact-history-viewer`** (Viewer): one workspace, Riverbend Church, seeded by `scripts/compact-history-data.mjs`, which runs the prototype's own `mock-data.js`, so titles, dates, precisions, versions, counts (213 sermons and 320 preachings at Riverbend Chapel, 216 and 324 with archived) and edge cases are the reference's. Both fixtures reset on every page load, so a sort or view one capture saves never reaches the next.
+- **Place ids** (the prototype's `loc=` values): riverbend `d1000000-0000-4000-8000-000000000001`, lakeside `…0002`, harborview `…0003` (empty), longname `…0004` (mirrors Lakeside Hall), none `none`. **Sermon ids**: the prototype's `s0001` is `b2000000-0000-4000-8000-000000000001` (Grace Enough for Today), `s0003` is `…0003` (The Shepherd Who Stays, 14×), and so on.
+- **`?preview_history=<scenario>`** injects a same-origin script (`/__preview/history-<scenario>.js`) that drives the real page with its own controls (Include archived, the sort select or the phone sheet, search, count pills, "Show N more dates", scroll) and then sets `data-preview-history="done"` (or `"error"`) on `<html>`. Scenarios live in `scripts/compact-history-scenarios.mjs`, one per reference screen.
+- **Gate URL** (Office visual capture, desktop and mobile): `http://127.0.0.1:4392/?preview=compact-history&preview_layout=a#/library/places/d1000000-0000-4000-8000-000000000001?view=rows` loads Riverbend Chapel in Quick rows, newest first (screens 17 and 01). The `?view=` in the address is the place route's view parameter (`router.js`).
+- Start the preview: `node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port 4392`.
+
+## Stable selectors
+
+`[data-view=location-history]` page root (`data-location-id`), `.ch-rows` / `.ch-row[data-sermon=<id>][data-open]` Quick rows, `.ch-row-link` row link, `[data-toggle=<id>]` count pill (Table: the "+N earlier" button), `[data-history=<id>]` opened dates, `[data-action=more-dates][data-sermon-id=<id>]` "Show N more dates", `.ch-notes-note` PDF caveat, `#history-sort` sort select, `[data-th-sort=title|date|count]` Table heading sort, `#history-sort-button` phone sort button (`.ch-sort-long`, `.ch-sort-short`, `.ch-sort-dot`), `#history-sort-sheet` sheet (`[data-action=apply-sort]`, `[data-action=clear-sort]`, `[data-action=close-sort]`), `#history-result-count` (`data-idle` when not searching), `#history-search`, `#include-archived`, `[data-view-option=covers|rows|table]`.
+
+## States
+
+ch-01-phone-quick-rows = navigate /?preview=compact-history&preview_layout=a&preview_history=01-phone-quick-rows#/library/places/d1000000-0000-4000-8000-000000000001?view=rows ;; wait html[data-preview-history="done"] -> expect [data-view=location-history] .ch-rows;
+ch-02-phone-quick-rows-scrolled = navigate /?preview=compact-history&preview_layout=a&preview_history=02-phone-quick-rows-scrolled#/library/places/d1000000-0000-4000-8000-000000000001?view=rows ;; wait html[data-preview-history="done"] -> expect .ch-rows;
+ch-03-phone-history-open = navigate /?preview=compact-history&preview_layout=a&preview_history=03-phone-history-open#/library/places/d1000000-0000-4000-8000-000000000001?view=rows ;; wait html[data-preview-history="done"] -> expect [data-history="b2000000-0000-4000-8000-000000000001"];
+ch-04-phone-history-all-14-dates = navigate /?preview=compact-history&preview_layout=a&preview_history=04-phone-history-all-14-dates#/library/places/d1000000-0000-4000-8000-000000000001?view=rows ;; wait html[data-preview-history="done"] -> expect [data-history="b2000000-0000-4000-8000-000000000003"];
+ch-05-phone-sort-sheet = navigate /?preview=compact-history&preview_layout=a&preview_history=05-phone-sort-sheet#/library/places/d1000000-0000-4000-8000-000000000001?view=rows ;; wait html[data-preview-history="done"] -> expect dialog[open]#history-sort-sheet;
+ch-06-phone-search = navigate /?preview=compact-history&preview_layout=a&preview_history=06-phone-search#/library/places/d1000000-0000-4000-8000-000000000001?view=rows ;; wait html[data-preview-history="done"] -> expect #history-result-count:not([data-idle]);
+ch-07-phone-no-matches = navigate /?preview=compact-history&preview_layout=a&preview_history=07-phone-no-matches#/library/places/d1000000-0000-4000-8000-000000000001?view=rows ;; wait html[data-preview-history="done"] -> expect [data-view=location-history] .state;
+ch-08-phone-empty-location = navigate /?preview=compact-history&preview_layout=a&preview_history=08-phone-empty-location#/library/places/d1000000-0000-4000-8000-000000000003?view=rows ;; wait html[data-preview-history="done"] -> expect [data-view=location-history] .state;
+ch-09-phone-viewer-long-name = navigate /?preview=compact-history-viewer&preview_layout=a&preview_history=09-phone-viewer-long-name#/library/places/d1000000-0000-4000-8000-000000000004?view=rows ;; wait html[data-preview-history="done"] -> expect [data-view=location-history] .ch-rows;
+ch-10-phone-no-location-title-az = navigate /?preview=compact-history&preview_layout=a&preview_history=10-phone-no-location-title-az#/library/places/none?view=rows ;; wait html[data-preview-history="done"] -> expect [data-view=location-history] .ch-rows;
+ch-11-phone-archived-oldest-end = navigate /?preview=compact-history&preview_layout=a&preview_history=11-phone-archived-oldest-end#/library/places/d1000000-0000-4000-8000-000000000001?view=rows ;; wait html[data-preview-history="done"] -> expect .ch-rows;
+ch-12-phone-table = navigate /?preview=compact-history&preview_layout=a&preview_history=12-phone-table#/library/places/d1000000-0000-4000-8000-000000000001?view=table ;; wait html[data-preview-history="done"] -> expect .history-table .ch-earlier[aria-expanded="true"];
+ch-13-phone-covers = navigate /?preview=compact-history&preview_layout=a&preview_history=13-phone-covers#/library/places/d1000000-0000-4000-8000-000000000001?view=covers ;; wait html[data-preview-history="done"] -> expect .ch-cards [data-history="b2000000-0000-4000-8000-000000000001"];
+ch-14-phone-320-least-preached = navigate /?preview=compact-history&preview_layout=a&preview_history=14-phone-320-least-preached#/library/places/d1000000-0000-4000-8000-000000000001?view=rows ;; wait html[data-preview-history="done"] -> expect #history-sort-button .ch-sort-dot:not([hidden]);
+ch-15-phone-landscape = navigate /?preview=compact-history&preview_layout=a&preview_history=15-phone-landscape#/library/places/d1000000-0000-4000-8000-000000000001?view=rows ;; wait html[data-preview-history="done"] -> expect [data-view=location-history] .ch-rows;
+ch-16-tablet-quick-rows = navigate /?preview=compact-history&preview_layout=a&preview_history=16-tablet-quick-rows#/library/places/d1000000-0000-4000-8000-000000000001?view=rows ;; wait html[data-preview-history="done"] -> expect [data-history="b2000000-0000-4000-8000-000000000001"];
+ch-17-desktop-quick-rows = navigate /?preview=compact-history&preview_layout=a&preview_history=17-desktop-quick-rows#/library/places/d1000000-0000-4000-8000-000000000001?view=rows ;; wait html[data-preview-history="done"] -> expect [data-view=location-history] .ch-rows;
+ch-18-desktop-most-preached-open = navigate /?preview=compact-history&preview_layout=a&preview_history=18-desktop-most-preached-open#/library/places/d1000000-0000-4000-8000-000000000001?view=rows ;; wait html[data-preview-history="done"] -> expect [data-history="b2000000-0000-4000-8000-000000000003"] [data-action=more-dates];
+ch-19-desktop-table-title-az = navigate /?preview=compact-history&preview_layout=a&preview_history=19-desktop-table-title-az#/library/places/d1000000-0000-4000-8000-000000000001?view=table ;; wait html[data-preview-history="done"] -> expect .history-table th[aria-sort="ascending"] [data-th-sort=title];
+ch-20-desktop-covers = navigate /?preview=compact-history&preview_layout=a&preview_history=20-desktop-covers#/library/places/d1000000-0000-4000-8000-000000000001?view=covers ;; wait html[data-preview-history="done"] -> expect .ch-cards [data-history="b2000000-0000-4000-8000-000000000001"];
+ch-21-desktop-top-bar = navigate /?preview=compact-history&preview_layout=c&preview_history=21-desktop-top-bar#/library/places/d1000000-0000-4000-8000-000000000001?view=rows ;; wait html[data-preview-history="done"] -> expect [data-view=location-history] .ch-rows;
+ch-22-phone-original = navigate /?preview=compact-history&preview_layout=original&preview_history=22-phone-original#/library/places/d1000000-0000-4000-8000-000000000001?view=rows ;; wait html[data-preview-history="done"] -> expect [data-view=location-history] .ch-rows
+
+## What each state shows
+
+| State | Reference | Viewport | Layout | Role | View | Sort and filter | Expansion and scroll | Expected |
+|---|---|---|---|---|---|---|---|---|
+| `ch-01-phone-quick-rows` | `01-phone-390-quick-rows.png` | 390 x 844 | a | Owner | rows | Date: newest first | – | Riverbend Chapel, 213 sermons newest first; the list starts at y = 372 with 6 full rows; one-line rows 59 px, two-line 73 to 75 px; the idle count is visually hidden |
+| `ch-02-phone-quick-rows-scrolled` | `02-phone-390-quick-rows-scrolled.png` | 390 x 844 | a | Owner | rows | Date: newest first | scrolled | "Enough for Today" at the top edge; 11 to 12 rows on screen |
+| `ch-03-phone-history-open` | `03-phone-390-history-open.png` | 390 x 844 | a | Owner | rows | Date: newest first | open s0001, s0003 | Grace Enough for Today and The Shepherd Who Stays open: tinted rows, chevrons up, dates newest first with versions; Grace ends with the PDF caveat; Shepherd shows 6 dates |
+| `ch-04-phone-history-all-14-dates` | `04-phone-390-history-open-all-14-dates.png` | 390 x 844 | a | Owner | rows | Date: newest first | open s0003; all dates s0003; scrolled | The Shepherd Who Stays shows all 14 dates (Show 8 more dates pressed); two occasions have a blank version; the PDF caveat ends the list |
+| `ch-05-phone-sort-sheet` | `05-phone-390-sort-sheet.png` | 390 x 844 | a | Owner | rows | Times preached: most first, archived on | sheet open | "Sort and filter" sheet open: Sort by "Times preached: most first", Include archived on, Clear all, "Show 216 sermons"; the button behind reads "Most preached" with the dot |
+| `ch-06-phone-search` | `06-phone-390-search.png` | 390 x 844 | a | Owner | rows | Date: newest first, search "grace" | – | Search "grace": "11 of 213 sermons" under the heading; same-title sermons both listed |
+| `ch-07-phone-no-matches` | `07-phone-390-no-matches.png` | 390 x 844 | a | Owner | rows | Date: newest first, search "zzzz" | – | "No matching sermons" with Clear search; count "0 of 213 sermons" |
+| `ch-08-phone-empty-location` | `08-phone-390-empty-location.png` | 390 x 844 | a | Owner | rows | Date: newest first | – | Harborview Hall: "No sermons preached here yet" with Add preaching; totals show 0 and 0 and no Last preached |
+| `ch-09-phone-viewer-long-name` | `09-phone-390-viewer-long-location-name.png` | 390 x 844 | a | Viewer | rows | Date: newest first | – | Viewer: the long name wraps, "View-only access" sits on its own line, no Edit or Add buttons; three 1× rows |
+| `ch-10-phone-no-location-title-az` | `10-phone-390-no-location-title-az.png` | 390 x 844 | a | Owner | rows | Title: A–Z | – | No location, Title A–Z: never-preached sermons read "No preaching date yet" with no pill; only Add preaching in the header (shipped subtitle wording differs from the prototype fixture) |
+| `ch-11-phone-archived-oldest-end` | `11-phone-390-archived-and-dates-oldest-end.png` | 390 x 844 | a | Owner | rows | Date: oldest first, archived on | scrolled to the end | Include archived on, oldest first, scrolled to the end: the Archived pill on archived rows, "When the Room Goes Quiet" (Date unknown) last |
+| `ch-12-phone-table` | `12-phone-390-table.png` | 390 x 844 | a | Owner | table | Date: newest first | open s0001 | Stacked phone table: Grace Enough for Today shows its latest date, "Hide earlier" and the two earlier dates in the cell |
+| `ch-13-phone-covers` | `13-phone-390-covers.png` | 390 x 844 | a | Owner | covers | Date: newest first | open s0001 | Covers, two per row: the first card shows "3× here" open with its dates under the pill |
+| `ch-14-phone-320-least-preached` | `14-phone-320-least-preached.png` | 320 x 640 | a | Owner | rows | Times preached: least first, archived on | – | 320 px, least preached first with archived on: the sort button reads "Least" with the dot; totals wrap to two lines; no sideways scroll |
+| `ch-15-phone-landscape` | `15-phone-landscape-844.png` | 844 x 390 | a | Owner | rows | Date: newest first | – | 844 x 390: one-line header and totals (the 520 px-tall rule), desktop toolbar on one row, "3× here" pills |
+| `ch-16-tablet-quick-rows` | `16-tablet-768-quick-rows.png` | 768 x 1024 | a | Owner | rows | Date: newest first | open s0001 | 768 px: toolbar on one row with the search flexing; date and PDF notes columns; Grace open |
+| `ch-17-desktop-quick-rows` | `17-desktop-1440-quick-rows.png` | 1440 x 900 | a | Owner | rows | Date: newest first | – | 1440 px: hero and totals as shipped, count "213 sermons" beside the heading, search, sort select, Include archived and view switch on one row, aligned date column |
+| `ch-18-desktop-most-preached-open` | `18-desktop-1440-most-preached-history-open.png` | 1440 x 900 | a | Owner | rows | Times preached: most first | open s0003 | Most preached first; The Shepherd Who Stays open with 6 dates and "Show 8 more dates" |
+| `ch-19-desktop-table-title-az` | `19-desktop-1440-table-title-az.png` | 1440 x 900 | a | Owner | table | Title: A–Z | – | Table, Title A–Z: Sermon heading active (chevron up), "Latest date and version" with "+1 earlier", blank empty cells, Edit buttons |
+| `ch-20-desktop-covers` | `20-desktop-1440-covers.png` | 1440 x 900 | a | Owner | covers | Date: newest first | open s0001 | Covers: title, Scripture, Last preached, Sermon PDF notes, "N× here" pill, dates opened in the first card, Edit last |
+| `ch-21-desktop-top-bar` | `21-desktop-1440-top-bar-layout.png` | 1440 x 900 | c | Owner | rows | Date: newest first | – | Top bar layout (C) with the same page |
+| `ch-22-phone-original` | `22-phone-390-original-theme.png` | 390 x 844 | original | Owner | rows | Date: newest first | – | Original layout on a phone: back link to Library, the same compact header and rows |
+
+## How these were verified
+
+On 2026-12-13, at commit noted in the PR, with Chromium (Playwright build 1243) driven by throwaway scripts under `.scratch/T2/pw` (not Office's parser) against the preview on port 4392:
+
+- All 22 states reached `data-preview-history="done"` with no page error, and none scrolled sideways (320 px included).
+- Layout: the same states were opened in the live prototype (`python3 -m http.server … docs/prototypes/compact-history`, same URL parameters, `chrome=0`) in the same browser, and the boxes of the hero, page title, totals, heading row, toolbar, search, rows, pills, opened dates, titles, dates, notes chips, Table headings, "+N earlier", cards, sheet and empty state were compared. In the 19 unscrolled states every box is within 1 px. The one difference: state 10, where the shipped No-location subtitle ("Unassigned preaching history · 2 sermons not preached yet") is longer than the prototype's and wraps, moving the page down 14 px. The shipped wording is kept (mission section 1).
+- Measured: list top y = 372 and row heights 59 / 73 to 75 px at 390 x 844 (A3); phone pills, sort button, hero icon buttons, view switch and "Show N more dates" are 44 px or more to touch; Tab moves from a row link to its pill, which shows the 3 px ring.
+- Known differences from the reference PNGs that are not the design: the mini cover colours (derived from the sermon id, which is a uuid here and `s0001` in the prototype); the nav rail, which now has the All Sermons icon shipped after the stamp base (`a7d3fb7`); and a few pixels of select width in the PNGs, which were rendered by another Chromium build (the live prototype and the build measure the same 224 px).
+- Not verified here (mission V3): Safari and iOS rendering of the select and the sheet, a screen reader pass, real data with long histories.
+
+## Design passes before the captures (2026-12-13)
+
+DESIGN.md was read first; the stamped prototype satisfies prototype-first. Both passes ran on the build before the evidence screenshots were taken.
+
+**1. ui-ux-pro-max self-critique**, against the skill's numbered rule IDs (`references/quick-reference.md`), measured in Chromium at 320, 390 and 1440 px:
+
+| ID | Rule | Result |
+|---|---|---|
+| U1 | `color-contrast` | Pass. Only shipped tokens are used. The pairs measured for the stamp hold: detail text 6.33:1, pill 6.81:1, title 12.32:1, Archived 6.17:1. |
+| U2 | `focus-states`, `keyboard-nav` | Pass. Tab goes from a row link to its pill. The pill shows a 3 px ring, and the row link has an inset ring. |
+| U3 | `aria-labels`, `icon-context` | Pass. The phone Edit location and Add preaching icon buttons keep their names and tooltips. Icons are aria-hidden. The sort button's name holds its visible text. |
+| U4 | `voiceover-sr` (label in name, WCAG 2.5.3) | Conflict, not changed. Mission B2 fixes the pill's name as "Preached 3 times here. Show dates and versions for <title>", and that name does not contain the visible "3×". This goes back to the designer (mission section 6). |
+| U5 | `heading-hierarchy` | Pass. H1 is the place and H2 is Preaching history. The sheet title is an H2 inside the dialog. |
+| U6 | `reduced-motion` | Pass. The only transitions are the pill and chevron, and they run only under `prefers-reduced-motion: no-preference`. |
+| U7 | `escape-routes` | Pass. Escape and the close button close the sheet, and focus returns to the sort button. |
+| U8 | `touch-target-size`, `web-target-size` | Pass. On phones the pill touch area is 62 px or more wide and at least the row height. The sort button, hero buttons, view switch, search and "Show N more dates" are all 44 px. On desktop "Show N more dates" is 36 px, which is above 24 px. |
+| U9 | `touch-spacing` | Accepted as stamped. The pill's touch area starts where the row link ends, with no gap. Both are 44 px or more, and the layout is the approved design. |
+| U10 | `horizontal-scroll`, `orientation-support` | Pass. Nothing scrolls sideways at 320 px, and 844 x 390 keeps the one-line header. |
+| U11 | `readable-font-size` (16 px inputs on mobile) | Conflict, not changed. The stamped design sets the phone search box to 14 px, so iOS Safari may zoom when the box is focused. Needs the designer, and the mission's V3 Safari check covers it. |
+| U12 | `virtualize-lists` | Accepted. The design sorts and draws the whole filtered list (C1). 213 rows draw without visible delay. |
+| U13 | `number-tabular`, `truncation-strategy` | Pass. Dates use tabular figures. Titles wrap and are never truncated. |
+| U14 | `contextual-live-badge-updates` | Pass. The page announces "Showing N sermons", "Sorted by …" and "N dates shown for <title>" through the page's status region, and focus stays where it is. |
+| U15 | `color-not-only` | Pass. The tinted pill also carries its number. The archived dot has screen-reader text. |
+
+**2. impeccable finish-reviewer pass**, by an independent reviewer session against DESIGN.md, the mission and all 22 reference/implementation pairs (pixel diff). It confirmed the stamp hash, clean diffs and passing tests, and kept the compact rows, the pill's stable label with `aria-expanded`, the whole-list sort and the separate `historySort` key. Findings:
+
+- F1, screen 02 recapture: resolved. The scroll step matched the whole row link instead of the title. Fixed in `scripts/compact-history-scenarios.mjs` and recaptured. The capture now opens at "Enough for Today" and shows 13 rows down to "Songs in the Next Step", the same as the reference.
+- F2, docs not committed: resolved. DESIGN.md rules 36 to 40 and docs/ui.md are committed with the code.
+- F3, conflict that needs the designer (mission D4 against G): see screen 10 above. The shipped No-location subtitle wraps the one-line header at 390 px. The shipped wording is kept, and the question goes back through rico-mode.
+- Not defects: the nav rail icons (navigation is out of scope, DESIGN.md rule 10), and focus returning to the sort button after the sheet closes (C7). The capture scripts now blur that focus so the captures compare like for like.
+
+## Checks for the composed build
+
+`pnpm run check` (= `pnpm run types && pnpm run typecheck && pnpm test`) is the complete check. `package.json` has no lint or build script, so neither was run.

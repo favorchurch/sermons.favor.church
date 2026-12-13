@@ -1,4 +1,4 @@
-// Compact location history (DESIGN.md rules 38-41, docs/prototypes/compact-history r1): the six sorts over the whole
+// Compact location history (DESIGN.md rules 36-40, docs/prototypes/compact-history r1): the six sorts over the whole
 // filtered list, the count pill and its dates, the saved sort (historySort), return context, the phone sheet,
 // permissions and workspace isolation. The app runs under the fake DOM against the real API handler, seeded with the
 // same synthetic data as the prototype (scripts/compact-history-data.mjs), so these check the rendered page.
