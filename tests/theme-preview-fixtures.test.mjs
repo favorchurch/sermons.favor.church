@@ -272,7 +272,7 @@ test('without preview_motion the page and its stylesheets keep the browser prefe
 
 test('an unknown preview_motion value is refused', async () => {
   await withPreview({}, async ({ get }) => {
-    assert.equal((await get('/?preview=loading&preview_motion=zzz')).status, 400);
+    for (const value of ['zzz', '', 'REDUCE', 'reduced']) assert.equal((await get('/?preview=loading&preview_motion=' + value)).status, 400, 'preview_motion=' + value + ' is refused');
   });
 });
 
