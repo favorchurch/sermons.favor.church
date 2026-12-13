@@ -105,13 +105,18 @@ test('app wires retry and keeps pending and result across rerenders', async () =
   } finally { f.db.close(); }
 });
 
-test('409 not_retryable and state_changed reload the current version status', async () => {
+test('409 conflicts reload the current version status and explain missing files or held text', async () => {
   const { fixture, ids, origin } = await import('./helpers/library-fixture.mjs');
   const { handleRequest } = await import('../src/auth/app.ts');
   const { SESSION_COOKIE } = await import('../src/auth/security.ts');
   const { createApp } = await import('../public/assets/js/app.js');
   const { createApi } = await import('../public/assets/js/api.js');
-  for (const code of ['not_retryable', 'state_changed']) {
+  for (const [code, expected] of [
+    ['not_retryable', "This PDF's status changed. The latest status is shown."],
+    ['state_changed', "This PDF's status changed. The latest status is shown."],
+    ['pdf_missing', 'No PDF file is available for this version. Check Docs & Privacy. The latest status is shown.'],
+    ['text_already_held', 'Text has already been read for this PDF. Check Docs & Privacy. The latest status is shown.']
+  ]) {
     const f = await fixture();
     try {
       f.db.execute("UPDATE sermon_versions SET source_type='pdf', google_document_id=NULL, indexing_state='failed' WHERE id=?", [ids.version1]);
@@ -120,7 +125,7 @@ test('409 not_retryable and state_changed reload the current version status', as
       const refreshPending = new Promise(resolve => { releaseRefresh = resolve; });
       const api = createApi({ fetchImpl: async (path, init) => {
         if (path.endsWith('/retry-extraction')) {
-          f.db.execute("UPDATE sermon_versions SET indexing_state='indexed' WHERE id=?", [ids.version1]);
+          if (code === 'not_retryable' || code === 'state_changed') f.db.execute("UPDATE sermon_versions SET indexing_state='indexed' WHERE id=?", [ids.version1]);
           return Response.json({ error: code }, { status: 409 });
         }
         if (path.endsWith('/sermons/' + ids.sermon1)) { gets++; if (gets === 2) await refreshPending; }
@@ -138,10 +143,11 @@ test('409 not_retryable and state_changed reload the current version status', as
       releaseRefresh();
       for (let i = 0; i < 100 && !/latest status is shown/.test(textOf(root)); i++) await new Promise(resolve => setTimeout(resolve, 10));
       assert.ok(gets >= 2, code);
-      assert.match(textOf(root), /Indexed/);
-      assert.equal(retryButtons(root).length, 0);
+      const changed = code === 'not_retryable' || code === 'state_changed';
+      assert.match(textOf(root), changed ? /Indexed/ : /Indexing failed/);
+      assert.equal(retryButtons(root).length, changed ? 0 : 1);
       const alert = all(root, e => e.getAttribute('role') === 'alert');
-      assert.ok(alert.some(node => /This PDF's status changed. The latest status is shown/.test(textOf(node))));
+      assert.ok(alert.some(node => textOf(node) === expected), code);
     } finally { f.db.close(); }
   }
 });

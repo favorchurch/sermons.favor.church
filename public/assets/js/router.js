@@ -161,6 +161,8 @@ export function parseRoute(hash) {
         scope: validScope(params.get('scope')),
         archived: params.get('archived') === '1'
       };
+    } else if (params.get('from') === 'all-sermons') {
+      route.from = 'all-sermons';
     } else if (loc) {
       route.from = 'location';
     }
@@ -220,6 +222,8 @@ export function hrefFor(route) {
       params.set('sq', route.searchReturn.q ?? '');
       params.set('scope', route.searchReturn.scope || 'everything');
       if (route.searchReturn.archived) params.set('archived', '1');
+    } else if (route.from === 'all-sermons') {
+      params.set('from', 'all-sermons');
     }
     const qs = params.toString();
     return `#/sermons/${route.id}${qs ? '?' + qs : ''}`;

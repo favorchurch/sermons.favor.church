@@ -54,7 +54,11 @@ function retryControl(version, ctx, statusNode) {
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
         say('Loading the latest PDF status…');
-        if (!ctx.refreshSermon || !(await ctx.refreshSermon(version.id, state))) say('The latest status could not be loaded. Reload the page and try again.', true);
+        const conflict = {
+          pdf_missing: 'No PDF file is available for this version. Check Docs & Privacy. The latest status is shown.',
+          text_already_held: 'Text has already been read for this PDF. Check Docs & Privacy. The latest status is shown.'
+        }[error.code] || "This PDF's status changed. The latest status is shown.";
+        if (!ctx.refreshSermon || !(await ctx.refreshSermon(version.id, state, conflict))) say('The latest status could not be loaded. Reload the page and try again.', true);
       } else say(describeError(error), true);
     } finally { state.busy = false; button.removeAttribute('disabled'); ctx.renderRetry?.(); }
   });
@@ -181,6 +185,8 @@ function tabContext(route) {
   if (route?.from === 'search' && route?.searchReturn) {
     ctx.from = 'search';
     ctx.searchReturn = route.searchReturn;
+  } else if (route?.from === 'all-sermons') {
+    ctx.from = 'all-sermons';
   }
   return ctx;
 }
