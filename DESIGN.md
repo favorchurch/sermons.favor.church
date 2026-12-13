@@ -110,7 +110,7 @@ Flat paper cards on the `--background` ground with a soft green shadow. Hover li
 
 ## Components
 
-Use the shared pieces. Do not build a second version of a chooser, uploader, breadcrumb or filter row. A tag on a sermon is a solid pill (with a × only where the person may remove it) and a suggested tag is an outlined pill with a + and a separate "Hide" word button, so the two are never confused and Hide is never mistaken for the × that removes a tag.
+Use the shared pieces. Do not build a second version of a chooser, uploader, breadcrumb or filter row. A tag on a sermon is a solid pill (with a × only where the person may remove it) and a suggested tag is an outlined pill with a + and a separate "Hide" word button, so the two are never confused and Hide is never mistaken for the × that removes a tag. A tag name, in the sermon header and in the Tags section, is a link to `#/all-sermons?tag=<name>`; the × stays a separate 44 px button beside it, and a Viewer gets the links only. Added 2026-12-13 from review finding F12, not a Rico correction.
 
 ## Do's and Don'ts
 

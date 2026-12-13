@@ -191,6 +191,15 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 650; background: #ffffffb3; color: #26392c; border: 1px solid #ffffff80; overflow-wrap: anywhere; }
 .chip:not(.chip-ref) { font-weight: 500; border-style: dashed; border-color: #26392c80; }
+/* A tag on the detail page links to All Sermons filtered on it. The link fills the pill (the pill's padding moves onto it), so the whole pill is the target, 44 px tall with the ::after. */
+.chip:has(> .chip-link), .chip-tag:has(> .chip-link) { padding: 0; }
+.chip-link { position: relative; display: inline-flex; align-items: center; padding: 3px 10px; color: var(--accent-strong); text-decoration: none; }
+.chip-link::after { content: ''; position: absolute; inset: -9px 0; }
+.chip-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.chip:has(> .chip-link:hover), .chip-tag:has(> .chip-link:hover) { border-color: var(--accent); background: var(--accent-soft); }
+/* The focus ring goes round the pill, not the link text inside it. */
+.chip-link:focus-visible { outline: none; }
+.chip:has(> .chip-link:focus-visible), .chip-tag:has(> .chip-link:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
 .detail-actions { display: flex; gap: 8px; flex-wrap: wrap; align-content: start; }
 .view-only { font-size: 12.5px; font-weight: 650; background: #ffffffb3; color: var(--ink); padding: 6px 12px; border-radius: 999px; align-self: start; }
 .detail-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 28px; margin-top: 26px; }
@@ -834,6 +843,10 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 .tag-pill > .tag-pill-name { padding: 0 4px 0 14px; }
 .tag-pill.is-read-only > .tag-pill-name { padding: 0 14px; }
 .tag-pill-button, .tag-suggest-add, .tag-suggest-hide { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; border-radius: 999px; }
+.tag-pill-link { color: inherit; text-decoration: none; }
+.tag-pill-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.tag-pill:has(> .tag-pill-link:hover) { border-color: var(--accent); }
+.tag-pill-link:focus-visible { outline-offset: -3px; border-radius: 999px; }
 .tag-pill-button { padding: 0; }
 .tag-pill-button:hover { background: var(--line); }
 .tag-suggest-add { padding: 0 14px 0 12px; text-align: left; border: 1px dashed var(--control-edge); background: var(--paper); color: var(--ink); }
