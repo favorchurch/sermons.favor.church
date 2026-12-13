@@ -126,6 +126,8 @@ function tabContext(route) {
   if (route?.from === 'search' && route?.searchReturn) {
     ctx.from = 'search';
     ctx.searchReturn = route.searchReturn;
+  } else if (route?.from === 'all-sermons') {
+    ctx.from = 'all-sermons';
   }
   return ctx;
 }

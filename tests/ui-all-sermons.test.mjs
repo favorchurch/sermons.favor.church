@@ -200,8 +200,8 @@ test('a row opens its sermon; its tag button and title link keep their own actio
   row.dispatch('click', { target: one(row, e => e.hasAttribute('data-tag-chip')) });
   assert.deepEqual(dom.pushed, [], 'a click on a tag does not open the sermon');
   row.dispatch('click', { target: one(row, e => e.tag === 'td') });
-  assert.deepEqual(dom.pushed, ['#/sermons/' + S(2)]);
-  assert.equal(one(row, e => e.hasClass('row-title-link')).getAttribute('href'), '#/sermons/' + S(2));
+  assert.deepEqual(dom.pushed, ['#/sermons/' + S(2) + '?from=all-sermons']);
+  assert.equal(one(row, e => e.hasClass('row-title-link')).getAttribute('href'), '#/sermons/' + S(2) + '?from=all-sermons');
   // The sermon page the click opened reads its own tags (T4): let that finish before the document goes.
   await until(() => all(dom.root, e => e.getAttribute('data-view') === 'sermon-detail').length === 1, 'the sermon page');
   await dom.app.idle();
@@ -342,7 +342,7 @@ test('the timeline has one entry per preaching, newest first, grouped by the def
   assert.match(text[5], /^Date unknown · Harbor Chapel Delta Mercy mercy$/, 'an undated preaching comes last');
   assert.match(lastCall(dom, 'timeline'), /dir=desc&grouping=default&archived=exclude/);
   entries(dom)[1].dispatch('click', { target: one(entries(dom)[1], e => e.tag === 'p') });
-  assert.deepEqual(dom.pushed, ['#/sermons/' + S(2)], 'a card opens its sermon with its history across every place');
+  assert.deepEqual(dom.pushed, ['#/sermons/' + S(2) + '?from=all-sermons'], 'a card opens its sermon with its history across every place');
 }));
 
 test('the timeline honours the tag filter without renumbering, and archived follows the switch', () => withFixture(async f => {

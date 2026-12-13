@@ -14,6 +14,7 @@ function realApi(f, actor, calls, fail) {
   return createApi({
     fetchImpl: async (path, init) => {
       calls.push(`${init.method} ${path}`);
+      if (fail.wait) await fail.wait(init.method, path);
       if (fail.on?.(init.method, path)) return new Response('{}', { status: 500, headers: { 'content-type': 'application/json' } });
       return handleRequest(new Request(origin + path, {
         method: init.method,
@@ -123,9 +124,14 @@ test('delete: confirming moves the sermon to Trash, closes the window, returns t
     assert.equal(dom.redirects.filter(h => h.startsWith('#/library')).length, 1, 'the Library replaces the sermon address');
     assert.equal(dom.pushes.filter(h => h.startsWith('#/library')).length, 0, 'nothing is pushed, so Back never returns to the deleted sermon');
     assert.match(textOf(dom.toast), /Moved “Alpha Hope Sermon” to Trash/);
+    const trashLink = one(dom.toast, e => e.tag === 'a' && textOf(e) === 'View Trash');
+    assert.equal(trashLink.getAttribute('href'), '#/settings/trash');
+    assert.ok(buttons(dom.toast, 'Dismiss').length === 1, 'the actionable toast can be dismissed');
     assert.notEqual(f.db.query('SELECT deleted_at FROM sermons WHERE id = ?', [ids.sermon1])[0].deleted_at, null);
     assert.deepEqual(libraryTitles(dom), ['Second Sermon']);
     assert.ok(f.auditActions().includes('sermon.delete'));
+    buttons(dom.toast, 'Dismiss')[0].dispatch('click');
+    assert.equal(textOf(dom.toast), '', 'Dismiss clears the toast');
     // Preachings, versions and tags are all kept under the deleted sermon.
     assert.equal(f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE sermon_id = ?', [ids.sermon1])[0].n, 1);
     assert.equal(f.db.query('SELECT COUNT(*) AS n FROM sermon_versions WHERE sermon_id = ?', [ids.sermon1])[0].n, 1);
@@ -135,6 +141,43 @@ test('delete: confirming moves the sermon to Trash, closes the window, returns t
     await until(() => /Sermon not found/.test(textOf(dom.root)), 'not found');
   });
 });
+
+for (const mode of ['list', 'timeline']) {
+  test(`delete: from All Sermons ${mode} returns to a refreshed ${mode} and links to Trash`, async () => {
+    await withFixture(async f => {
+      addSermon(f, SERMON2_IN_W1, 'Second Sermon');
+      const dom = await mountApp(f, 'editor', { hash: '#/all-sermons' });
+      await until(() => all(dom.root, e => e.getAttribute('data-sermon-row') === ids.sermon1).length === 1, 'list loaded');
+      if (mode === 'timeline') {
+        one(dom.root, e => e.getAttribute('data-all-view') === 'timeline').dispatch('click');
+        await until(() => all(dom.root, e => e.getAttribute('data-event-id') === ids.event1).length === 1, 'timeline loaded');
+      }
+      const item = mode === 'list'
+        ? one(dom.root, e => e.getAttribute('data-sermon-row') === ids.sermon1)
+        : one(dom.root, e => e.getAttribute('data-event-id') === ids.event1);
+      const href = one(item, e => e.tag === 'a' && textOf(e) === 'Alpha Hope Sermon').getAttribute('href');
+      assert.match(href, /[?&]from=all-sermons/);
+      dom.go(href);
+      await until(() => byAction(dom.root, 'edit').length === 1, 'detail loaded');
+      const notes = one(dom.root, e => e.tag === 'a' && textOf(e) === 'Find in notes').getAttribute('href');
+      assert.match(notes, /[?&]from=all-sermons/, 'the origin survives tab changes');
+      dom.go(notes);
+      const dialog = await openEditSermon(dom);
+      toggle(dialog, 'delete').dispatch('click');
+      byAction(dialog, 'delete-sermon')[0].dispatch('click');
+      byAction(dialog, 'confirm-delete')[0].dispatch('click');
+      await until(() => dom.hash() === '#/all-sermons', 'returned to All Sermons');
+      assert.equal(dom.redirects.at(-1), '#/all-sermons', 'replace skips the deleted detail in history');
+      await until(() => !/Loading/.test(textOf(dom.root)) && !textOf(dom.root).includes('Alpha Hope Sermon'), 'fresh results exclude deleted sermon');
+      const link = one(dom.toast, e => e.tag === 'a' && textOf(e) === 'View Trash');
+      assert.equal(link.getAttribute('href'), '#/settings/trash');
+      link.dispatch('click');
+      dom.go(link.getAttribute('href')); // fake DOM does not follow links itself
+      await until(() => all(dom.root, e => e.getAttribute('data-trash-item') === ids.sermon1).length === 1, 'Trash opens with the deleted sermon');
+      assert.equal(textOf(dom.toast), '', 'following the link clears the toast');
+    });
+  });
+}
 
 test('delete: from a Library history row the sermon is deleted without leaving the place page', async () => {
   await withFixture(async f => {
@@ -208,6 +251,27 @@ test('delete: leaving the page while the delete is running does not pull the per
     await settle();
     assert.equal(dom.hash(), '#/settings/people', 'the person stays where they went');
     assert.notEqual(f.db.query('SELECT deleted_at FROM sermons WHERE id = ?', [ids.sermon1])[0].deleted_at, null, 'it was deleted');
+  });
+});
+
+test('delete: switching workspace during a delete does not offer a Trash link for the wrong workspace', async () => {
+  await withFixture(async f => {
+    f.db.execute("INSERT INTO workspace_memberships(workspace_id,account_id,role,accepted_at) VALUES (?,?,'viewer',CURRENT_TIMESTAMP)", [ids.w2, ids.editor]);
+    const dom = await mountApp(f, 'editor', { hash: sermonPage(ids.sermon1) });
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    dom.fail.wait = (method, path) => method === 'DELETE' && path.includes('/sermons/') ? gate : Promise.resolve();
+    const dialog = await openEditSermon(dom);
+    toggle(dialog, 'delete').dispatch('click');
+    byAction(dialog, 'delete-sermon')[0].dispatch('click');
+    byAction(dialog, 'confirm-delete')[0].dispatch('click');
+    one(dom.header, e => e.tag === 'button' && textOf(e).startsWith('Private Beta')).dispatch('click');
+    await until(() => dom.app.state.workspaceId === ids.w2 && dom.app.state.phase === 'ready', 'second workspace loaded');
+    release();
+    await until(() => f.db.query('SELECT deleted_at FROM sermons WHERE id = ?', [ids.sermon1])[0].deleted_at !== null, 'delete completed');
+    await settle();
+    assert.equal(all(dom.toast, e => e.tag === 'a' && e.getAttribute('href') === '#/settings/trash').length, 0, 'no link to the other workspace’s Trash');
+    assert.ok(!textOf(dom.toast).includes('Alpha Hope Sermon'), 'no stale deletion message');
   });
 });
 
