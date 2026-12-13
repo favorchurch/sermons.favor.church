@@ -51,7 +51,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     locationQuery: '', locationSort: DEFAULT_LOCATION_SORT, locationFilters: { ...NO_FILTERS }, manageLocationQuery: '',
     locationView: 'covers', historyView: 'table', historyQueries: {},
     // A place page's sort (saved, see loadViewPrefs), its open histories per place and the scroll to return to from a sermon (not saved).
-    historySort: DEFAULT_HISTORY_SORT, historyOpen: {}, historyScroll: {},
+    historySort: DEFAULT_HISTORY_SORT, historyOpen: {}, historyReturn: null,
     query: '', archive: 'active', sort: 'recent', series: 'all', error: null,
     // All Sermons: the saved view, sort and grouping (see loadViewPrefs), and the tags being filtered on (not saved, like Include archived).
     allSermons: { view: 'list', ...DEFAULT_SORT, grouping: 'default', tags: [], q: '' },
@@ -315,8 +315,9 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     state.locationFilters = { ...NO_FILTERS };
     state.manageLocationQuery = '';
     state.historyQueries = {};
-    state.historyOpen = {}; // open histories and scroll positions name sermons and places of one workspace
-    state.historyScroll = {};
+    state.historyOpen = {}; // open histories and the way back name sermons and places of one workspace
+    state.historyReturn = null;
+    lastRoute = null; // the next draw is not a departure from this workspace's place page
     state.query = '';
     state.includeArchived = false;
     state.archive = 'active';
@@ -1151,8 +1152,11 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       closeOpenDialogs();
       state.filterSheetOpen = false;
       state.historySheetOpen = false;
-      // Leaving a place page keeps where it was scrolled to, for the way back from one of its sermons.
-      if (lastRoute?.name === 'location') state.historyScroll[lastRoute.id] = readScroll();
+      // Leaving a place page for one of its sermons keeps where it was scrolled to, for the way back. Leaving it for
+      // anywhere else forgets it, so a later visit that only passes through a sermon of this place starts at the top.
+      if (lastRoute?.name === 'location') {
+        state.historyReturn = route.name === 'sermon' && route.loc === lastRoute.id ? { place: lastRoute.id, sermon: route.id, y: readScroll() } : null;
+      }
     }
     if (signature !== headerSignature) { renderHeader(); headerSignature = signature; }
     const focusKey = document.activeElement?.getAttribute?.('data-focus-key');
@@ -1185,13 +1189,15 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     mount(root, bar, view);
 
     // Back from a sermon opened on a place page returns to the same spot of that page; any other new page starts at the top.
-    const returnTo = route.name === 'location' && lastRoute?.name === 'sermon' && lastRoute.loc === route.id ? state.historyScroll[route.id] : 0;
+    const back = state.historyReturn;
+    const returnTo = route.name === 'location' && lastRoute?.name === 'sermon' && back?.place === route.id && back.sermon === lastRoute.id ? back.y : 0;
     let keepScroll = false;
     if (lastSignature !== null && signature !== lastSignature) {
       needsFocus = true;
       if (returnTo > 0 && state.phase === 'ready' && root.querySelector('.location-history')) keepScroll = true;
       else scrollToTop?.();
     }
+    if (route.name === 'location' && signature !== lastSignature) state.historyReturn = null; // used once
     lastSignature = signature;
     lastRoute = route;
     const target = focusKey && root.querySelector(`[data-focus-key="${focusKey}"]`);

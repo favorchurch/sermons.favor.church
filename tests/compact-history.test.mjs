@@ -80,10 +80,10 @@ async function mountApp(f, { actor = 'owner', hash, storage = memoryStorage(), o
   globalThis.document = document;
   const api = realApi(f, actor, { offline });
   const prefs = createPrefs({ storage, api });
-  const dom = { document, root: document.make('main'), scroll: { y: 0, to: [], top: 0 }, storage, prefs };
+  const dom = { document, root: document.make('main'), header: document.make('header'), scroll: { y: 0, to: [], top: 0 }, storage, prefs };
   let current = hash;
   const app = createApp({
-    api, prefs, root: dom.root, headerRoot: document.make('header'), announcer: document.make('div'), toastRoot: document.make('div'),
+    api, prefs, root: dom.root, headerRoot: dom.header, announcer: document.make('div'), toastRoot: document.make('div'),
     getHash: () => current, setHash: next => { current = next; app.render(); }, replaceHash: next => { current = next; },
     today: () => '2026-12-13', navigate() {}, initialLayout: 'a',
     scrollToTop: () => { dom.scroll.top++; }, readScroll: () => dom.scroll.y, scrollTo: y => dom.scroll.to.push(y)
@@ -278,8 +278,19 @@ test('Table: the latest occasion with "+N earlier", heading sort buttons in step
     press('count');
     assert.equal(sortSelect(dom).value, 'count-desc');
     assert.equal(th('count').getAttribute('aria-sort'), 'descending');
+    const rows = await apiRows(f, RIVER);
+    assert.deepEqual(rowIds(dom), sortHistoryRows(rows, 'count-desc').map(r => r.sermon.id), 'the heading reorders the rows');
     await settle();
     assert.equal((await accountPrefs(f)).historySort, 'count-desc', 'a heading press is saved like the select');
+    press('count');
+    assert.equal(sortSelect(dom).value, 'count-asc');
+    assert.equal(th('count').getAttribute('aria-sort'), 'ascending');
+    assert.deepEqual(rowIds(dom), sortHistoryRows(rows, 'count-asc').map(r => r.sermon.id));
+    press('date');
+    assert.equal(sortSelect(dom).value, 'date-desc', 'a new heading starts at its first order');
+    press('date');
+    assert.equal(sortSelect(dom).value, 'date-asc');
+    assert.equal(th('date').getAttribute('aria-sort'), 'ascending');
     // Grace Enough for Today: the latest date, "+2 earlier", then the rest inside the cell.
     chooseSort(dom, 'date-desc');
     const grace = () => one(page(dom), e => e.tag === 'tr' && e.getAttribute('data-sermon') === sid('s0001'));
@@ -364,6 +375,8 @@ test('a sort chosen offline stays pending and is sent on the next load; another 
     await settle();
     assert.deepEqual(dom.prefs.pendingKeys().filter(k => k === 'historySort'), ['historySort']);
     assert.equal((await accountPrefs(f)).historySort, undefined);
+    // Meanwhile another device saved a different sort to the account.
+    assert.equal((await f.call('owner', 'PATCH', '/api/me', { prefs: { historySort: 'count-asc' } })).status, 200);
     offline = false;
     const reload = await mountApp(f, { hash: `#/library/places/${RIVER}?view=rows`, storage });
     assert.equal(sortSelect(reload).value, 'title-desc', 'the pending choice wins over the account until it is sent');
@@ -401,11 +414,31 @@ test('back from a sermon keeps the search, sort, view, open rows and scroll; any
     assert.ok(page(dom).hasClass('history-rows'));
     assert.equal(toggle(dom, sid('s0003')).getAttribute('aria-expanded'), 'true');
     assert.equal(all(one(page(dom), e => e.getAttribute('data-history') === sid('s0003')), e => e.hasClass('occasion')).length, 14, '"show all" is kept too');
+    // The way back is used once: a second sermon visit from the top restores nothing.
     // Coming from the Library is a fresh arrival.
+    dom.scroll.y = 640;
     dom.go('#/library');
     dom.go(`#/library/places/${RIVER}`);
-    assert.deepEqual(dom.scroll.to, [640]);
+    assert.deepEqual(dom.scroll.to, [640], 'arriving from the Library does not restore');
     assert.equal(dom.scroll.top, tops + 2);
+    // A sermon of this place reached another way (Library, then the sermon, then its place link) is not a way back.
+    dom.scroll.y = 900;
+    dom.go('#/library');
+    dom.go(sermonHref(sid('s0003'), { loc: RIVER }));
+    dom.go(`#/library/places/${RIVER}`);
+    assert.deepEqual(dom.scroll.to, [640], 'no stale scroll from an earlier visit');
+    // Leaving for a sermon and arriving at another place starts that place at the top.
+    dom.scroll.y = 700;
+    dom.go(sermonHref(sid('s0003'), { loc: RIVER }));
+    dom.go(`#/library/places/${P.lakeside}`);
+    assert.deepEqual(dom.scroll.to, [640], 'another place is not restored');
+    // And the sermon must be the one that was opened from the page.
+    dom.go(`#/library/places/${RIVER}`);
+    dom.scroll.y = 800;
+    dom.go(sermonHref(sid('s0003'), { loc: RIVER }));
+    dom.go(sermonHref(sid('s0001'), { loc: RIVER }));
+    dom.go(`#/library/places/${RIVER}`);
+    assert.deepEqual(dom.scroll.to, [640], 'a different sermon of the place is not the way back');
   } finally { f.db.close(); }
 });
 
@@ -465,11 +498,20 @@ test('permissions and isolation: a Viewer gets no edit controls, another workspa
     assert.equal(one(owner.root, e => e.getAttribute('data-action') === 'edit-location').getAttribute('aria-label'), 'Edit location');
     toggle(owner, sid('s0001')).dispatch('click');
     assert.equal(owner.app.state.historyOpen[RIVER].open.size, 1);
+    owner.scroll.y = 500;
     // Switching workspace forgets open rows and scroll; returning shows them closed.
     one(owner.root, e => e.tag === 'button' && /Other Church/.test(textOf(e))).dispatch('click');
     await until(() => owner.app.state.workspaceId === OTHER_WS, 'switched workspace');
     assert.deepEqual(owner.app.state.historyOpen, {});
-    assert.ok(!owner.app.state.historyScroll[RIVER], 'no saved scroll survives the switch');
+    assert.equal(owner.app.state.historyReturn, null, 'no way back survives the switch');
+    // Back in the first workspace the row is closed and nothing scrolls back.
+    [...all(owner.root, e => e.tag === 'button' && e.hasAttribute('aria-pressed') && /^Riverbend Church/.test(textOf(e))), ...all(owner.header, e => e.tag === 'button' && e.hasAttribute('aria-pressed') && /^Riverbend Church/.test(textOf(e)))][0].dispatch('click');
+    await until(() => owner.app.state.workspaceId === COMPACT_HISTORY_WORKSPACE && owner.app.state.phase === 'ready' && owner.app.state.places.some(p => p.id === RIVER), 'switched back');
+    owner.go(sermonHref(sid('s0001'), { loc: RIVER }));
+    owner.go(`#/library/places/${RIVER}?view=rows`);
+    await until(() => all(owner.root, e => e.getAttribute('data-view') === 'location-history').length === 1, 'the place page is drawn');
+    assert.equal(toggle(owner, sid('s0001')).getAttribute('aria-expanded'), 'false');
+    assert.deepEqual(owner.scroll.to, []);
   } finally { f.db.close(); }
 });
 
@@ -480,8 +522,13 @@ test('the place address may name the view: ?view=rows opens and saves it, the sw
   assert.equal(hrefFor({ name: 'location', id: RIVER, view: 'nope' }), `#/library/places/${RIVER}`);
   const f = await fixture();
   try {
+    assert.equal((await f.call('owner', 'PATCH', '/api/me', { prefs: { historyView: 'covers' } })).status, 200);
+    const plain = await mountApp(f, { hash: `#/library/places/${RIVER}` });
+    assert.ok(page(plain).hasClass('history-covers'), 'without ?view the saved view opens');
+    viewSwitch(plain, 'table');
+    assert.equal(plain.hash(), `#/library/places/${RIVER}`, 'an address without ?view stays without it');
     const dom = await mountApp(f, { hash: `#/library/places/${RIVER}?view=rows` });
-    assert.ok(page(dom).hasClass('history-rows'));
+    assert.ok(page(dom).hasClass('history-rows'), '?view wins over the saved view');
     await settle();
     assert.equal((await accountPrefs(f)).historyView, 'rows');
     viewSwitch(dom, 'table');

@@ -255,7 +255,8 @@ export function locationHistoryPage(ctx) {
       if (target !== null) { event.preventDefault(); items[target]?.focus(); }
     },
     onfocusin: event => { const id = event.target?.getAttribute?.('id'); if (id) state.filterSheetFocus = id; },
-    onclose: () => { state.historySheetOpen = false; sheet.remove(); focusWithRing(sortButton); }
+    // A widened window closes the sheet after the button has left the toolbar: focus then goes to the select that replaced it.
+    onclose: () => { state.historySheetOpen = false; sheet.remove(); focusWithRing(sortButton.isConnected === false ? sortSelect : sortButton); }
   },
   h('div', { class: 'filter-sheet-panel' },
     h('div', { class: 'filter-sheet-head' },
