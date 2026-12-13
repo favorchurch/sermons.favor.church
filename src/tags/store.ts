@@ -71,21 +71,19 @@ export function addTagStatements(c: Ctx, sermonId: string, ref: TagRef, status: 
 }
 
 /**
- * Accept a generated tag (the note job) with no person acting: the tag is created if new and becomes 'accepted' unless
- * the sermon has any other row for it (active, hidden or removed: a decided name is never re-added; a stored
- * suggestion is promoted). `guard` (SQL using ?4 and up) can veto the write, e.g. a generated-removal record.
- * No audit row and no tags_json rebuild: the caller batches those once for all its tags.
+ * Store a generated name as a suggestion for this sermon (DESIGN.md rule 25: generated tags apply only when an Owner,
+ * Admin or Editor clicks + Add). The tag is created for a new name; a sermon that already has any row for it (active,
+ * suggested, hidden or removed) is left as it is, so a person's decision always stands. `guard` (SQL using ?4 and up)
+ * can veto the write. No audit row and no tags_json rebuild: suggestions are not tags of the sermon.
  */
-export function autoAcceptTagStatements(c: TagScope, sermonId: string, name: string, guard = '', guardArgs: unknown[] = []): D1PreparedStatement[] {
+export function suggestTagStatements(c: TagScope, sermonId: string, name: string, guard = '', guardArgs: unknown[] = []): D1PreparedStatement[] {
   const tag = tagIdOf({ by: 'name', name }, '?1', '?3');
   return [
     ensureTag(c, name),
     c.env.DB.prepare(`INSERT INTO sermon_tags(workspace_id, sermon_id, tag_id, status, position)
-      SELECT ?1, ?2, ${tag}, 'accepted', ${nextPosition}
-      WHERE ${tag} IS NOT NULL AND ${liveSermon}
-        AND (SELECT COUNT(*) FROM sermon_tags WHERE workspace_id = ?1 AND sermon_id = ?2 AND status IN (${ACTIVE}) AND tag_id <> ${tag}) < ${MAX_TAGS}${guard}
-      ON CONFLICT(workspace_id, sermon_id, tag_id) DO UPDATE SET status = 'accepted', position = excluded.position,
-        merge_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE sermon_tags.status = 'suggested'`)
+      SELECT ?1, ?2, ${tag}, 'suggested', ${nextPosition}
+      WHERE ${tag} IS NOT NULL AND ${liveSermon}${guard}
+      ON CONFLICT(workspace_id, sermon_id, tag_id) DO NOTHING`)
       .bind(c.workspaceId, sermonId, tagKey(name), ...guardArgs)
   ];
 }

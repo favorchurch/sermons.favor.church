@@ -113,6 +113,8 @@ async function withFixture(run, flags = {}) {
   };
   f.sermon = (id = SERMON) => { const row = f.db.query('SELECT tags_json, scripture_passage FROM sermons WHERE id = ?', [id])[0];
     return { tags: JSON.parse(row.tags_json), refs: f.db.query('SELECT reference_text FROM sermon_scripture_refs WHERE sermon_id = ? ORDER BY position', [id]).map(r => r.reference_text), passage: row.scripture_passage }; };
+  /** Names the note job left as suggestions (rule 25: they become tags only on + Add), in position order. */
+  f.suggested = (id = SERMON) => f.db.query("SELECT t.name FROM sermon_tags st JOIN tags t ON t.id = st.tag_id WHERE st.sermon_id = ? AND st.status = 'suggested' ORDER BY st.position", [id]).map(r => r.name);
   f.job = id => ({ ...f.db.query('SELECT status, attempts, error_code FROM note_jobs WHERE note_id = ?', [id])[0] });
   f.keywords = id => f.db.query('SELECT keyword, score FROM note_keywords WHERE note_id = ? ORDER BY keyword', [id]);
   /** Move a failed job past its backoff, as the passing of minutes would. */
@@ -135,7 +137,8 @@ test('creating a note queues a job; the sweep extracts, stores text, keywords, t
     assert.ok(f.keywords(id).some(k => k.keyword === 'covenant'));
 
     const sermon = f.sermon();
-    assert.ok(sermon.tags.includes('covenant') && sermon.tags.includes('faithfulness'), sermon.tags.join());
+    assert.deepEqual(sermon.tags, [], 'generated tags are not applied (rule 25)');
+    assert.ok(f.suggested().includes('covenant') && f.suggested().includes('faithfulness'), f.suggested().join());
     assert.deepEqual(sermon.refs, ['John 3:16', 'Romans 8:28', 'Psalms 23'], 'owner reference kept, others appended, most cited first');
     assert.equal(sermon.passage, 'John 3:16; Romans 8:28; Psalms 23', 'legacy display column follows');
     assert.deepEqual(f.db.query("SELECT kind, value, state FROM sermon_generated_metadata ORDER BY kind, value").map(r => r.kind + ':' + r.value + ':' + r.state).filter(s => s.startsWith('reference')),
@@ -369,7 +372,7 @@ test('running the job twice stores the same result', async () => {
     const text = await f.upload(NOTE);
     await sweepNoteJobs(f.env);
     const first = snapshot(f);
-    assert.ok(f.sermon().tags.length > 0);
+    assert.ok(f.suggested().length > 0);
     // Queue them again (as a re-upload would) and run: same rows, same tags, no duplicate references.
     for (const id of [pdf, text]) await queueNoteJob(f.env, { action: 'created', workspaceId: ids.w1, eventId: ids.event1, noteId: id, kind: 'x' });
     await sweepNoteJobs(f.env);
@@ -421,22 +424,20 @@ test('an owner who clears every reference keeps it that way', async () => {
   });
 });
 
-test('a generated tag the owner removed is not added back; owner tags stay', async () => {
+test('a generated tag the owner dismissed is not suggested back; owner tags stay', async () => {
   await withFixture(async f => {
     await f.upload(NOTE);
     await sweepNoteJobs(f.env);
-    const generated = f.sermon().tags;
-    assert.ok(generated.includes('covenant'));
-    assert.deepEqual(f.db.query("SELECT value FROM sermon_generated_metadata WHERE kind = 'tag' ORDER BY value").map(r => r.value), [...generated].sort());
-    const kept = generated.filter(tag => tag !== 'covenant');
-    assert.equal((await f.owner({ tags: [...kept, 'Easter'] })).status, 200);
+    assert.ok(f.suggested().includes('covenant'));
+    assert.deepEqual(f.sermon().tags, []);
+    // A person clicks Hide on the covenant suggestion, and types a tag of their own.
+    f.db.execute("UPDATE sermon_tags SET status = 'hidden' WHERE sermon_id = ? AND tag_id = (SELECT id FROM tags WHERE name_key = 'covenant')", [SERMON]);
+    assert.equal((await f.owner({ tags: ['Easter'] })).status, 200);
     await f.upload(NOTE + '\nCovenant covenant covenant.');
     await sweepNoteJobs(f.env);
-    const tags = f.sermon().tags;
-    assert.ok(!tags.map(t => t.toLowerCase()).includes('covenant'), 'removed tag stays removed');
-    assert.ok(tags.includes('Easter'), 'owner tag kept');
-    assert.deepEqual(tags.slice(0, kept.length + 1), [...kept, 'Easter'], 'owner order kept; new tags only append');
-    assert.equal(f.db.query("SELECT state FROM sermon_generated_metadata WHERE kind = 'tag' AND value = 'covenant'")[0].state, 'removed');
+    assert.deepEqual(f.sermon().tags, ['Easter'], 'owner tag kept, nothing generated added');
+    assert.ok(!f.suggested().map(t => t.toLowerCase()).includes('covenant'), 'dismissed suggestion stays dismissed');
+    assert.ok(tagRows(f).includes('covenant:hidden'));
   });
 });
 
@@ -519,14 +520,14 @@ test('the worker installs the real hand-off and runs the sweep on its cron trigg
 
 const tagRows = f => f.db.query("SELECT t.name, st.status FROM sermon_tags st JOIN tags t ON t.id = st.tag_id WHERE st.sermon_id = ? ORDER BY st.position", [SERMON]).map(r => r.name + ':' + r.status);
 
-test('generated tags are accepted rows of the tag model, with the tags_json cache following', async () => {
+test('generated tags are suggested rows of the tag model; the sermon\'s tags and tags_json do not change', async () => {
   await withFixture(async f => {
     await f.upload(NOTE);
     await sweepNoteJobs(f.env);
     const rows = tagRows(f);
-    assert.ok(rows.includes('covenant:accepted') && rows.every(r => r.endsWith(':accepted')), rows.join());
-    assert.deepEqual(f.sermon().tags, rows.map(r => r.split(':')[0]), 'cache lists the active tags in position order');
-    assert.equal(f.db.query("SELECT COUNT(*) AS n FROM sermon_generated_metadata WHERE kind = 'tag' AND state = 'applied'")[0].n, rows.length);
+    assert.ok(rows.includes('covenant:suggested') && rows.every(r => r.endsWith(':suggested')), rows.join());
+    assert.deepEqual(f.sermon().tags, [], 'tags_json lists active tags only');
+    assert.equal(f.db.query("SELECT COUNT(*) AS n FROM sermon_generated_metadata WHERE kind = 'tag'")[0].n, 0, 'suggestions leave no applied marker');
     assert.deepEqual(await sweepNoteJobs(f.env), { done: 0, failed: 0, skipped: 0, gone: 0, busy: 0 });
     await f.upload(NOTE);
     await sweepNoteJobs(f.env);
@@ -545,35 +546,31 @@ test('a tag the owner removed or dismissed in the tag model is never generated b
     const rows = tagRows(f);
     assert.ok(rows.includes('covenant:removed') && rows.includes('faithfulness:hidden'), rows.join());
     assert.ok(!f.sermon().tags.includes('covenant') && !f.sermon().tags.includes('faithfulness'));
-    assert.ok(f.sermon().tags.length > 0, 'other generated tags are still applied');
+    assert.deepEqual(f.sermon().tags, []);
+    assert.ok(f.suggested().length > 0, 'other generated tags are still suggested');
   });
 });
 
-test('a stored suggestion the job generates becomes accepted, and the owner removing it later sticks', async () => {
+test('a stored suggestion the job generates stays a suggestion: only a person accepts it', async () => {
   await withFixture(async f => {
     f.db.execute("INSERT INTO tags(id, workspace_id, name, name_key) VALUES ('t-cov', ?, 'Covenant', 'covenant')", [ids.w1]);
     f.db.execute("INSERT INTO sermon_tags(workspace_id, sermon_id, tag_id, status, position) VALUES (?, ?, 't-cov', 'suggested', 0)", [ids.w1, SERMON]);
     await f.upload(NOTE);
     await sweepNoteJobs(f.env);
-    assert.ok(tagRows(f).includes('Covenant:accepted'), tagRows(f).join());
-    // The owner takes it off through the sermon page (the tag model keeps the row as removed).
-    const kept = f.sermon().tags.filter(tag => tag !== 'Covenant');
-    assert.equal((await f.owner({ tags: kept })).status, 200);
-    assert.ok(tagRows(f).includes('Covenant:removed'));
-    await f.upload(NOTE + '\nCovenant covenant covenant.');
-    await sweepNoteJobs(f.env);
-    assert.ok(tagRows(f).includes('Covenant:removed') && !f.sermon().tags.includes('Covenant'));
-    assert.equal(f.db.query("SELECT state FROM sermon_generated_metadata WHERE kind = 'tag' AND value = 'covenant'")[0].state, 'removed');
+    assert.ok(tagRows(f).includes('Covenant:suggested'), tagRows(f).join());
+    assert.ok(!tagRows(f).some(r => r.endsWith(':accepted')), 'nothing accepted without + Add');
+    assert.deepEqual(f.sermon().tags, []);
   });
 });
 
-test('generated tags respect the 20 tag limit of the tag model', async () => {
+test('generated suggestions never use up the 20 tag limit', async () => {
   await withFixture(async f => {
     await f.owner({ tags: Array.from({ length: 19 }, (_, i) => 'tag' + i) });
     await f.upload(NOTE);
     await sweepNoteJobs(f.env);
-    assert.equal(f.sermon().tags.length, 20, 'one generated tag fits, the rest do not');
-    assert.equal(f.db.query("SELECT COUNT(*) AS n FROM sermon_tags WHERE sermon_id = ? AND status IN ('manual', 'accepted')", [SERMON])[0].n, 20);
+    assert.equal(f.sermon().tags.length, 19, 'no generated tag is applied');
+    assert.equal(f.db.query("SELECT COUNT(*) AS n FROM sermon_tags WHERE sermon_id = ? AND status IN ('manual', 'accepted')", [SERMON])[0].n, 19);
+    assert.ok(f.suggested().length > 0, 'they are offered as suggestions instead');
   });
 });
 
@@ -628,8 +625,8 @@ test('a tag the owner removes or dismisses between the read and the write is not
         f.db.execute("INSERT INTO tags(id, workspace_id, name, name_key) VALUES ('t-hope', ?, 'hope', 'hope')", [ids.w1]);
         f.db.execute('INSERT INTO sermon_tags(workspace_id, sermon_id, tag_id, status, position) VALUES (?, ?, ?, ?, 0)', [ids.w1, SERMON, 't-hope', status]);
       }, { tags: ['hope', 'grace'] });
-      assert.deepEqual(f.sermon().tags, ['grace'], status);
-      assert.deepEqual(tagRows(f).sort(), ['grace:accepted', 'hope:' + status]);
+      assert.deepEqual(f.sermon().tags, [], status);
+      assert.deepEqual(tagRows(f).sort(), ['grace:suggested', 'hope:' + status]);
     });
   }
 });
@@ -737,7 +734,7 @@ test('a note whose preaching moved to another sermon mid-run updates the sermon 
     } });
     assert.equal(f.job(id).status, 'done');
     assert.deepEqual(f.sermon(SERMON), { tags: [], refs: ['John 3:16'], passage: 'John 3:16' }, 'the old sermon is untouched');
-    assert.ok(f.sermon(SERMON_B).tags.includes('covenant'));
+    assert.ok(f.suggested(SERMON_B).includes('covenant'));
     assert.ok(f.sermon(SERMON_B).refs.includes('Romans 8:28'));
   }, GOOGLE_ON);
 });
@@ -753,7 +750,7 @@ test('what an owner removed after a merge is not added back through the merged-a
       await sweepNoteJobs(f.env);
       const sermon = f.sermon();
       assert.equal(sermon.refs.includes('Romans 8:28'), unmerged, 'blocked while the merge stands');
-      assert.equal(sermon.tags.includes('covenant'), unmerged);
+      assert.equal(f.suggested().includes('covenant'), unmerged);
     });
   }
 });
@@ -766,7 +763,7 @@ test('a version-linked note whose version is not revoked is processed', async ()
     await sweepNoteJobs(f.env);
     assert.equal(f.job(id).status, 'done');
     assert.ok(f.keywords(id).length > 0);
-    assert.ok(f.sermon().tags.length > 0);
+    assert.ok(f.suggested().length > 0);
   });
 });
 
