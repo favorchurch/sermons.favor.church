@@ -813,11 +813,11 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       sermon, role: state.role, route, tags, tagActions: tags && tagActions(tags), places: state.places, libraryHref: libraryHref(state.locationFilters),
       retryExtraction: versionId => client.retryExtraction(sermon.id, versionId),
       renderRetry: () => { if (detail?.sermon === sermon && currentRoute().id === sermon.id) render(); },
-      refreshSermon: (versionId, retryUi) => {
+      refreshSermon: (versionId, retryUi, message) => {
         if (detail?.sermon !== sermon) return Promise.resolve(false);
         return loadDetail(sermon.id, true, fresh => {
           retryUi.busy = false;
-          retryUi.message = "This PDF's status changed. The latest status is shown.";
+          retryUi.message = message;
           retryUi.error = true;
           const version = fresh.versions?.find(item => item.id === versionId);
           if (version) version.retryUi = retryUi;
