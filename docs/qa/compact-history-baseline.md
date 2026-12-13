@@ -92,7 +92,7 @@ Run in the worktree after `pnpm install --frozen-lockfile`. The install changed 
 |---|---|---|
 | Unit tests | `pnpm run test:unit` | 1199 tests, 1199 pass, 0 fail, 0 skipped, at `22d30c9`. The first run, before the install, failed with missing packages. |
 | Schema checks | `pnpm run test:schema` | Exit 0 |
-| Typecheck | `pnpm run types`, then `pnpm run typecheck` | Passes after `types`. Without `types`, `tsc` reports 5 `TS2304` errors for Worker types (`D1PreparedStatement`, `Env`, `Fetcher`) in `src/tags/store.ts` and `src/ui/assets.ts`. `worker-configuration.d.ts` is generated and git-ignored. |
+| Typecheck | `pnpm run types`, then `pnpm run typecheck` | Passes after `types`. Without `types`, `tsc` exits 2 with 128 errors. Most are `TS2304` for Worker globals (`Env`, `D1Database`, `D1PreparedStatement`, and others), and the `TS7006` implicit-any errors follow from them. `worker-configuration.d.ts` is generated and git-ignored. |
 
 `package.json` has no lint or build script, so neither ran.
 
