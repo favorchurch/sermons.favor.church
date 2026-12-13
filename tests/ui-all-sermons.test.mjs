@@ -741,7 +741,10 @@ test('choosing and removing chips keeps the address in step, and a chip from an 
   await ready(dom, 4);
   assert.equal(dom.hash(), '#/all-sermons?view=list&sort=last_preached&dir=desc');
   await clickTimeline(dom);
-  byAttr(dom, 'data-grouping', 'month').dispatch('click');
+  const popover = one(dom.root, e => e.hasClass('all-compact-filter'));
+  popover.setAttribute('open', '');
+  popover.dispatch('toggle');
+  byAttr(dom, 'data-compact-grouping', 'month').dispatch('click');
   await until(() => pressedGrouping(dom).join() === 'month', 'month');
   assert.equal(dom.hash(), '#/all-sermons?view=timeline&group=month', 'a timeline names its grouping, not a sort');
 }));
