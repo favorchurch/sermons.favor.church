@@ -16,3 +16,15 @@ Rico has corrected sermons UI by hand many times. These steps stop that. They ap
 - Production is a Cloudflare Worker deployed by hand with `wrangler deploy --env production`. Merging to main deploys nothing. A prod deploy takes the sermons deploy lock, verifies live, and names the rollback version.
 - Run lint and typecheck while iterating. Run `pnpm build` once before calling the work done.
 - Use `pnpm`. Scratch files go in `.scratch/<run-id>/`, never `/tmp`.
+
+<!-- favor-review-policy:start -->
+## Recommended PR review
+
+Favor Review (`/review`) is an optional, recommended code review service available to Favor Church contributors and agents. Use it when beneficial to improve code quality and identify potential issues.
+
+Favor Review is not a merge gate. Neither requesting a review, receiving a completed review, nor obtaining an approval verdict is required to merge. Review verdicts are advisory.
+
+Exercise engineering judgment, address genuine issues, and comply with existing repository safeguards and merge authorization.
+
+To use it, post `/review` as the first line of a PR comment (`gh pr comment <n> --body "/review"`). Personal, local, subagent and other review mechanisms remain valid. Pending reviews, service failures and exhausted subscriptions do not by themselves block a merge. If someone explicitly asks for a particular review workflow for a task, follow that request for that task only.
+<!-- favor-review-policy:end -->

@@ -13,6 +13,7 @@
     "logs": { "enabled": true, "head_sampling_rate": 0.05 },
     "traces": { "enabled": true, "head_sampling_rate": 0.01 }
   },
+  "triggers": { "crons": ["* * * * *"] },
   "d1_databases": [{
     "binding": "DB",
     "database_name": "sermon-bank-local",
@@ -29,6 +30,7 @@
       "account_id": "4ef8a3ebba5a69f902bf2f935457fcd2",
       "workers_dev": false,
       "preview_urls": false,
+      "triggers": { "crons": ["* * * * *"] },
       "vars": { "PUBLIC_ORIGIN": "https://sermons-preview.favor.church", "INVITE_EMAIL_MODE": "off", "INVITE_EMAIL_FROM": "invites@favor.church" },
       "send_email": [{ "name": "INVITE_EMAIL" }],
       "routes": [{ "pattern": "sermons-preview.favor.church", "custom_domain": true }],
@@ -48,6 +50,7 @@
       "account_id": "4ef8a3ebba5a69f902bf2f935457fcd2",
       "workers_dev": false,
       "preview_urls": false,
+      "triggers": { "crons": ["* * * * *"] },
       "observability": {
         "enabled": true,
         "logs": { "enabled": true, "head_sampling_rate": 0.05, "invocation_logs": false },

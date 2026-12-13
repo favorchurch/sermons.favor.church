@@ -4,7 +4,7 @@
 import { h } from '../dom.js';
 import { LIBRARY_HREF, hrefFor, locationHref, notesHref, sermonHref, tagHref } from '../router.js';
 import { SOURCE_LABELS, formatStamp, formatWhen, indexingStatus, plural } from '../format.js';
-import { canEdit } from '../permissions.js';
+import { canEdit, isOwner } from '../permissions.js';
 import { coverFor, spineIndex } from '../covers.js';
 import { NO_LOCATION_ID, detailLocationGroups } from '../locations-model.js';
 import { isThemed, lineIcon, miniBookCover } from './covers.js';
@@ -84,6 +84,27 @@ function versionCard(version, ctx) {
     retryControl(version, ctx, statusNode));
 }
 
+const NOTE_KIND_LABELS = { pdf: 'PDF', docx: 'Word (.docx)', text: 'Pasted text', google_doc: 'Google Doc', drive: 'Google Drive' };
+
+/** The notes saved on this sermon's preachings, so a note that was just added shows up here and not only as a toast. */
+function notesSection(sermon, { themed }) {
+  const notes = sermon.notes || [];
+  if (!notes.length) return null;
+  const events = new Map((sermon.preaching_events || []).map(event => [event.id, event]));
+  const heading = themed
+    ? h('h2', { class: 'section-heading', id: 'saved-notes-title' }, 'Notes ', h('span', { class: 'count' }, `(${notes.length})`))
+    : h('h2', { id: 'saved-notes-title' }, 'Notes ', h('span', { class: 'count' }, `(${notes.length})`));
+  return h('section', { class: themed ? 'detail-section' : null, 'aria-labelledby': 'saved-notes-title', 'data-saved-notes': '' },
+    heading,
+    h('ul', { class: 'versions' }, ...notes.map(note => {
+      const event = events.get(note.event_id);
+      const meta = [NOTE_KIND_LABELS[note.kind] || 'Note', event && formatWhen(event.preached_on, event.date_precision)].filter(Boolean).join(' · ');
+      return h('li', { class: 'version-card', 'data-note-id': note.id },
+        h('div', { class: 'version-head' }, h('strong', null, note.label)),
+        h('p', { class: 'muted' }, meta));
+    })));
+}
+
 function themedVersionRow(version, ctx) {
   const status = indexingStatus(version.indexing_state);
   const link = versionLink(version);
@@ -127,6 +148,14 @@ function breadcrumb(ctx) {
   return h('div', { class: 'back-bar' },
     h('a', { class: 'back-link', href: libraryHref },
       isThemed() ? lineIcon('arrowLeft', 16) : '← ', 'Library'));
+}
+
+/** Owners can correct the Scripture detected for the sermon. */
+function scriptureEditor(ctx, owner) {
+  return owner && ctx.editScripture
+    ? h('button', { type: 'button', class: 'btn btn-quiet btn-sm scripture-edit', 'data-action': 'edit-scripture', onclick: ctx.editScripture },
+      lineIcon('edit', 14), 'Edit Scripture')
+    : null;
 }
 
 function occasionLine(event, { editor, editEvent }) {
@@ -209,12 +238,12 @@ const tagLink = (tag, sermon) => h('a', { class: 'chip-link', href: tagHref(tag,
 
 function themedSermonPage(ctx, { editor, history }) {
   const { sermon, route = {} } = ctx;
+  const owner = isOwner(ctx.role);
   const swatch = spineIndex(sermon);
   const versions = sermon.versions || [];
   const onNotes = ctx.tab === 'notes';
 
   return h('article', { class: 'detail browse-page', 'data-view': 'sermon-detail' },
-    breadcrumb(ctx),
     h('header', { class: `detail-header spine-${swatch}` },
       h('div', { class: 'detail-header-identity' },
         miniBookCover(swatch),
@@ -226,7 +255,8 @@ function themedSermonPage(ctx, { editor, history }) {
             ? h('ul', { class: 'detail-chips', 'aria-label': 'Scripture and tags' },
               ...(sermon.scripture_references || []).map(ref => h('li', { class: 'chip-scripture' }, ref)),
               ...(sermon.tags || []).map(tag => h('li', { class: 'chip-tag' }, tagLink(tag, sermon))))
-            : null)),
+            : null,
+          scriptureEditor(ctx, owner))),
       editor
         ? h('div', { class: 'detail-actions' },
           sermon.archived_at ? null : h('button', { type: 'button', class: 'btn btn-primary', 'data-action': 'log', onclick: ctx.logPreaching }, lineIcon('plus', 16), 'Add preaching'),
@@ -246,6 +276,7 @@ function themedSermonPage(ctx, { editor, history }) {
           sermon.description ? h('p', { class: 'body-copy description' }, sermon.description) : h('p', { class: 'muted' }, 'No description yet.')),
         tagEditorSection({ sermon, editor, state: ctx.tags, themed: true, actions: ctx.tagActions })),
       h('aside', { class: 'detail-aside' },
+        notesSection(sermon, { themed: true }),
         h('section', { class: 'detail-section', 'aria-labelledby': 'versions-title' },
           h('h2', { class: 'section-heading', id: 'versions-title' }, 'Versions ', h('span', { class: 'count' }, `(${versions.length})`)),
           versions.length
@@ -266,9 +297,10 @@ export function sermonPage(ctx) {
   const { sermon, role, route = {} } = ctx;
   const editor = canEdit(role);
   const history = preachingSummary(ctx);
-  if (isThemed()) return themedSermonPage(ctx, { editor, history });
+  if (isThemed(ctx.layout)) return themedSermonPage(ctx, { editor, history });
 
   const cover = coverFor(sermon);
+  const owner = isOwner(role);
   return h('article', { class: 'detail', 'data-view': 'sermon-detail' },
     breadcrumb(ctx),
     h('header', { class: `detail-head cover-${cover.palette}` },
@@ -278,7 +310,8 @@ export function sermonPage(ctx) {
         sermon.archived_at ? h('p', null, h('span', { class: 'pill pill-warn' }, 'Archived')) : null,
         h('ul', { class: 'chips', 'aria-label': 'Scripture and tags' },
           ...(sermon.scripture_references || []).map(ref => h('li', { class: 'chip chip-ref' }, ref)),
-          ...(sermon.tags || []).map(tag => h('li', { class: 'chip' }, tagLink(tag, sermon))))),
+          ...(sermon.tags || []).map(tag => h('li', { class: 'chip' }, tagLink(tag, sermon)))),
+        scriptureEditor(ctx, owner)),
       editor
         ? h('div', { class: 'detail-actions' },
           h('button', { type: 'button', class: 'btn', 'data-action': 'edit', onclick: ctx.edit }, 'Edit'),
@@ -298,6 +331,7 @@ export function sermonPage(ctx) {
           sermon.description ? h('p', { class: 'description' }, sermon.description) : h('p', { class: 'muted' }, 'No description yet.')),
         tagEditorSection({ sermon, editor, state: ctx.tags, themed: false, actions: ctx.tagActions })),
       h('aside', { class: 'detail-side' },
+        notesSection(sermon, { themed: false }),
         h('section', { 'aria-labelledby': 'versions-title' },
           h('h2', { id: 'versions-title' }, 'Versions'),
           (sermon.versions || []).length

@@ -5,6 +5,7 @@ import { listQuery, timelineQuery } from './all-sermons-model.js';
 
 const SERMON_PAGE = 100;
 const EVENT_PAGE = 1000;
+const CHOICE_PAGE = 500; // the most /sermon-choices returns per page
 // Far past any real workspace. Only a server that never ends its list reaches these, and that is an error.
 const PAGE_LIMIT = 10000; // cursor pages of places
 const MAX_OFFSET = 100000; // the highest offset the list endpoints accept
@@ -60,6 +61,24 @@ export async function listAllPlaces(api, path) {
   return { places: unique(places), fallback: fallback || emptyFallback() };
 }
 
+/**
+ * POST one pending note (see add-preaching-model) to the notes API: raw bytes or text with the label in the query, or JSON for Google links.
+ * The note's idempotency key travels with every attempt, so a retry after a lost response gets the first result back instead of a second note.
+ */
+export function addNote(api, path, note) {
+  const label = String(note.label || '').trim().slice(0, 120);
+  const query = label ? `?label=${encodeURIComponent(label)}` : '';
+  const options = note.idempotencyKey ? { headers: { 'idempotency-key': note.idempotencyKey } } : undefined;
+  switch (note.kind) {
+    case 'pdf': return api.postBinary(`${path}${query}`, note.file, 'application/pdf', options);
+    case 'docx': return api.postBinary(`${path}${query}`, note.file, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', options);
+    case 'text': return api.postBinary(`${path}${query}`, note.text, 'text/plain; charset=utf-8', options);
+    case 'google_doc': return api.post(path, { kind: 'google_doc', label, google_document_id: note.documentId }, options);
+    case 'drive': return api.post(path, { kind: 'drive', label, google_document_id: note.documentId, source_url: note.url || null }, options);
+    default: return Promise.reject(new Error('unknown note kind'));
+  }
+}
+
 const unique = items => [...new Map(items.map(item => [item.id, item])).values()];
 
 export function createLibraryClient(api, workspaceId) {
@@ -92,6 +111,13 @@ export function createLibraryClient(api, workspaceId) {
       if (!Array.isArray(data?.entries)) throw new IncompleteListError('preachings');
       return data;
     },
+    /** Every sermon a chooser can offer (archived included), from the one /sermon-choices endpoint, shaped like the library rows the picker model reads. */
+    async loadSermonChoices() {
+      const rows = await listAll(api, `${base}/sermon-choices`, 'sermons', CHOICE_PAGE);
+      return unique(rows).map(({ preach_count, ...sermon }) => ({ ...sermon, preachCount: preach_count }));
+    },
+    /** The place this person last logged a preaching at in this workspace, or null. */
+    async lastUsedPlaceId() { return (await api.get(`${base}/places/last-used`))?.place_id ?? null; },
     getSermon: id => api.get(`${base}/sermons/${id}`),
     createSermon: input => api.post(`${base}/sermons`, typeof input === 'string' ? { title: input } : input),
     updateSermon: (id, fields) => api.patch(`${base}/sermons/${id}`, fields),
@@ -103,6 +129,8 @@ export function createLibraryClient(api, workspaceId) {
     listTrash: () => listAll(api, `${base}/trash`, 'sermons', 100),
     undeleteSermon: id => api.post(`${base}/sermons/${id}/undelete`),
     logPreaching: (id, fields) => api.post(`${base}/sermons/${id}/events`, fields),
+    /** Append one note to a preaching: a file (pdf, docx), pasted text, or a Google link. Notes are never replaced. */
+    addNote: (eventId, note) => addNote(api, `${base}/events/${eventId}/notes`, note),
     updateEvent: (id, fields) => api.patch(`${base}/events/${id}`, fields),
     deleteEvent: id => api.delete(`${base}/events/${id}`),
     /** One place. A merged-away place answers with its survivor in merged_into. */

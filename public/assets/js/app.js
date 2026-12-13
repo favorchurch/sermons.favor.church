@@ -9,8 +9,10 @@ import {
   LIBRARY_HREF, libraryHref, parseRoute, hrefFor, legacyRedirect, locationHref, sermonHref, notesHref, cleanQuery, hasLibraryView, hasSearchScope
 } from './router.js';
 import { createPrefs } from './prefs.js';
+import { plural } from './format.js';
 import { summarise } from './library-model.js';
 import { DEFAULT_LOCATION_SORT, NO_FILTERS, NO_LOCATION_ID, emptyFallback, fallbackLocation } from './locations-model.js';
+import { mostRecentSunday } from './add-preaching-model.js';
 import { header, workspaceBar } from './views/shell.js';
 import { hideTip } from './tooltip.js';
 import { libraryPage } from './views/library.js';
@@ -29,22 +31,23 @@ import { shapeSearch, stagesFor } from './search-model.js';
 import { settingsPage } from './views/settings.js';
 import { joinForm } from './views/join.js';
 import { loadingState, emptyState, errorState, deniedState } from './views/states.js';
-import { canEdit } from './permissions.js';
+import { canEdit, isOwner } from './permissions.js';
 import {
-  addPreachingDialog, confirmArchiveDialog, editEventDialog, editSermonDialog, locationDialog, mergeSermonDialog,
+  addPreachingDialog, confirmArchiveDialog, editEventDialog, editScriptureDialog, editSermonDialog, locationDialog, mergeSermonDialog,
   newDraftDialog, newWorkspaceDialog, workspaceNameError, workspaceNameField
 } from './views/dialogs.js';
 
 // Pages whose heading stays on screen while their data loads.
 const LOADING_TITLES = { library: 'Library', 'all-sermons': 'All Sermons', 'locations-complete': 'Locations to complete' };
 
-export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, replaceHash = setHash, redirect = replaceHash, today, navigate, initialLayout, scrollToTop, firstRunStorage = null, prefs = createPrefs({ api }) }) {
+export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, replaceHash = setHash, redirect = replaceHash, today, navigate, initialLayout, scrollToTop, firstRunStorage = null, prefs = createPrefs({ api }), features = null }) {
   const savedLayout = prefs.get('layout');
   const bootLayout = isLayout(savedLayout) ? savedLayout : isLayout(initialLayout) ? initialLayout : readLayoutCookie();
   const state = {
     phase: 'boot', account: null, workspaces: [], workspaceId: null, role: null,
     layout: bootLayout, layoutSaving: false, layoutError: null,
     items: [], events: [], places: [], fallback: emptyFallback(),
+    features: features || (typeof window !== 'undefined' && window.__SB_FEATURES__) || null,
     locationQuery: '', locationSort: DEFAULT_LOCATION_SORT, locationFilters: { ...NO_FILTERS }, manageLocationQuery: '',
     locationView: 'covers', historyView: 'table', historyQueries: {},
     query: '', archive: 'active', sort: 'recent', series: 'all', error: null,
@@ -475,19 +478,24 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     render();
   };
 
-  function openAddPreaching({ placeId = null, sermonId = null, date = null } = {}) {
+  function openAddPreaching({ placeId = null, sermonId = null, date = null, features: overrideFeatures = null, initialNotes = [], moreDetailsOpen = false } = {}) {
     return addPreachingDialog({
       client,
       places: state.places,
-      sermons: state.items,
+      sermons: state.items, // first paint only: the dialog replaces it with the sermon-choices list as soon as that arrives
       defaultPlaceId: placeId,
       defaultSermonId: sermonId,
-      defaultDate: date || today(),
-      onPartial: refreshAndRender,
+      defaultDate: date || mostRecentSunday(today()),
+      features: overrideFeatures ?? state.features,
+      initialNotes,
+      moreDetailsOpen,
+      // The dialog was closed after the preaching was saved but with notes still waiting: say so, then refresh.
+      onPartial: async info => {
+        if (info?.notesFailed) toast(`Preaching saved, but ${plural(info.notesFailed, 'note')} did not upload. Add them again from the sermon.`);
+        await refreshAndRender();
+      },
       onSaved: async result => {
-        if (result?.pdfFailed) toast(`Preaching saved, but the PDF could not be uploaded. ${result.pdfFailed}`);
-        else if (result?.pdfLinkFailed) toast(`Preaching saved and the PDF was uploaded as a version, but it could not be linked to this preaching. ${result.pdfLinkFailed}`);
-        else toast('Preaching saved.');
+        toast(result?.notesAdded ? `Preaching saved with ${plural(result.notesAdded, 'note')}.` : 'Preaching saved.');
         await refreshLibrary();
         if (result?.sermonId) {
           const current = currentRoute();
@@ -884,7 +892,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     const done = message => afterWrite(message, sermon.id);
     const tags = route.tab === 'notes' ? null : tagsFor(sermon);
     return sermonPage({
-      sermon, role: state.role, route, tags, tagActions: tags && tagActions(tags), places: state.places, libraryHref: libraryHref(state.locationFilters),
+      sermon, role: state.role, layout: state.layout, route, tags, tagActions: tags && tagActions(tags), places: state.places, libraryHref: libraryHref(state.locationFilters),
       retryExtraction: versionId => client.retryExtraction(sermon.id, versionId),
       renderRetry: () => { if (detail?.sermon === sermon && currentRoute().id === sermon.id) render(); },
       refreshSermon: (versionId, retryUi, message) => {
@@ -914,13 +922,15 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
         } : null
       }),
       logPreaching: () => openAddPreaching({ placeId: route.loc || null, sermonId: sermon.id }),
+      // Owners only: correct the detected Scripture (sends just that field). Tags are edited in the tag editor.
+      editScripture: isOwner(state.role) ? () => editScriptureDialog({ client, sermon, onSaved: done('Scripture saved.') }) : null,
       editEvent: event => editEventDialog({
         client, event, places: state.places, versions: sermon.versions || [],
         onSaved: done('Preaching updated.')
       }),
       mergeSermon: canEdit(state.role) ? () => mergeSermonDialog({
         client, sermon, places: state.places,
-        others: state.items.filter(s => s.id !== sermon.id && !s.archived_at),
+        others: state.items.filter(s => s.id !== sermon.id && !s.archived_at), // first paint only, replaced by sermon-choices
         onDone: async merged => {
           const survivor = merged?.target;
           toast(survivor ? `Merged into “${survivor.title}”.` : 'Sermons merged.');
@@ -1142,7 +1152,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     if (route.name === 'search' && state.phase === 'ready') view = keepSearchForm(view);
     loadingShown = loadingNext;
 
-    const bar = state.phase === 'ready' ? workspaceBar({ state, switchWorkspace, newWorkspace }) : null;
+    const bar = state.phase === 'ready' ? workspaceBar({ state, route, switchWorkspace, newWorkspace }) : null;
     mount(root, bar, view);
 
     if (lastSignature !== null && signature !== lastSignature) { needsFocus = true; scrollToTop?.(); }

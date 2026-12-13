@@ -10,6 +10,8 @@ import { fixture, ids, origin } from './helpers/library-fixture.mjs';
 import { contrast, hex, over, rule, variables } from './helpers/contrast.mjs';
 
 const root = new URL('../', import.meta.url).pathname;
+// The Add preaching dialog has two comboboxes (sermon title, then Location): this is the Location one.
+const locationCombo = dialog => one(dialog, e => e.getAttribute('role') === 'combobox' && e.getAttribute('placeholder') === 'Search locations');
 const publicDir = join(root, 'public');
 const J = path => join(publicDir, 'assets/js', path);
 
@@ -847,8 +849,15 @@ test('logging a repeat preaching honours date precision and adds a new place on 
     const dialog = one(dom.document.body, e => e.tag === 'dialog');
     await settle();
     const field = name => one(dialog, e => e.getAttribute('name') === name);
+    const pickLocation = (dlg, value, query = '') => {
+      const locInput = locationCombo(dlg);
+      if (query) { locInput.value = query; locInput.dispatch('input'); }
+      else locInput.dispatch('click');
+      one(dlg, e => e.getAttribute('role') === 'option' && e.getAttribute('data-value') === value).dispatch('click');
+    };
+    const pickLocationTyped = (dlg, query, value) => pickLocation(dlg, value, query);
     const submit = () => one(dialog, e => e.tag === 'form').dispatch('submit');
-    const combo = one(dialog, e => e.getAttribute('role') === 'combobox');
+    const combo = locationCombo(dialog);
     await until(() => { combo.dispatch('click'); return all(dialog, e => e.getAttribute('role') === 'option').some(o => /Harbor Chapel/.test(textOf(o))); }, 'existing places are offered');
     // Exact precision with no date: handled inline, nothing sent.
     field('preached_on').value = '';
@@ -861,8 +870,7 @@ test('logging a repeat preaching honours date precision and adds a new place on 
     assert.ok(field('preached_on').parent.hasAttribute('hidden'), 'day input hidden for month precision');
     assert.ok(!field('preached_on_month').parent.hasAttribute('hidden'));
     field('preached_on_month').value = '2026-04';
-    field('place_id').value = '__new__';
-    field('place_id').dispatch('change');
+    pickLocation(dialog, '__new__');
     field('display_name').value = 'Riverside Hall';
     field('occasion').value = 'Easter';
     submit();
@@ -893,7 +901,7 @@ test('Add preaching: typing a new name in the Location combobox and choosing Add
     buttons(dom.root, 'Add preaching')[0].dispatch('click');
     const dialog = one(dom.document.body, e => e.tag === 'dialog');
     await settle();
-    const combo = one(dialog, e => e.getAttribute('role') === 'combobox');
+    const combo = locationCombo(dialog);
     const newName = one(dialog, e => e.getAttribute('name') === 'display_name');
     assert.ok(newName.parent.hasAttribute('hidden'), 'the new-name field is hidden until asked for');
     combo.value = 'Riverside Hall';
@@ -924,8 +932,8 @@ test('a failed preaching save keeps the newly created place, so the corrected re
     field('date_precision').value = 'year';
     field('date_precision').dispatch('change');
     field('preached_on_year').value = '19999';
-    field('place_id').value = '__new__';
-    field('place_id').dispatch('change');
+    locationCombo(dialog).dispatch('click');
+    one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-value') === '__new__').dispatch('click');
     field('display_name').value = 'Lakeside Tent';
     submit();
     await settle(); await settle(); await settle();
@@ -934,6 +942,7 @@ test('a failed preaching save keeps the newly created place, so the corrected re
     assert.equal(placeCount(), 1, 'the place was created once');
     const created = f.db.query("SELECT id FROM places WHERE display_name = 'Lakeside Tent'")[0].id;
     assert.equal(field('place_id').value, created, 'the created place is now the selected one');
+    assert.equal(locationCombo(dialog).value, 'Lakeside Tent', 'visible picker shows the created place name');
     assert.ok(field('display_name').parent.hasAttribute('hidden'), 'the new-place name input is hidden again');
     field('preached_on_year').value = '2019';
     submit();
@@ -1687,8 +1696,10 @@ test('Add preaching: a duplicate occasion is a message on the form, the button c
     one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
     const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
     assert.equal(one(dialog, e => e.getAttribute('name') === 'place_id').value, ids.place1, 'the location is preselected');
-    one(dialog, e => e.getAttribute('name') === 'sermon_id').value = ids.sermon1;
-    one(dialog, e => e.getAttribute('name') === 'sermon_id').dispatch('change');
+    const titleInput = one(dialog, e => e.getAttribute('name') === 'title');
+    titleInput.value = 'Alpha Hope';
+    titleInput.dispatch('input');
+    one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).dispatch('click');
     one(dialog, e => e.getAttribute('name') === 'preached_on').value = '2025-03-09'; // already logged for this place
     one(dialog, e => e.tag === 'form').dispatch('submit');
     await until(() => /already logged for that location and date/.test(textOf(dialog)), 'the duplicate message');
@@ -1876,8 +1887,10 @@ test('Add preaching disables its button while saving, and a second submit adds n
     const before = f.db.query('SELECT COUNT(*) AS n FROM preaching_events WHERE workspace_id = ?', [ids.w1])[0].n;
     one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
     const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
-    const choose = one(dialog, e => e.getAttribute('name') === 'sermon_id');
-    choose.value = ids.sermon1; choose.dispatch('change');
+    const titleInput = one(dialog, e => e.getAttribute('name') === 'title');
+    titleInput.value = 'Alpha Hope';
+    titleInput.dispatch('input');
+    one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).dispatch('click');
     one(dialog, e => e.getAttribute('name') === 'preached_on').value = '2026-02-01';
     const form = one(dialog, e => e.tag === 'form');
     const save = one(dialog, e => e.tag === 'button' && textOf(e) === 'Save preaching');
@@ -2040,30 +2053,40 @@ test('Edit preaching keeps an event on its own location even when the places lis
 });
 
 
-test('Add preaching with a PDF says whether the upload or only the link to the preaching failed', async () => {
+test('Add preaching with a PDF uploads it as a note on the new preaching, and a refused upload keeps the preaching and says which note failed', async () => {
   const f = await fixture();
   try {
     const real = realApi(f, 'editor');
-    const base = {
-      ...real,
-      postBinary: async () => ({}),
-      patch: (path, ...rest) => (/\/events\//.test(path) ? Promise.reject(new ApiError(500, 'server_error')) : real.patch(path, ...rest))
-    };
-    for (const [label, api, expected, not] of [
-      ['link fails', base, /could not be linked/, /could not be uploaded/],
-      ['upload fails', { ...base, postBinary: () => Promise.reject(new ApiError(413, 'payload_too_large')) }, /could not be uploaded/, /could not be linked/]
-    ]) {
-      const dom = await mountApp(f, 'editor', { hash: '#/library/places/' + ids.place1, api });
+    const uploads = [];
+    const cases = [
+      ['upload works', async (path, body, type) => { uploads.push({ path, type }); return {}; }, '2026-03-01'],
+      ['upload fails', () => Promise.reject(new ApiError(413, 'too_large')), '2026-03-02']
+    ];
+    for (const [label, postBinary, day] of cases) {
+      const dom = await mountApp(f, 'editor', { hash: '#/library/places/' + ids.place1, api: { ...real, postBinary } });
       one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
       const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
-      const choose = one(dialog, e => e.getAttribute('name') === 'sermon_id');
-      choose.value = ids.sermon1; choose.dispatch('change');
-      one(dialog, e => e.getAttribute('name') === 'preached_on').value = label === 'link fails' ? '2026-03-01' : '2026-03-02';
+      const titleInput = one(dialog, e => e.getAttribute('name') === 'title');
+      titleInput.value = 'Alpha Hope';
+      titleInput.dispatch('input');
+      one(dialog, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).dispatch('click');
+      one(dialog, e => e.getAttribute('name') === 'preached_on').value = day;
       one(dialog, e => e.getAttribute('name') === 'pdf').files = [{ type: 'application/pdf', size: 10, name: 'notes.pdf' }];
       one(dialog, e => e.tag === 'form').dispatch('submit');
-      await until(() => !dialog.open, label + ': dialog closed');
-      await until(() => expected.test(textOf(dom.toast)), label + ': toast');
-      assert.ok(!not.test(textOf(dom.toast)), label + ': names the right failure');
+      const saved = () => f.db.query('SELECT id FROM preaching_events WHERE sermon_id = ? AND preached_on = ?', [ids.sermon1, day]);
+      if (label === 'upload works') {
+        await until(() => !dialog.open && /Preaching saved with 1 note\./.test(textOf(dom.toast)), label + ': dialog closed with the note counted');
+        assert.deepEqual(uploads, [{ path: `/api/workspaces/${ids.w1}/events/${saved()[0].id}/notes?label=notes.pdf`, type: 'application/pdf' }], 'one note, sent to the new preaching');
+      } else {
+        await until(() => /could not be uploaded/.test(textOf(dialog)), label + ': the failure is shown in the dialog');
+        assert.ok(dialog.open, 'the dialog stays open');
+        assert.match(textOf(one(dialog, e => e.hasClass('form-error'))), /Preaching saved\. 1 note could not be uploaded: notes\.pdf \(That file is over the size limit\./);
+        assert.equal(saved().length, 1, 'the preaching is kept');
+        assert.match(textOf(one(dialog, e => e.getAttribute('data-action') === 'submit')), /Retry failed notes/);
+        one(dialog, e => e.getAttribute('data-action') === 'cancel').dispatch('click');
+        await until(() => /1 note did not upload/.test(textOf(dom.toast)), label + ': closing says the note did not upload');
+      }
+      await settle();
     }
   } finally { f.db.close(); }
 });
@@ -2090,12 +2113,15 @@ test('a rejected thumbnail or PDF centres its field, so the message is not hidde
     const page = await mountApp(f, 'editor', { hash: '#/library/places/' + ids.place1 });
     one(page.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
     const add = one(page.document.body, e => e.tag === 'dialog' && e.open);
-    const choose = one(add, e => e.getAttribute('name') === 'sermon_id');
-    choose.value = ids.sermon1; choose.dispatch('change');
+    const titleInput = one(add, e => e.getAttribute('name') === 'title');
+    titleInput.value = 'Alpha Hope';
+    titleInput.dispatch('input');
+    one(add, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).dispatch('click');
     one(add, e => e.getAttribute('name') === 'preached_on').value = '2026-03-04';
     const pdf = one(add, e => e.getAttribute('name') === 'pdf');
+    const notesArea = one(add, e => e.hasAttribute('data-notes-area'));
     const pdfCalls = [];
-    fieldOf(pdf).scrollIntoView = options => pdfCalls.push(options);
+    notesArea.scrollIntoView = options => pdfCalls.push(options);
     pdf.files = [{ type: 'text/plain', size: 10, name: 'notes.txt' }];
     one(add, e => e.tag === 'form').dispatch('submit');
     await until(() => /not a PDF/.test(textOf(add)), 'the PDF error');
@@ -2543,7 +2569,7 @@ test('with more than 500 locations the Library, a place page and the Add preachi
     dom.go('#/library');
     one(dom.root, e => e.getAttribute('data-action') === 'add-preaching').dispatch('click');
     const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
-    const combo = one(dialog, e => e.getAttribute('role') === 'combobox');
+    const combo = locationCombo(dialog);
     const offered = text => { combo.value = text; combo.dispatch('input'); return all(dialog, e => e.getAttribute('role') === 'option').map(o => o.getAttribute('data-value')); };
     assert.deepEqual(offered('Place 0501'), ['', placeUuid(501), '__new__'], 'the picker finds a location past the first 500 by name');
     assert.ok(offered('Place 0620').includes(placeUuid(620)), 'and the last one');

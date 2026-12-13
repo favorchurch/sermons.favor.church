@@ -7,6 +7,7 @@ import { SOURCE_LABELS, indexingStatus } from '../format.js';
 import { canEdit, isOwner } from '../permissions.js';
 import { confirmDialog } from './dialogs.js';
 import { panel, notice, sectionBox } from './panel.js';
+import { createSermonPicker } from './sermon-picker.js';
 
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
 const HAS_FILE = ['awaiting_consent', 'queued', 'indexed', 'failed'];
@@ -144,19 +145,43 @@ function addPdfForm(ctx, sermon, reload) {
     h('div', { class: 'field' }, h('label', { for: fileId }, 'PDF file (up to 10 MB)'), filePicker(input, { prompt: 'Choose a PDF' }).node), button, message);
 }
 
+// Render runs often; the choices are fetched again only when the library list or the client changed.
+let choicesCache = { client: null, items: null, promise: null };
+function loadChoices(ctx) {
+  const { client, state } = ctx;
+  if (choicesCache.client !== client || choicesCache.items !== state.items) {
+    const promise = client.loadSermonChoices();
+    choicesCache = { client, items: state.items, promise };
+    promise.catch(() => { if (choicesCache.promise === promise) choicesCache = { client: null, items: null, promise: null }; });
+  }
+  return choicesCache.promise;
+}
+
 export function docsSection(ctx) {
   const { state, route } = ctx;
   const sermons = [...state.items].sort((a, b) => a.title.localeCompare(b.title));
   const lead = 'PDFs and the text read from them stay private. Text is only searchable after an Owner consents, and revoking deletes it.';
   if (!sermons.length) return sectionBox('docs-title', 'Docs & Privacy', lead, h('p', { class: 'muted' }, 'Add a sermon first. Documents belong to a sermon’s versions.'));
   const chosen = sermons.find(item => item.id === route.sermon) || null;
-  const select = h('select', {
+  const picker = createSermonPicker({
     id: 'docs-sermon',
-    onchange: event => ctx.setHash(hrefFor({ name: 'settings', section: 'docs', sermon: event.target.value || null }))
-  }, h('option', { value: '' }, 'Choose a sermon…'),
-  ...sermons.map(item => h('option', { value: item.id, selected: chosen?.id === item.id }, item.archived_at ? `${item.title} (archived)` : item.title)));
-  const picker = h('div', { class: 'field' }, h('label', { for: 'docs-sermon' }, 'Sermon'), select);
-  if (!chosen) return sectionBox('docs-title', 'Docs & Privacy', lead, picker, h('p', { class: 'muted' }, 'Choose a sermon to see its versions.'));
+    label: 'Sermon',
+    placeholder: 'Search sermons by title…',
+    sermons, // first paint only: replaced by the sermon-choices list below
+    places: state.places || [],
+    initialSermon: chosen,
+    includeArchived: true,
+    onSelect: sermon => {
+      picker.control.blur?.();
+      ctx.setHash(hrefFor({ name: 'settings', section: 'docs', sermon: sermon ? sermon.id : null }));
+    },
+    onClear: () => {
+      ctx.setHash(hrefFor({ name: 'settings', section: 'docs', sermon: null }));
+    }
+  });
+  // The chooser's rows come from the workspace's sermon-choices endpoint; the library list only fills it until that arrives.
+  loadChoices(ctx).then(list => picker.updateSermons(list), () => {});
+  if (!chosen) return sectionBox('docs-title', 'Docs & Privacy', lead, picker.wrapper, h('p', { class: 'muted' }, 'Choose a sermon to see its versions.'));
   const { node } = panel({
     label: 'versions',
     load: () => ctx.client.getSermon(chosen.id),
@@ -166,5 +191,5 @@ export function docsSection(ctx) {
         : h('p', { class: 'muted' }, 'This sermon has no versions yet.'),
       canEdit(state.role) ? addPdfForm(ctx, sermon, reload) : h('p', { class: 'hint' }, 'You have view-only access, so you can see these documents but not change them.'))
   });
-  return sectionBox('docs-title', 'Docs & Privacy', lead, picker, node);
+  return sectionBox('docs-title', 'Docs & Privacy', lead, picker.wrapper, node);
 }

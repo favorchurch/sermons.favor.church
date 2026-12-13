@@ -1,6 +1,6 @@
 import { createApi } from './api.js';
 import { createApp } from './app.js';
-import { localToday } from './format.js';
+import { manilaToday } from './add-preaching-model.js';
 import { createPrefs } from './prefs.js';
 import { applyRail, readRail } from './rail.js';
 
@@ -28,7 +28,7 @@ const app = createApp({
   replaceHash: hash => { history.replaceState(history.state, '', hash); },
   // An old address is replaced for good: location.replace keeps no history entry, and its hashchange renders the new page.
   redirect: hash => { location.replace(hash); },
-  today: () => localToday(),
+  today: () => manilaToday(),
   navigate: url => location.assign(url),
   scrollToTop: () => window.scrollTo(0, 0),
   initialLayout

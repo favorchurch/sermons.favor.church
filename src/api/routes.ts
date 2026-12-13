@@ -9,16 +9,17 @@
  */
 import type { Ctx } from './http.ts';
 import {
-  archiveSermon, createSermon, createVersion, getSermon, listSermons, listVersions, restoreSermon, updateSermon, updateVersion
+  archiveSermon, createSermon, createVersion, getSermon, listSermonChoices, listSermons, listVersions, restoreSermon, updateSermon, updateVersion
 } from './sermons.ts';
 import { getSermonMerge, mergeSermon, unmergeSermon } from './sermon-merges.ts';
 import { deleteSermon } from './sermon-delete.ts';
 import { createEvent, deleteEvent, getEvent, listEvents, listSermonEvents, updateEvent } from './events.ts';
-import { addPlaceAlias, createPlace, getPlace, listPlaces, mergePlace, previewPlaceMerge, removePlaceAlias, updatePlace } from './places.ts';
+import { addPlaceAlias, createPlace, getPlace, lastUsedPlace, listPlaces, mergePlace, previewPlaceMerge, removePlaceAlias, updatePlace } from './places.ts';
 import { listTrash, undeleteSermon } from './sermon-trash.ts';
 import { deleteThumbnail, getThumbnail, uploadThumbnail } from './place-thumbnails.ts';
 import { upload, summary, rows, attest, ignore, approve, rollback, template } from '../import/routes.ts';
 import { findInNotes, quickSearch, search } from '../search/api.ts';
+import { createNote, deleteNote, downloadNote, listNotes } from '../sources/notes.ts';
 import { consentToIndex, downloadPdf, retryExtraction, revokeIndexing, uploadPdf } from '../sources/api.ts';
 import { allSermonsTimeline, listAllSermons } from '../catalog/api.ts';
 import {
@@ -34,6 +35,7 @@ export const route = (method: string, path: string, handler: Handler): Route =>
 
 export const ROUTES: Route[] = [
   route('GET', '/sermons', listSermons),
+  route('GET', '/sermon-choices', listSermonChoices),
   route('POST', '/sermons', createSermon),
   route('GET', '/sermons/:sermonId', getSermon),
   route('PATCH', '/sermons/:sermonId', updateSermon),
@@ -53,6 +55,8 @@ export const ROUTES: Route[] = [
   route('DELETE', '/events/:eventId', deleteEvent),
   route('GET', '/places', listPlaces),
   route('POST', '/places', createPlace),
+  // Literal segment: it must stay above /places/:placeId, which answers any other second segment.
+  route('GET', '/places/last-used', lastUsedPlace),
   route('GET', '/places/:placeId', getPlace),
   route('PATCH', '/places/:placeId', updatePlace),
   route('POST', '/places/:placeId/thumbnail', uploadThumbnail),
@@ -93,5 +97,9 @@ export const ROUTES: Route[] = [
   route('POST', '/sermons/:sermonId/undelete', undeleteSermon),
   route('POST', '/places/:placeId/aliases', addPlaceAlias),
   route('POST', '/places/:placeId/aliases/remove', removePlaceAlias),
+  route('GET', '/events/:eventId/notes', listNotes),
+  route('POST', '/events/:eventId/notes', createNote),
+  route('DELETE', '/events/:eventId/notes/:noteId', deleteNote),
+  route('GET', '/events/:eventId/notes/:noteId/file', downloadNote),
   // --- append new routes above this line ---
 ];

@@ -4,11 +4,11 @@ import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request as httpRequest } from 'node:http';
-import { createPreviewServer, FILTERS_STATES, FOCUS_TARGETS, parseArgs, SLOW_WRITE_MS } from '../scripts/theme-preview.mjs';
+import { createPreviewServer, FILTERS_STATES, FOCUS_TARGETS, PROTOTYPE_STATES, parseArgs, SLOW_WRITE_MS } from '../scripts/theme-preview.mjs';
 import * as previewModule from '../scripts/theme-preview.mjs';
 import { runInNewContext } from 'node:vm';
 import { validateThumbnailFile } from '../public/assets/js/locations-model.js';
-import { PREVIEW_OWNER } from '../scripts/theme-preview-data.mjs';
+import { PREVIEW_OWNER, PREVIEW_SAME_TITLE_SERMON_ID, PREVIEW_SURVIVOR_SERMON_ID } from '../scripts/theme-preview-data.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 
@@ -35,7 +35,9 @@ test('preview routes through the real handler, has prototype seed data, and reje
     assert.match(await shell.text(), /assets\/js\/main\.js/);
     assert.equal((await fetch(base + '/assets/fonts/inter-latin.woff2')).status, 200);
     assert.equal(db.query('SELECT COUNT(*) AS n FROM workspaces')[0].n, 2);
-    assert.equal(db.query('SELECT COUNT(*) AS n FROM sermons WHERE deleted_at IS NULL')[0].n, 13, 'live sermons');
+    assert.equal(db.query('SELECT COUNT(*) AS n FROM sermons WHERE deleted_at IS NULL')[0].n, 14, 'live sermons');
+    const sameTitled = db.query("SELECT id, title FROM sermons WHERE deleted_at IS NULL AND title = 'Grace Enough for Today' ORDER BY id");
+    assert.deepEqual(sameTitled.map(r => r.id), [PREVIEW_SURVIVOR_SERMON_ID, PREVIEW_SAME_TITLE_SERMON_ID], 'two distinct active sermons share the exact title');
     assert.equal(db.query('SELECT COUNT(*) AS n FROM sermons WHERE deleted_at IS NOT NULL')[0].n, 1, 'one merged duplicate, hidden by deleted_at');
     assert.equal(db.query('SELECT COUNT(*) AS n FROM sermons WHERE archived_at IS NOT NULL')[0].n, 1, 'one archived sermon, for the Include archived switch');
     assert.ok(db.query("SELECT COUNT(DISTINCT substr(preached_on,1,7)) AS n FROM preaching_events WHERE preached_on LIKE '2026-%'")[0].n >= 4);
@@ -109,6 +111,195 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
     assert.match(stored.headers.get('content-type') || '', /application\/pdf/);
     assert.match(Buffer.from(await stored.arrayBuffer()).toString('latin1', 0, 5), /^%PDF-/);
     for (const target of Object.keys(FOCUS_TARGETS)) assert.equal((await fetch(base + '/__preview/focus-' + target + '.js')).status, 200, target);
+
+    const expectedProtos = [
+      'easy-add-empty',
+      'easy-add-auto-linked',
+      'easy-add-several-notes',
+      'easy-add-more-details',
+      'easy-add-picker-open',
+      'easy-add-upload-failed',
+      'merge-picker-open',
+      'easy-add-integrations-enabled',
+      'easy-add-gdoc-added',
+      'easy-add-drive-picked',
+      'docs-picker-open',
+      'recent-panel-open',
+      'sermon-detail-breadcrumb',
+      'sermon-owner-tags',
+      'sermon-owner-scripture-edit'
+    ];
+    assert.deepEqual([...PROTOTYPE_STATES].sort(), [...expectedProtos].sort(), 'PROTOTYPE_STATES matches exact expected prototype set');
+    for (const proto of expectedProtos) {
+      const protoPage = await fetch(`${base}/?preview=default&preview_layout=a&preview_proto=${proto}`);
+      assert.equal(protoPage.status, 200, proto);
+      const protoHtml = await protoPage.text();
+      assert.match(protoHtml, new RegExp(`<script src="/__preview/proto-${proto}\\.js"></script>`), proto);
+      const pStub = await fetch(`${base}/__preview/proto-${proto}.js`);
+      assert.equal(pStub.status, 200, proto);
+      assert.match(pStub.headers.get('content-type'), /javascript/);
+      const code = await pStub.text();
+      assert.ok(code.trim().length > 0, `${proto} stub is non-empty`);
+      new Function(code);
+    }
+    const severalNotesStub = await (await fetch(`${base}/__preview/proto-easy-add-several-notes.js`)).text();
+    assert.doesNotMatch(severalNotesStub, /__SB_FEATURES__/, 'easy-add-several-notes keeps Google integrations off so disabled reasons show');
+    assert.match(await (await fetch(`${base}/__preview/proto-merge-picker-open.js`)).text(), /merge-sermon/);
+    assert.match(await (await fetch(`${base}/__preview/proto-docs-picker-open.js`)).text(), /#\/settings\/docs[\s\S]*#docs-sermon\[data-sermon-picker="choose"\][\s\S]*'Grace'/);
+    // Integrations are on only in easy-add-integrations-enabled, with a picker adapter so the Drive control is enabled.
+    const integrationsStub = await (await fetch(`${base}/__preview/proto-easy-add-integrations-enabled.js`)).text();
+    assert.match(integrationsStub, /__SB_FEATURES__ = \{ googleDocs: true, googleDrive: true, pickDriveFile:/);
+    // The Docs link and Drive pick states switch integrations on too; Drive's stub resolves to a fixed file and nothing reaches Google.
+    const gdocStub = await (await fetch(`${base}/__preview/proto-easy-add-gdoc-added.js`)).text();
+    assert.match(gdocStub, /__SB_FEATURES__ = \{ googleDocs: true, googleDrive: true, pickDriveFile:/);
+    assert.match(gdocStub, /input\[name="google_doc_url"\][\s\S]*docs\.google\.com\/document\/d\/[\s\S]*add-gdoc-note/);
+    const driveStub = await (await fetch(`${base}/__preview/proto-easy-add-drive-picked.js`)).text();
+    assert.match(driveStub, /pickDriveFile: async \(\) => \(\{ label: 'Sunday outline \(Drive\)', documentId: '[^']+'/);
+    assert.match(driveStub, /data-action="pick-drive-note"[\s\S]*\.click\(\)/);
+    assert.doesNotMatch(driveStub, /accounts\.google\.com|apis\.google\.com|gapi/, 'the Drive stub does not touch Google');
+    for (const other of ['easy-add-empty', 'easy-add-upload-failed', 'easy-add-more-details']) {
+      assert.doesNotMatch(await (await fetch(`${base}/__preview/proto-${other}.js`)).text(), /__SB_FEATURES__/, `${other} keeps Google integrations off`);
+    }
+    // sermon-owner-scripture-edit opens the sermon page, then the owner's Edit Scripture dialog, on a sermon that also has tags.
+    const scriptureStub = await (await fetch(`${base}/__preview/proto-sermon-owner-scripture-edit.js`)).text();
+    assert.match(scriptureStub, /data-action="edit-scripture"/);
+    assert.match(scriptureStub, /\.click\(\)/);
+    assert.match(await (await fetch(`${base}/__preview/proto-recent-panel-open.js`)).text(), /sb-latest-float-min/);
+    // sermon-owner-tags opens the sermon page and the preview gives that sermon generated tags to show a remove control on.
+    assert.match(await (await fetch(`${base}/__preview/proto-sermon-owner-tags.js`)).text(), /remove-tag/);
+    const ownerTagsSermon = await (await fetch(`${base}/api/workspaces/c1000000-0000-4000-8000-000000000001/sermons/b1000000-0000-4000-8000-000000000001`)).json();
+    assert.deepEqual((ownerTagsSermon.sermon || ownerTagsSermon).tags, ['grace', 'weakness', 'sufficiency']);
+
+    // easy-add-upload-failed fails the first PDF upload, passes on retry, and isolates writes from default.
+    const uploadStubCode = await (await fetch(`${base}/__preview/proto-easy-add-upload-failed.js`)).text();
+    const realCalls = [];
+    const mockWin = {
+      fetch: async (input, init) => {
+        realCalls.push(String(input));
+        return { ok: true, status: 200 };
+      }
+    };
+    const noopDoc = { querySelector: () => null };
+    new Function('window', 'document', 'location', 'setInterval', 'clearInterval', 'setTimeout', uploadStubCode)(
+      mockWin, noopDoc, { href: 'http://127.0.0.1:4181/' }, () => 1, () => {}, () => {}
+    );
+    const pdfPath = '/api/workspaces/c1000000-0000-4000-8000-000000000001/sermons/s1/versions/v1/pdf';
+    const firstTry = await mockWin.fetch(new Request(`http://127.0.0.1:4181${pdfPath}`, { method: 'POST' }));
+    assert.equal(firstTry.status, 500, 'first upload attempt fails in preview (including Request object)');
+    assert.equal(realCalls.length, 0);
+    const retryTry = await mockWin.fetch(pdfPath, { method: 'POST' });
+    assert.equal(retryTry.status, 200, 'retry passes through to real fetch');
+    assert.equal(realCalls.length, 1);
+
+    // Add preaching sends notes to the preaching (/events/:id/notes) where that route exists: the first note write fails
+    // there too, other writes and reads are untouched, and a retry passes.
+    for (const notePath of ['/api/workspaces/c1000000-0000-4000-8000-000000000001/events/e1/notes', '/api/workspaces/c1000000-0000-4000-8000-000000000001/events/e1/notes/']) {
+      const calls = [];
+      const win = { fetch: async input => { calls.push(String(input)); return { ok: true, status: 200 }; } };
+      new Function('window', 'document', 'location', 'setInterval', 'clearInterval', 'setTimeout', uploadStubCode)(
+        win, noopDoc, { href: 'http://127.0.0.1:4181/' }, () => 1, () => {}, () => {}
+      );
+      const eventsBase = '/api/workspaces/c1000000-0000-4000-8000-000000000001/events/e1';
+      assert.equal((await win.fetch(eventsBase + '/notes', { method: 'GET' })).status, 200, 'listing notes is not failed');
+      assert.equal((await win.fetch(eventsBase, { method: 'POST' })).status, 200, 'other writes are not failed');
+      assert.equal((await win.fetch(eventsBase + '/notes/n1', { method: 'DELETE' })).status, 200, 'removing a note is not failed');
+      assert.equal(calls.length, 3);
+      assert.equal((await win.fetch(notePath, { method: 'POST' })).status, 500, `first note write fails: ${notePath}`);
+      assert.equal(calls.length, 3, 'the failed write never reaches the server');
+      assert.equal((await win.fetch(notePath, { method: 'POST' })).status, 200, 'the retry passes through');
+      assert.equal(calls.length, 4);
+    }
+
+    // Execute every interactive protoStub against a mock DOM/window harness to verify selectors and callbacks run cleanly.
+    for (const proto of ['easy-add-empty', 'easy-add-auto-linked', 'easy-add-several-notes', 'easy-add-more-details', 'easy-add-picker-open', 'easy-add-upload-failed', 'easy-add-integrations-enabled', 'easy-add-gdoc-added', 'easy-add-drive-picked', 'merge-picker-open', 'docs-picker-open', 'recent-panel-open', 'sermon-owner-scripture-edit']) {
+      const code = await (await fetch(`${base}/__preview/proto-${proto}.js`)).text();
+      const events = [];
+      const makeEl = (sel, attrs = {}) => ({
+        value: '',
+        files: null,
+        attrs: { ...attrs },
+        clicked: false,
+        focused: false,
+        click() { this.clicked = true; events.push(`${sel}:click`); },
+        focus() { this.focused = true; events.push(`${sel}:focus`); },
+        setAttribute(k, v) { this.attrs[k] = String(v); },
+        getAttribute(k) { return this.attrs[k] ?? null; },
+        scrollIntoView() { events.push(`${sel}:scroll`); },
+        dispatchEvent(ev) { events.push(`${sel}:${ev.type}`); },
+        querySelector(sub) { return map[sub] || null; }
+      });
+      const map = {
+        '[data-action="add-preaching"]': makeEl('add'),
+        '[data-action="merge-sermon"]': makeEl('merge'),
+        '[data-action="edit-scripture"]': makeEl('edit-scripture'),
+        '[data-action="pick-drive-note"]': makeEl('drive'),
+        'input[name="google_doc_url"]': makeEl('gdoc-input'),
+        '[data-action="add-gdoc-note"]': makeEl('gdoc-add'),
+        '[data-latest-float]': makeEl('float', { 'data-min': 'true', 'data-open': 'false' }),
+        '.lf-restore': makeEl('restore'),
+        '.lf-bar': makeEl('bar'),
+        'dialog[data-dialog="add-preaching"][open]': makeEl('add-dialog'),
+        'dialog[data-dialog="merge-sermon"][open] [data-sermon-picker="choose"]': makeEl('merge-picker'),
+        '#docs-sermon[data-sermon-picker="choose"]': makeEl('docs-picker'),
+        'input[name="title"]': makeEl('title'),
+        'input[name="occasion"]': makeEl('occasion'),
+        'input[name="pdf"]': makeEl('pdf'),
+        'input[name="docx"]': makeEl('docx'),
+        '[data-more-details]': makeEl('more'),
+        '[data-action="toggle-paste-note"]': makeEl('paste-toggle'),
+        'textarea[name="pasted_notes_draft"]': makeEl('paste-area'),
+        '[data-action="commit-paste-note"]': makeEl('paste-commit'),
+        '[data-notes-list]': makeEl('notes-list'),
+        '[data-action="submit"]': makeEl('submit')
+      };
+      map['[data-latest-float]'].querySelector = sub => map[sub] || null;
+      const timers = [];
+      const win = { innerWidth: 1440, fetch: async () => ({ ok: true, status: 200 }) };
+      const doc = { querySelector: s => map[s] || null };
+      class DT { constructor() { const list = []; this.items = { add: f => list.push(f) }; this.files = list; } }
+      class KE { constructor(type) { this.type = type; } }
+      runInNewContext(code, {
+        window: win, document: doc, location: { hash: '', href: 'http://127.0.0.1:4181/' },
+        localStorage: { setItem() {} }, DataTransfer: DT, File, Event, KeyboardEvent: KE, Uint8Array,
+        setInterval: fn => { timers.push(fn); return timers.length; }, clearInterval() {}, setTimeout: fn => { timers.push(fn); return timers.length; }
+      });
+      for (let i = 0; i < timers.length && i < 10; i++) timers[i]();
+      assert.ok(events.length > 0, `${proto} stub exercised DOM actions (${events.join(', ')})`);
+      if (proto === 'docs-picker-open') assert.deepEqual(events.filter(e => /^docs-picker:/.test(e)), ['docs-picker:focus', 'docs-picker:input'], 'docs-picker-open types in the Docs & Privacy sermon chooser');
+      if (proto === 'easy-add-gdoc-added') {
+        assert.ok(events.includes('gdoc-input:input') && events.includes('gdoc-add:click'), 'a Docs link is typed and added');
+        assert.ok(!events.includes('drive:click'), 'the Drive picker is not used');
+      }
+      if (proto === 'easy-add-drive-picked') {
+        assert.ok(events.includes('drive:click'), 'the Drive picker is opened');
+        assert.ok(!events.includes('gdoc-add:click'), 'no Docs link is added');
+      }
+      if (proto === 'sermon-owner-scripture-edit') assert.ok(events.includes('edit-scripture:click'), 'the owner Scripture editor is opened');
+      if (proto === 'easy-add-integrations-enabled') assert.ok(events.includes('add:click'), 'Add preaching is opened');
+    }
+
+    const failProtoRes = await fetch(`${base}/?preview=default&preview_proto=easy-add-upload-failed`);
+    assert.match(failProtoRes.headers.getSetCookie().join('\n'), /sb_proto=easy-add-upload-failed/);
+    const protoPost = await fetch(`${base}/api/workspaces/${W1}/places`, {
+      method: 'POST', headers: { 'content-type': 'application/json', cookie: 'sb_proto=easy-add-upload-failed' },
+      body: JSON.stringify({ display_name: 'Upload Proto Hall' })
+    });
+    assert.equal(protoPost.status, 201);
+    assert.doesNotMatch(JSON.stringify(db.query('SELECT display_name FROM places')), /Upload Proto Hall/, 'easy-add-upload-failed does not mutate default');
+    await fetch(`${base}/?preview=default&preview_proto=easy-add-upload-failed`);
+    const protoPlacesAfterReset = await (await fetch(`${base}/api/workspaces/${W1}/places`, { headers: { cookie: 'sb_proto=easy-add-upload-failed' } })).json();
+    assert.ok(!protoPlacesAfterReset.places.some(p => p.display_name === 'Upload Proto Hall'), 'easy-add-upload-failed resets on each page load');
+
+    // Closing the server closes evicted resetting databases without leaving open handles or unhandled rejections.
+    const { server: s2, db: d2 } = await createPreviewServer({ layout: 'a' });
+    await new Promise(r => s2.listen(0, '127.0.0.1', r));
+    const b2 = `http://127.0.0.1:${s2.address().port}`;
+    await fetch(`${b2}/?preview=fresh`);
+    await fetch(`${b2}/?preview=fresh`); // evicts first fresh store onto timer
+    await new Promise(r => s2.close(r));
+    d2.close();
+
+    assert.equal((await fetch(`${base}/?preview_proto=unknown-proto`)).status, 400, 'unknown preview_proto rejected');
 
     // A location created in the slow fixture is gone after the next page load, so the save can be captured again.
     await fetch(base + '/?preview=slow');

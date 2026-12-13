@@ -67,7 +67,7 @@ for (const role of ROLES) {
 test('viewer can read every read route', async () => {
   await withFixture(async f => {
     for (const path of ['/sermons', `/sermons/${ids.sermon1}`, `/sermons/${ids.sermon1}/versions`, `/sermons/${ids.sermon1}/events`,
-      '/events', '/events?year=2025', `/events/${ids.event1}`, '/places']) {
+      '/events', '/events?year=2025', `/events/${ids.event1}`, '/places', '/sermon-choices', '/places/last-used']) {
       const res = await f.call('GET', f.w(path), 'viewer');
       assert.equal(res.status, 200, path);
     }
@@ -98,6 +98,7 @@ const ALL_ROUTES = [
   ['PATCH', `/sermons/${S}/versions/${V}`, { label: 'x' }],
   ['GET', `/sermons/${S}/events`], ['POST', `/sermons/${S}/events`, { preached_on: '2025-01-05' }],
   ['GET', '/events'], ['GET', '/events?year=2025&month=3'], ['GET', `/events/${E}`], ['PATCH', `/events/${E}`, { occasion: 'x' }], ['DELETE', `/events/${E}`],
+  ['GET', '/sermon-choices'], ['GET', '/places/last-used'],
   ['GET', '/places'], ['POST', '/places', { display_name: 'x' }], ['PATCH', `/places/${P}`, { display_name: 'x' }],
   ['GET', `/places/${P}/merge-preview?target=${ids.place2}`], ['POST', `/places/${P}/merge`, { target_place_id: ids.place2 }]
 ];
@@ -751,4 +752,83 @@ test('dev-session does not create a session for a disabled account', async () =>
     db.connection.exec(planDevSession(['--email', 'off@example.test']).sql);
     assert.equal(db.query('SELECT COUNT(*) AS n FROM auth_sessions')[0].n, 0);
   } finally { db.close(); }
+});
+
+
+// ---------------------------------------------------------------------------------------
+// Sermon choices and last-used location (the data behind Add preaching and every sermon chooser)
+// ---------------------------------------------------------------------------------------
+
+test('sermon-choices lists lean rows with preaching count and latest dated preaching, inside the workspace only', async () => {
+  await withFixture(async f => {
+    f.db.execute('UPDATE sermons SET tags_json = ? WHERE id = ?', [JSON.stringify(['grace']), ids.sermon1]);
+    await f.call('POST', f.w(`/sermons/${ids.sermon1}/events`), 'editor', { preached_on: '2025-06', date_precision: 'month', place_id: ids.place1 });
+    await f.call('POST', f.w(`/sermons/${ids.sermon1}/events`), 'editor', { date_precision: 'unknown' });
+    const res = await f.call('GET', f.w('/sermon-choices'), 'viewer');
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.json.sermons.map(s => s.id), [ids.sermon1], 'the other workspace\'s sermon is never listed');
+    const [row] = res.json.sermons;
+    assert.deepEqual(Object.keys(row).sort(), ['archived_at', 'created_at', 'id', 'last', 'preach_count', 'scripture_references', 'series_name', 'tags', 'title', 'version_count']);
+    assert.equal(row.title, 'Alpha Hope Sermon');
+    assert.deepEqual(row.scripture_references, ['John 3:16']);
+    assert.deepEqual(row.tags, ['grace']);
+    assert.equal(row.preach_count, 3);
+    assert.equal(row.version_count, 1);
+    assert.deepEqual(row.last, { date: '2025-06-01', precision: 'month', place_id: ids.place1 }, 'the unknown date never counts as last preached');
+    assert.ok(!res.text.includes('Beta Secret'));
+  });
+});
+
+test('sermon-choices: a sermon never preached has no last date, archived follows the archived flag, and bad input is refused', async () => {
+  await withFixture(async f => {
+    const second = (await f.call('POST', f.w('/sermons'), 'owner', { title: 'Second' })).json;
+    await f.call('POST', f.w(`/sermons/${second.id}/archive`), 'owner');
+    const titles = async q => (await f.call('GET', f.w('/sermon-choices' + q), 'viewer')).json.sermons.map(s => s.title);
+    assert.equal((await titles('')).length, 2, 'archived sermons are included by default so one list serves every chooser');
+    assert.deepEqual(await titles('?archived=exclude'), ['Alpha Hope Sermon']);
+    assert.deepEqual(await titles('?archived=only'), ['Second']);
+    const archived = (await f.call('GET', f.w('/sermon-choices?archived=only'), 'viewer')).json.sermons[0];
+    assert.deepEqual({ last: archived.last, count: archived.preach_count }, { last: null, count: 0 });
+    assert.ok(archived.archived_at);
+    assert.equal((await titles('?limit=1')).length, 1);
+    assert.equal((await titles('?limit=1&offset=1')).length, 1);
+    assert.equal((await titles('?limit=500')).length, 2);
+    for (const q of ['?archived=maybe', '?limit=0', '?limit=501', '?offset=-1']) {
+      assert.equal((await f.call('GET', f.w('/sermon-choices' + q), 'viewer')).status, 400, q);
+    }
+    f.db.execute('UPDATE sermons SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?', [second.id]);
+    assert.deepEqual(await titles(''), ['Alpha Hope Sermon'], 'deleted or merged-away sermons are not offered');
+  });
+});
+
+test('last-used location is per person and workspace, follows a merge, and skips preachings without a place', async () => {
+  await withFixture(async f => {
+    const lastUsed = async actor => (await f.call('GET', f.w('/places/last-used'), actor)).json;
+    assert.deepEqual(await lastUsed('editor'), { place_id: null }, 'nothing logged yet (the fixture preaching was not logged by this person)');
+    const other = (await f.call('POST', f.w('/places'), 'owner', { display_name: 'Lakeside Hall' })).json;
+    const log = (actor, place) => f.call('POST', f.w(`/sermons/${ids.sermon1}/events`), actor, { preached_on: '2025-05-04', place_id: place });
+    assert.equal((await log('editor', ids.place1)).status, 201);
+    assert.deepEqual(await lastUsed('editor'), { place_id: ids.place1 });
+    assert.deepEqual(await lastUsed('owner'), { place_id: null }, 'another person\'s choice is not mine');
+    assert.equal((await log('owner', other.id)).status, 201);
+    assert.deepEqual(await lastUsed('owner'), { place_id: other.id });
+    assert.deepEqual(await lastUsed('editor'), { place_id: ids.place1 }, 'and mine does not move theirs');
+    assert.equal((await log('editor', null)).status, 201);
+    assert.deepEqual(await lastUsed('editor'), { place_id: ids.place1 }, 'a preaching with no location does not erase the last place');
+    assert.equal((await f.call('POST', f.w(`/places/${ids.place1}/merge`), 'owner', { target_place_id: other.id })).status, 200);
+    assert.deepEqual(await lastUsed('editor'), { place_id: other.id }, 'a merged place resolves to its survivor');
+    const w2 = await f.call('GET', `/api/workspaces/${ids.w2}/places/last-used`, 'owner2');
+    assert.deepEqual(w2.json, { place_id: null }, 'workspaces do not share it');
+  });
+});
+
+test('last-used location falls back when the preaching it came from is deleted', async () => {
+  await withFixture(async f => {
+    const hall = (await f.call('POST', f.w('/places'), 'owner', { display_name: 'Lakeside Hall' })).json;
+    await f.call('POST', f.w(`/sermons/${ids.sermon1}/events`), 'editor', { preached_on: '2025-05-04', place_id: ids.place1 });
+    const later = (await f.call('POST', f.w(`/sermons/${ids.sermon1}/events`), 'editor', { preached_on: '2025-05-11', place_id: hall.id })).json;
+    assert.deepEqual((await f.call('GET', f.w('/places/last-used'), 'editor')).json, { place_id: hall.id });
+    await f.call('DELETE', f.w(`/events/${later.id}`), 'editor');
+    assert.deepEqual((await f.call('GET', f.w('/places/last-used'), 'editor')).json, { place_id: ids.place1 });
+  });
 });

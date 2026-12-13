@@ -75,9 +75,3 @@ export const PRECISION_OPTIONS = [
   ['year', 'Year only'],
   ['unknown', 'Date unknown']
 ];
-
-/** Today as a local YYYY-MM-DD (the viewer's own calendar day). */
-export function localToday(now = new Date()) {
-  const pad = n => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}

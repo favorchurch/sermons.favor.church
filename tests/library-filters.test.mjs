@@ -329,5 +329,20 @@ test('the app keeps the filters in the address without redrawing, and Back from 
     assert.equal(names(dom.root).length, 3);
     dom.go('#/library/rows?continent=unknown');
     assert.deepEqual(all(dom.root, e => e.hasClass('location-quick-row')).map(row => textOf(one(row, e => e.tag === 'strong'))), ['Camp Hall']);
+
+    // In the themed layout (a), the single-row breadcrumb replaces "Library" with the workspace title and keeps the filtered href.
+    f.db.execute("UPDATE user_accounts SET layout_theme = 'a' WHERE id = ?", [ids.owner]);
+    const themed = await mountApp(f, { hash: filtered });
+    themed.go('#/locations/' + ids.place1);
+    const locCrumb = one(themed.root, e => e.hasClass('workspace-crumb'));
+    assert.equal(textOf(locCrumb), 'Private Alpha');
+    assert.equal(locCrumb.getAttribute('href'), filtered, 'themed location breadcrumb links back to the filtered library');
+    assert.equal(all(themed.root, e => e.hasClass('back-bar')).length, 0, 'no second back-bar row on themed location history');
+    themed.go(`#/sermons/${ids.sermon1}?loc=${ids.place1}`);
+    for (let i = 0; i < 200 && !all(themed.root, e => e.getAttribute('data-view') === 'sermon-detail').length; i++) await new Promise(r => setTimeout(r, 10));
+    const sermonCrumb = one(themed.root, e => e.hasClass('workspace-crumb'));
+    assert.equal(textOf(sermonCrumb), 'Private Alpha');
+    assert.equal(sermonCrumb.getAttribute('href'), filtered, 'themed sermon breadcrumb links back to the filtered library');
+    assert.equal(all(themed.root, e => e.hasClass('breadcrumb')).length, 1, 'only one breadcrumb row on themed sermon detail');
   } finally { f.db.close(); }
 });

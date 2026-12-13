@@ -117,6 +117,17 @@ The build owes both forms, because the browser never sends the part after `#` to
 - **Hash form** (`#/locations`, `#/locations/<id>`, `#/locations/none`, legacy `#/settings/places`): the client router redirects with `location.replace` (no history entry). `#/locations` goes to the Library, `#/locations/<id>` to that place in the Library.
 - Build note: a place id that no longer exists because it was merged resolves to the surviving place.
 
+## 11. Notes on a preaching
+
+Build note for the easy Add preaching flow (migration 0017, `src/sources/notes.ts`). A preaching holds several notes, each one of five kinds: `pdf`, `docx`, `text` (pasted), `google_doc` (link) and `drive` (file id).
+- **Append only.** `POST /events/:eventId/notes` always adds a note. No route replaces or edits one. `DELETE /events/:eventId/notes/:noteId` removes a single note and is for Editors and above. Viewers read (`GET .../notes`, `GET .../notes/:noteId/file`). A non-member gets 404, like every other workspace route. A preaching holds at most 25 notes.
+- **Body picks the kind.** `application/pdf` or the .docx media type is a file (10 MiB cap, media type and magic bytes checked, optional `?label=`). `text/plain` is pasted text (400,000 characters). `application/json` carries `{kind: "google_doc" | "drive", label?, url?, google_document_id?, source_url?}`.
+- **Storage.** Files go to the existing private bucket, once per content hash, and a delete removes the file only when no other note or version refers to it. A .docx is read in the Worker (zip + XML, no new dependency) and its text is held in the bucket next to the note. Pasted text is held there too. Responses never carry storage keys.
+- **Google kinds are links only.** They are accepted only when the vars `GOOGLE_DOCS_NOTES` / `GOOGLE_DRIVE_NOTES` are `"true"`. Both are unset by default, so the API answers 409 `google_notes_not_set_up` ("Google notes are not set up") and stores nothing. No OAuth client, scope or secret is involved. The Picker and text reads in section 6 are separate work.
+- **Retry safety.** A client sends one `Idempotency-Key` header (8-128 of `A-Za-z0-9_-`) per pending note and keeps it across retries. If that note was already stored on the preaching, the retry writes, audits and enqueues nothing and answers 201 with the original note and `idempotent-replayed: true`, even when the preaching is full. Reusing a key for a different note is 409 `idempotency_key_reused`. A key ends with its note (delete frees it). The Add preaching client must generate the key when a note is queued and resend it on Retry (`public/assets/js/data.js`, `views/dialogs.js`, outside this task's scope).
+- **Migration 0017** copies each existing preaching's PDF reference (its version's stored PDF) into a note and leaves `sermon_versions.r2_object_key` in place.
+- **Hand-off.** Every note create and delete calls `enqueueNoteJob` (`src/sources/note-jobs.ts`), a no-op until the indexing queue exists. Notes are not indexed or searchable yet.
+
 ## Out of scope for the pilot
 
 - Dashboard analytics (sermons per year, most re-preached, places visited). Rico: "After the pilot."

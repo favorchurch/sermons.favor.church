@@ -4,7 +4,8 @@
 // section's memory for this visit: the list never returns a token, so a row loaded later shows no link until it is resent.
 import { h, field, openDialog } from '../dom.js';
 import { ApiError, describeError } from '../api.js';
-import { formatDay, formatStamp, localToday, plural } from '../format.js';
+import { formatDay, formatStamp, plural } from '../format.js';
+import { manilaToday } from '../add-preaching-model.js';
 import { ROLE_LABELS, ROLE_ORDER, assignableRoles, canManageMember } from '../permissions.js';
 import { Handled, actions, confirmDialog, dialogFooter, formErrorBox, wireForm } from './dialogs.js';
 import { panel, sectionBox } from './panel.js';
@@ -82,7 +83,7 @@ const EMAIL_STATUS = {
 };
 const statusInfo = status => EMAIL_STATUS[status] || EMAIL_STATUS.disabled;
 const roleLabel = role => ROLE_LABELS[role] || role;
-const expiryDay = seconds => formatDay(localToday(new Date(seconds * 1000)));
+const expiryDay = seconds => formatDay(manilaToday(new Date(seconds * 1000)));
 
 /** A read-only box with a Copy button. The fallback when the clipboard is blocked is to select the text for the person. */
 function copyBox({ id, label, value, copyLabel, action, toast, done, hint }) {
