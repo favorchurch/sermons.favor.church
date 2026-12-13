@@ -15,7 +15,7 @@ const LAYOUTS = ['a', 'c', 'original'];
 // The preview session never expires (9999-12-31). A full visual capture can run for over an hour, and a session that
 // lapsed mid-run would send every later state to the sign-in screen.
 export const PREVIEW_SESSION_EXPIRES_AT = 253402300799;
-export const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'editor', 'slow', 'denied', 'blank', 'blank-editor', 'blank-viewer', 'first-run-places', 'save-error', 'fresh', 'many', 'float-covered', 'tags-full', 'invite-limit'];
+export const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'editor', 'slow', 'denied', 'blank', 'blank-editor', 'blank-viewer', 'first-run-places', 'save-error', 'fresh', 'many', 'float-covered', 'tags-full', 'invite-limit', 'sermon-docs-modal'];
 /** These fixtures start from the seeded data on every page load, so a write captured at one width can be captured again at the next. */
 const RESETTING_FIXTURES = ['slow', 'fresh', 'editor', 'tags-full', 'proto-upload-failed'];
 /** The slow fixture holds every write for this long, so the pending state of a form can be captured. */
@@ -105,7 +105,7 @@ export const PROTOTYPE_STATES = [
   'easy-add-integrations-enabled',
   'easy-add-gdoc-added',
   'easy-add-drive-picked',
-  'docs-picker-open',
+  'sermon-docs-modal',
   'recent-panel-open',
   'sermon-detail-breadcrumb',
   'sermon-owner-tags',
@@ -228,18 +228,16 @@ const timer = setInterval(() => {
 setTimeout(() => clearInterval(timer), 30000);
 `;
   }
-  if (state === 'docs-picker-open') {
-    return `if (!location.hash.startsWith('#/settings/docs')) location.hash = '#/settings/docs';
+  if (state === 'sermon-docs-modal') {
+    return `if (!location.hash.startsWith('#/sermons/')) location.hash = '#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001';
 let done = false;
 const timer = setInterval(() => {
   if (done) return;
-  const input = document.querySelector('#docs-sermon[data-sermon-picker="choose"]');
-  if (!input) return;
+  const btn = document.querySelector('[data-action="manage-docs"]');
+  if (!btn) return;
   done = true;
   clearInterval(timer);
-  input.focus();
-  input.value = 'Grace';
-  input.dispatchEvent(new Event('input', { bubbles: true }));
+  btn.click();
 }, 40);
 setTimeout(() => clearInterval(timer), 30000);
 `;
@@ -547,11 +545,12 @@ export async function createPreviewServer(options = {}) {
       const cookieFixture = readCookie(incoming.headers.cookie, FIXTURE_COOKIE);
       const cookieLayout = readCookie(incoming.headers.cookie, LAYOUT_COOKIE);
       const cookieProto = readCookie(incoming.headers.cookie, PROTO_COOKIE);
-      const activeProto = queryProto ?? (incoming.method === 'GET' && url.pathname === '/' ? null : cookieProto);
+      const requestedProto = queryProto ?? (incoming.method === 'GET' && url.pathname === '/' ? null : cookieProto);
       const baseFixture = queryFixture ?? (FIXTURES.includes(cookieFixture) ? cookieFixture : 'default');
-      const fixtureName = activeProto === 'easy-add-upload-failed' && baseFixture === 'default'
+      const fixtureName = requestedProto === 'easy-add-upload-failed' && baseFixture === 'default'
         ? 'proto-upload-failed'
         : baseFixture;
+      const activeProto = requestedProto ?? (fixtureName === 'sermon-docs-modal' ? 'sermon-docs-modal' : null);
       if (incoming.method === 'GET' && url.pathname === '/' && RESETTING_FIXTURES.includes(fixtureName) && stores.has(fixtureName)) {
         const old = stores.get(fixtureName);
         stores.delete(fixtureName);
@@ -635,7 +634,7 @@ export async function createPreviewServer(options = {}) {
           queryFocus ? focusStubPath(queryFocus) : null,
           queryFilters ? filtersStubPath(queryFilters) : null,
           queryFile ? fileStubPath(queryFile) : null,
-          queryProto ? protoStubPath(queryProto) : null
+          activeProto ? protoStubPath(activeProto) : null
         ].filter(Boolean);
         if (stubs.length) payload = Buffer.from(payload.toString('utf8').replace('<head>', () => `<head>${stubs.map(path => `<script src="${path}"></script>`).join('')}`));
         if (queryMotion !== null) payload = Buffer.from(payload.toString('utf8').replace(/href="(\/assets\/[^"]+\.css)"/g, (_, href) => 'href="' + href + '?preview_motion=' + queryMotion + '"'));

@@ -6,8 +6,9 @@
 //   #/all-sermons (the index of every sermon)[?view=list|timeline&sort=<key>&dir=asc|desc&group=year|month|week&tag=<name>&tag=<name>&archived=1]
 //   #/sermons/<uuid>[?loc=<uuid|none>&tab=notes&q=grace&from=search&sq=...&scope=...&archived=1]
 //   #/search?q=grace&scope=places|sermons|note_text|everything[&archived=1]
-//   #/settings/workspace | people | import[?batch=<uuid>] | docs[?sermon=<uuid>] | trash | layout
+//   #/settings/workspace | people | import[?batch=<uuid>] | trash | layout
 // Legacy addresses never dead-end. #/locations, #/locations/none and #/settings/places are redirected to #/library,
+// #/settings/docs?sermon=<uuid> to #/sermons/<uuid> (and #/settings/docs without a known sermon to #/library),
 // #/locations/<uuid> to #/library/places/<uuid> and #/search?scope=bible|notes to scope=sermons|note_text (see
 // legacyRedirect, applied by the app with location.replace);
 // #/library/calendar... opens the Library.
@@ -22,7 +23,7 @@ export const SCOPES = [['places', 'Locations'], ['sermons', 'Sermons'], ['note_t
 // Names from before the four scopes: Bible verses answers as Sermons and Inside notes as Note text.
 export const LEGACY_SCOPES = { bible: 'sermons', notes: 'note_text' };
 export const SETTINGS_SECTIONS = [
-  ['people', 'People & Access'], ['import', 'Import Review'], ['docs', 'Docs & Privacy'], ['trash', 'Trash'], ['workspace', 'Workspace'], ['layout', 'Layout']
+  ['people', 'People & Access'], ['import', 'Import Review'], ['trash', 'Trash'], ['workspace', 'Workspace'], ['layout', 'Layout']
 ];
 export const MAX_QUERY = 200;
 const LIBRARY_FILTERS = ['continent', 'country', 'city'];
@@ -116,6 +117,9 @@ export function legacyRedirect(hash) {
     return null;
   }
   if (parts[0] === 'settings' && parts.length === 2 && parts[1] === 'places') return LIBRARY_HREF;
+  if (parts[0] === 'settings' && parts.length === 2 && parts[1] === 'docs') {
+    return isUuid(params.get('sermon')) ? null : LIBRARY_HREF;
+  }
   return null;
 }
 
@@ -177,12 +181,15 @@ export function parseRoute(hash) {
   }
   if (parts[0] === 'settings') {
     if (parts.length === 2 && parts[1] === 'places') return { name: 'locations', legacy: 'settings-places' };
+    if (parts.length === 2 && parts[1] === 'docs') {
+      const sermon = params.get('sermon');
+      return { name: 'legacy-docs', sermon: isUuid(sermon) ? sermon.toLowerCase() : null };
+    }
     const section = parts[1] ?? 'workspace';
     if (parts.length > 2 || !SETTINGS_SECTIONS.some(([key]) => key === section)) return { name: 'missing' };
     const route = { name: 'settings', section };
-    const uuid = params.get(section === 'import' ? 'batch' : 'sermon');
+    const uuid = params.get('batch');
     if (section === 'import') route.batch = isUuid(uuid) ? uuid.toLowerCase() : null;
-    if (section === 'docs') route.sermon = isUuid(uuid) ? uuid.toLowerCase() : null;
     return route;
   }
   if (parts.length === 0 || parts[0] === 'library') {
@@ -236,7 +243,7 @@ export function hrefFor(route) {
     return `#/search?${params}`;
   }
   if (route.name === 'settings') {
-    const extra = route.section === 'import' && route.batch ? `?batch=${route.batch}` : route.section === 'docs' && route.sermon ? `?sermon=${route.sermon}` : '';
+    const extra = route.section === 'import' && route.batch ? `?batch=${route.batch}` : '';
     return `#/settings/${route.section || 'workspace'}${extra}`;
   }
   const view = VIEWS.includes(route.view) ? route.view : null;

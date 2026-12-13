@@ -904,26 +904,6 @@ for (const layout of ['a', 'original']) {
   });
 }
 
-test('Docs & Privacy lists its sermons from the sermon-choices endpoint too', async () => {
-  const f = await fixture();
-  try {
-    const dom = await mountApp(f, 'editor', { hash: '#/library', today: '2026-12-08' });
-    const extra = 'c0000000-0000-4000-8000-0000000000c8';
-    f.db.execute('INSERT INTO sermons(id,workspace_id,title) VALUES (?,?,?)', [extra, ids.w1, 'Docs Only Newcomer']);
-    dom.go(hrefFor({ name: 'settings', section: 'docs' })); // the library list was loaded before the insert
-    assert.ok(!dom.app.state.items.some(s => s.id === extra));
-    const input = one(dom.root, e => e.getAttribute('data-sermon-picker') === 'choose');
-    await until(() => {
-      input.dispatch('focus');
-      return all(dom.root, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === extra).length === 1;
-    }, 'docs picker rows from sermon-choices');
-    assert.ok(f.requests.some(r => r.startsWith(`GET /api/workspaces/${ids.w1}/sermon-choices`)));
-  } finally {
-    f.db.close();
-    delete globalThis.document;
-  }
-});
-
 test('Add preaching: when the sermon list cannot be loaded the form says so and saving adds a new sermon', async () => {
   const f = await fixture();
   try {

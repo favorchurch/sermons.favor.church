@@ -236,6 +236,11 @@ function sermonTabs(sermon, tab, q, route, className = 'view-tabs sermon-tabs') 
 /** A tag on the detail page opens All Sermons filtered on it. */
 const tagLink = (tag, sermon) => h('a', { class: 'chip-link', href: tagHref(tag, { archived: Boolean(sermon.archived_at) }), 'data-tag-link': tag, title: `All sermons tagged ${tag}` }, tag);
 
+/** Both detail layouts share the "Manage documents and privacy" modal trigger for editors and above. */
+const manageDocsButton = (editor, ctx) => (editor
+  ? h('p', null, h('button', { type: 'button', class: 'link-btn', 'data-action': 'manage-docs', 'aria-haspopup': 'dialog', onclick: () => ctx.manageDocs?.() }, 'Manage documents and privacy'))
+  : null);
+
 function themedSermonPage(ctx, { editor, history }) {
   const { sermon, route = {} } = ctx;
   const owner = isOwner(ctx.role);
@@ -283,7 +288,7 @@ function themedSermonPage(ctx, { editor, history }) {
             ? h('div', { class: 'panel edge-list-mobile' },
               h('ul', { class: 'versions' }, ...versions.map(version => themedVersionRow(version, ctx))))
             : h('p', { class: 'muted' }, 'No versions attached yet.'),
-          editor ? h('p', null, h('a', { href: hrefFor({ name: 'settings', section: 'docs', sermon: sermon.id }) }, 'Manage documents and privacy')) : null),
+          manageDocsButton(editor, ctx)),
         h('section', { class: 'detail-section', 'aria-labelledby': 'record-title' },
           h('h2', { class: 'section-heading', id: 'record-title' }, 'Record'),
           h('dl', { class: 'facts' },
@@ -337,7 +342,7 @@ export function sermonPage(ctx) {
           (sermon.versions || []).length
             ? h('ul', { class: 'versions' }, ...sermon.versions.map(version => versionCard(version, ctx)))
             : h('p', { class: 'muted' }, 'No versions attached yet.'),
-          editor ? h('p', null, h('a', { href: hrefFor({ name: 'settings', section: 'docs', sermon: sermon.id }) }, 'Manage documents and privacy')) : null),
+          manageDocsButton(editor, ctx)),
         h('section', { 'aria-labelledby': 'record-title' },
           h('h2', { id: 'record-title' }, 'Record'),
           h('dl', { class: 'facts' },

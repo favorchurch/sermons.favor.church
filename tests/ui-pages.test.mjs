@@ -104,11 +104,11 @@ const textOf = node => node?.textContent ?? '';
 // ---------------------------------------------------------------- modules under test
 
 const { highlightParts, shapeSearch, stagesFor, matchedOn, noteReason, truncated } = await import(J('search-model.js'));
-const { parseRoute, hrefFor, notesHref } = await import(J('router.js'));
+const { parseRoute, hrefFor, notesHref, legacyRedirect, SETTINGS_SECTIONS } = await import(J('router.js'));
 const { rowActions, filterRows, pageOf, flagLabel, statusInfo, PAGE_SIZE } = await import(J('import-model.js'));
 const perms = await import(J('permissions.js'));
 const { ApiError, describeError, createApi } = await import(J('api.js'));
-const { pdfProblem } = await import(J('views/settings-docs.js'));
+const { pdfProblem } = await import(J('views/docs-privacy.js'));
 const { createApp } = await import(J('app.js'));
 
 // ---------------------------------------------------------------- app harness (real API handler)
@@ -126,10 +126,11 @@ function realApi(f, actor, { onCall } = {}) {
   return createApi({ fetchImpl: async (...args) => { requestsInFlight++; try { return await fetchImpl(...args); } finally { requestsInFlight--; } } });
 }
 
-async function mountApp(f, actor, { hash = '', api, today = '2026-11-13' } = {}) {
+async function mountApp(f, actor, { hash = '', api, today = '2026-11-13', initialLayout } = {}) {
   const calls = [];
   api ||= realApi(f, actor, { onCall: (method, path) => calls.push(`${method} ${path}`) });
   const document = new FakeDocument();
+  document.documentElement = document.make('html');
   globalThis.document = document;
   const dom = { document, root: document.make('main'), header: document.make('header'), announcer: document.make('div'), toast: document.make('div'), calls };
   let current = hash;
@@ -137,7 +138,7 @@ async function mountApp(f, actor, { hash = '', api, today = '2026-11-13' } = {})
   app = createApp({
     api, root: dom.root, headerRoot: dom.header, announcer: dom.announcer, toastRoot: dom.toast,
     getHash: () => current, setHash: next => { current = next; app.render(); },
-    storage: { get: () => null, set() {} }, today: () => today,
+    storage: { get: () => null, set() {} }, today: () => today, initialLayout,
     navigate: url => { dom.navigated = url; }
   });
   dom.go = next => { current = next; app.render(); };
@@ -317,12 +318,15 @@ test('search, notes tab and settings routes parse strictly and round-trip', () =
   assert.equal(parseRoute('#/settings/places/x').name, 'missing');
   assert.equal(parseRoute('#/settings/import?batch=not-a-uuid').batch, null);
   assert.equal(parseRoute(`#/settings/import?batch=${id.toUpperCase()}`).batch, id);
-  assert.equal(parseRoute(`#/settings/docs?sermon=${id}`).sermon, id);
+  assert.deepEqual(parseRoute(`#/settings/docs?sermon=${id}`), { name: 'legacy-docs', sermon: id });
+  assert.deepEqual(parseRoute('#/settings/docs'), { name: 'legacy-docs', sermon: null });
+  assert.equal(legacyRedirect('#/settings/docs'), '#/library');
+  assert.equal(legacyRedirect(`#/settings/docs?sermon=${id}`), null);
+  assert.equal(SETTINGS_SECTIONS.some(([key]) => key === 'docs'), false);
   for (const route of [
     { name: 'search', q: 'grace & peace?', scope: 'note_text', archived: true },
     { name: 'sermon', id, tab: 'notes', q: 'John 3:16' },
     { name: 'settings', section: 'import', batch: id },
-    { name: 'settings', section: 'docs', sermon: id },
     { name: 'settings', section: 'people' }
   ]) assert.deepEqual(parseRoute(hrefFor(route)), route, hrefFor(route));
   assert.equal(notesHref(id, 'a b'), `#/sermons/${id}?tab=notes&q=a+b`);
@@ -376,6 +380,7 @@ test('UI permission helpers match the server for every role pair', () => {
   assert.deepEqual(all4.map(r => perms.canSeeSection(r, 'import')), [true, true, true, false]);
   assert.deepEqual(all4.map(r => perms.canSeeSection(r, 'people')), [true, true, false, false]);
   assert.deepEqual(all4.map(r => perms.canSeeSection(r, 'workspace')), [true, true, true, true]);
+  assert.deepEqual(all4.map(r => perms.canSeeSection(r, 'docs')), [false, false, false, false]);
   assert.deepEqual(all4.map(r => perms.canSeeSection(r, 'places')), [false, false, false, false]);
   assert.equal(perms.canSeeSection('owner', 'nope'), false);
 });
@@ -786,10 +791,10 @@ const sectionNames = dom => all(one(dom.root, e => e.tag === 'nav' && e.getAttri
 test('Settings shows each role only the sections it can use', async () => {
   await withFixture(async f => {
     const expected = {
-      owner: ['People & Access', 'Import Review', 'Docs & Privacy', 'Trash', 'Workspace'],
-      admin: ['People & Access', 'Import Review', 'Docs & Privacy', 'Trash', 'Workspace'],
-      editor: ['Import Review', 'Docs & Privacy', 'Trash', 'Workspace'],
-      viewer: ['Docs & Privacy', 'Workspace']
+      owner: ['People & Access', 'Import Review', 'Trash', 'Workspace'],
+      admin: ['People & Access', 'Import Review', 'Trash', 'Workspace'],
+      editor: ['Import Review', 'Trash', 'Workspace'],
+      viewer: ['Workspace']
     };
     for (const role of ROLES) {
       const dom = await mountApp(f, role, { hash: '#/settings/workspace' });
@@ -1400,6 +1405,7 @@ function makePdf(text) {
 }
 const pdfFile = (text, name = 'notes.pdf') => new File([makePdf(text)], name, { type: 'application/pdf' });
 const PDF_VERSION = vid(50);
+const sermonHash = `#/sermons/${ids.sermon1}`;
 const docsHash = `#/settings/docs?sermon=${ids.sermon1}`;
 
 async function withDocs(run) {
@@ -1409,14 +1415,28 @@ async function withDocs(run) {
     await run(f);
   });
 }
-const versionCard = (dom, label) => one(dom.root, e => e.hasClass('version-card') && textOf(e.children[0]).startsWith(label), `version ${label}`);
+const docsModal = dom => one(dom.document.body, e => e.tag === 'dialog' && e.open && e.getAttribute('data-dialog') === 'docs-privacy', 'expected docs-privacy modal');
+const versionCard = (node, label) => one(node, e => e.hasClass('version-card') && textOf(e.children[0]).startsWith(label), `version ${label}`);
 const versionState = f => f.db.query('SELECT indexing_state FROM sermon_versions WHERE id=?', [PDF_VERSION])[0].indexing_state;
 
-test('docs: upload a PDF, then an Owner consents and it becomes searchable, then revokes', async () => {
+async function openDocsFromSermon(dom) {
+  await until(() => all(dom.root, e => e.getAttribute('data-action') === 'manage-docs').length === 1, 'manage docs button');
+  const link = byAction(dom.root, 'manage-docs')[0];
+  link.focus();
+  link.dispatch('click');
+  const modal = docsModal(dom);
+  await until(() => all(modal, e => e.hasClass('version-card')).length >= 1, 'modal versions');
+  return { link, modal };
+}
+
+test('docs: upload a PDF, then an Owner consents and it becomes searchable, then revokes; modal and sermon detail both refresh and focus returns', async () => {
   await withDocs(async f => {
-    const editor = await mountApp(f, 'editor', { hash: docsHash });
-    await until(() => all(editor.root, e => e.hasClass('version-card')).length === 2, 'versions');
-    const card = versionCard(editor, 'Printed notes');
+    const editor = await mountApp(f, 'editor', { hash: sermonHash });
+    const { modal } = await openDocsFromSermon(editor);
+    assert.equal(all(modal, e => e.hasClass('version-card')).length, 2);
+    // Focus moved into the modal on open.
+    assert.equal(editor.document.activeElement.getAttribute('data-action'), 'close-dialog');
+    const card = versionCard(modal, 'Printed notes');
     assert.match(textOf(card), /Not indexed/);
     assert.equal(byAction(card, 'download').length, 0, 'no file yet');
     // Local checks come first and send nothing.
@@ -1430,10 +1450,17 @@ test('docs: upload a PDF, then an Owner consents and it becomes searchable, then
     assert.ok(!editor.calls.some(c => c.startsWith('POST') && c.endsWith('/pdf')), 'nothing uploaded yet');
     // A real upload: held privately, awaiting an Owner.
     one(card, e => e.tag === 'input').files = [pdfFile('Grace upon grace as John 3:16 says')];
-    byAction(card, 'upload')[0].dispatch('click');
+    const uploadBtn = byAction(card, 'upload')[0];
+    uploadBtn.focus();
+    uploadBtn.dispatch('click');
     await until(() => versionState(f) === 'awaiting_consent', 'uploaded');
-    await until(() => /Awaiting owner consent/.test(textOf(versionCard(editor, 'Printed notes'))), 'status shown');
-    const after = versionCard(editor, 'Printed notes');
+    await until(() => /Awaiting owner consent/.test(textOf(versionCard(modal, 'Printed notes'))), 'modal status shown');
+    // Focus stays inside the modal on the refreshed card's Download button (not dropped to body).
+    assert.equal(editor.document.activeElement.getAttribute('data-action'), 'download');
+    assert.equal(editor.document.activeElement.isConnected, true);
+    // The sermon detail behind the modal also refreshed to show the new status.
+    await until(() => /Awaiting owner consent/.test(textOf(versionCard(editor.root, 'Printed notes'))), 'sermon detail behind modal refreshed');
+    const after = versionCard(modal, 'Printed notes');
     assert.match(textOf(after), /held privately/);
     assert.match(textOf(editor.toast), /held privately until an Owner consents/);
     assert.equal(byAction(after, 'download').length, 1);
@@ -1441,112 +1468,301 @@ test('docs: upload a PDF, then an Owner consents and it becomes searchable, then
     assert.equal(byAction(after, 'consent').length + byAction(after, 'revoke').length, 0, 'an Editor cannot consent or revoke');
     assert.match(textOf(after), /Waiting for an Owner to decide/);
     assert.equal(f.db.query('SELECT COUNT(*) AS n FROM note_texts WHERE version_id=?', [PDF_VERSION])[0].n, 0, 'not searchable yet');
+    // Closing the modal returns focus to the refreshed Manage documents button on the sermon detail.
+    byAction(modal, 'close-dialog')[0].dispatch('click');
+    assert.ok(noDialog(editor));
+    assert.equal(editor.document.activeElement.getAttribute('data-action'), 'manage-docs');
 
-    // Owner consents through a confirmation.
-    const owner = await mountApp(f, 'owner', { hash: docsHash });
-    await until(() => all(owner.root, e => e.hasClass('version-card')).length === 2, 'owner view');
-    byAction(versionCard(owner, 'Printed notes'), 'consent')[0].dispatch('click');
-    const dialog = openDialog(owner);
+    // Owner opens the modal and consents through a confirmation.
+    const owner = await mountApp(f, 'owner', { hash: sermonHash });
+    const { modal: ownerModal } = await openDocsFromSermon(owner);
+    const consentBtn = byAction(versionCard(ownerModal, 'Printed notes'), 'consent')[0];
+    consentBtn.focus();
+    consentBtn.dispatch('click');
+    const dialog = one(owner.document.body, e => e.tag === 'dialog' && e.open && e.getAttribute('data-dialog') === 'confirm');
     assert.match(textOf(dialog), /Everyone in this workspace will be able to find text from “Printed notes”/);
     assert.equal(textOf(owner.document.activeElement), 'Cancel');
     assert.equal(versionState(f), 'awaiting_consent', 'nothing changes before confirming');
     one(dialog, e => e.tag === 'form').dispatch('submit');
-    await until(() => versionState(f) === 'indexed' && noDialog(owner), 'indexed');
-    await until(() => /Searchable by everyone/.test(textOf(versionCard(owner, 'Printed notes'))), 'status updated');
+    await until(() => versionState(f) === 'indexed' && all(owner.document.body, e => e.tag === 'dialog' && e.open).length === 1, 'indexed and confirm closed');
+    await until(() => /Searchable by everyone/.test(textOf(versionCard(ownerModal, 'Printed notes'))), 'modal status updated');
+    await until(() => /Indexed/.test(textOf(versionCard(owner.root, 'Printed notes'))), 'sermon detail behind modal updated');
+    // After consent replaces the card, focus stays inside the modal (never falls back to body).
+    assert.notEqual(owner.document.activeElement, owner.document.body);
+    assert.equal(owner.document.activeElement.isConnected, true);
     const found = await f.call('GET', f.w('/search?q=' + encodeURIComponent('grace upon grace')), 'viewer');
     assert.equal(found.json.notesMatches.length, 1);
     // The Owner can revoke, after a clear warning.
-    byAction(versionCard(owner, 'Printed notes'), 'revoke')[0].dispatch('click');
-    const warn = openDialog(owner);
+    const revokeBtn = byAction(versionCard(ownerModal, 'Printed notes'), 'revoke')[0];
+    revokeBtn.focus();
+    revokeBtn.dispatch('click');
+    const warn = one(owner.document.body, e => e.tag === 'dialog' && e.open && e.getAttribute('data-dialog') === 'confirm');
     assert.match(textOf(warn), /extracted text is deleted/);
     assert.match(textOf(warn), /This is final/);
     assert.equal(versionState(f), 'indexed');
     one(warn, e => e.tag === 'form').dispatch('submit');
-    await until(() => versionState(f) === 'revoked' && noDialog(owner), 'revoked');
-    await until(() => /Access revoked/.test(textOf(versionCard(owner, 'Printed notes'))), 'status shows revoked');
-    const revoked = versionCard(owner, 'Printed notes');
+    await until(() => versionState(f) === 'revoked' && all(owner.document.body, e => e.tag === 'dialog' && e.open).length === 1, 'revoked and confirm closed');
+    await until(() => /Access revoked/.test(textOf(versionCard(ownerModal, 'Printed notes'))), 'status shows revoked');
+    await until(() => /Access revoked/.test(textOf(versionCard(owner.root, 'Printed notes'))), 'sermon detail shows revoked');
+    assert.notEqual(owner.document.activeElement, owner.document.body);
+    assert.equal(owner.document.activeElement.isConnected, true);
+    const revoked = versionCard(ownerModal, 'Printed notes');
     assert.equal(byAction(revoked, 'download').length + byAction(revoked, 'consent').length + byAction(revoked, 'revoke').length, 0, 'revoked is final');
     assert.equal((await f.call('GET', f.w('/search?q=' + encodeURIComponent('grace upon grace')), 'viewer')).json.notesMatches.length, 0);
     assert.deepEqual(f.auditActions().filter(a => a.startsWith('version.')), ['version.pdf_upload', 'version.pdf_extracted', 'version.consent', 'version.index', 'version.revoke']);
+    // Escape-style close returns focus to the button.
+    ownerModal.close();
+    assert.ok(noDialog(owner));
+    assert.equal(owner.document.activeElement.getAttribute('data-action'), 'manage-docs');
   });
 });
 
-test('docs: a scanned PDF is stored but reported as not searchable, and a viewer has no controls', async () => {
+test('docs: a scanned PDF is stored but reported as not searchable, and a viewer has no manage-docs link', async () => {
   await withDocs(async f => {
-    const dom = await mountApp(f, 'editor', { hash: docsHash });
-    await until(() => all(dom.root, e => e.hasClass('version-card')).length === 2, 'versions');
-    one(versionCard(dom, 'Printed notes'), e => e.tag === 'input').files = [pdfFile('')];
-    byAction(versionCard(dom, 'Printed notes'), 'upload')[0].dispatch('click');
+    const dom = await mountApp(f, 'editor', { hash: sermonHash });
+    const { modal } = await openDocsFromSermon(dom);
+    one(versionCard(modal, 'Printed notes'), e => e.tag === 'input').files = [pdfFile('')];
+    byAction(versionCard(modal, 'Printed notes'), 'upload')[0].dispatch('click');
     await until(() => versionState(f) === 'failed', 'failed state');
     assert.match(textOf(dom.toast), /Stored, but not searchable\. That PDF has no text/);
-    await until(() => /Indexing failed/.test(textOf(versionCard(dom, 'Printed notes'))), 'card updated');
-    assert.match(textOf(versionCard(dom, 'Printed notes')), /cannot be searched/);
-    assert.equal(byAction(versionCard(dom, 'Printed notes'), 'upload').length, 0, 'a file is already stored');
-    assert.equal(byAction(versionCard(dom, 'Printed notes'), 'download').length, 1);
+    await until(() => /Indexing failed/.test(textOf(versionCard(modal, 'Printed notes'))), 'card updated');
+    assert.match(textOf(versionCard(modal, 'Printed notes')), /cannot be searched/);
+    assert.equal(byAction(versionCard(modal, 'Printed notes'), 'upload').length, 0, 'a file is already stored');
+    assert.equal(byAction(versionCard(modal, 'Printed notes'), 'download').length, 1);
 
-    const viewer = await mountApp(f, 'viewer', { hash: docsHash });
-    await until(() => all(viewer.root, e => e.hasClass('version-card')).length === 2, 'viewer versions');
-    assert.equal(all(viewer.root, e => e.getAttribute('data-action') && e.getAttribute('data-action') !== 'download').length, 0, 'no write controls');
-    assert.match(textOf(viewer.root), /view-only access/);
-    assert.equal(all(viewer.root, e => e.getAttribute('type') === 'file').length, 0);
-    assert.equal(byAction(viewer.root, 'add-pdf').length, 0);
+    const viewer = await mountApp(f, 'viewer', { hash: sermonHash });
+    await until(() => /Original Alpha/.test(textOf(viewer.root)), 'viewer sermon');
+    assert.equal(byAction(viewer.root, 'manage-docs').length, 0, 'Viewer sees no Manage documents link');
+    assert.equal(all(viewer.root, e => /Manage documents/.test(textOf(e))).length, 0);
   });
 });
 
-test('docs: add a PDF version in one step, and the server refuses a repeat upload', async () => {
+test('docs: add a PDF version in one step from the modal, and the server refuses a repeat upload', async () => {
   await withDocs(async f => {
-    const dom = await mountApp(f, 'admin', { hash: docsHash });
-    await until(() => byAction(dom.root, 'add-pdf').length === 1, 'form');
-    const label = one(dom.root, e => e.getAttribute('name') === 'label');
+    const dom = await mountApp(f, 'admin', { hash: sermonHash });
+    const { modal } = await openDocsFromSermon(dom);
+    const openAdd = byAction(modal, 'open-add-pdf')[0];
+    openAdd.focus();
+    openAdd.dispatch('click');
+    await until(() => byAction(modal, 'add-pdf').length === 1, 'add form');
+    const pdfInput = one(modal, e => e.getAttribute('type') === 'file' && e.getAttribute('name') === 'pdf');
+    assert.equal(dom.document.activeElement, pdfInput, 'focus moves to file input in Add PDF form');
+    // Submitting with no file marks pdf invalid; picking a valid PDF clears aria-invalid and shows the chip.
+    one(modal, e => e.tag === 'form').dispatch('submit');
+    assert.equal(pdfInput.getAttribute('aria-invalid'), 'true');
+    assert.match(textOf(modal), /Choose a PDF file first/);
+    assert.ok(one(modal, e => e.hasAttribute('data-file-chip')).hasAttribute('hidden'));
+    pdfInput.files = [pdfFile('The harbor light never fails')];
+    pdfInput.dispatch('change');
+    assert.equal(pdfInput.getAttribute('aria-invalid'), null, 'choosing a valid file clears aria-invalid');
+    assert.ok(!one(modal, e => e.hasAttribute('data-file-chip')).hasAttribute('hidden'), 'filename chip appears once valid');
+
+    const label = one(modal, e => e.getAttribute('name') === 'label');
     label.value = 'Final script';
-    one(dom.root, e => e.getAttribute('type') === 'file' && e.getAttribute('id')?.startsWith('new-pdf')).files = [pdfFile('The harbor light never fails')];
-    byAction(dom.root, 'add-pdf')[0].dispatch('click');
+    one(modal, e => e.tag === 'form').dispatch('submit');
     await until(() => f.db.query("SELECT indexing_state FROM sermon_versions WHERE label='Final script'")[0]?.indexing_state === 'awaiting_consent', 'created and uploaded');
-    await until(() => all(dom.root, e => e.hasClass('version-card')).length === 3, 'list shows it');
-    assert.match(textOf(versionCard(dom, 'Final script')), /Awaiting owner consent/);
-    // The same name again is a conflict shown inline, with no file sent. (The form was rebuilt.)
-    one(dom.root, e => e.getAttribute('name') === 'label').value = 'Final script';
-    one(dom.root, e => e.getAttribute('type') === 'file' && e.getAttribute('id')?.startsWith('new-pdf')).files = [pdfFile('Second')];
-    byAction(dom.root, 'add-pdf')[0].dispatch('click');
-    await until(() => /already has a version with that name/.test(textOf(dom.root)), 'name conflict');
+    await until(() => all(modal, e => e.hasClass('version-card')).length === 3, 'modal list shows it');
+    await until(() => all(dom.root, e => e.hasClass('version-card')).length === 3, 'sermon detail behind modal shows it');
+    assert.equal(dom.document.activeElement.getAttribute('data-action'), 'open-add-pdf', 'focus returns to Add PDF version button');
+    assert.match(textOf(versionCard(modal, 'Final script')), /Awaiting owner consent/);
+
+    // The same name again is a conflict shown inline on the label field, with no PDF upload sent.
+    byAction(modal, 'open-add-pdf')[0].dispatch('click');
+    await until(() => byAction(modal, 'add-pdf').length === 1, 'add form again');
+    const dupLabel = one(modal, e => e.getAttribute('name') === 'label');
+    dupLabel.value = 'Final script';
+    const dupPdf = one(modal, e => e.getAttribute('type') === 'file' && e.getAttribute('name') === 'pdf');
+    dupPdf.files = [pdfFile('Second')];
+    dupPdf.dispatch('change');
+    const callsBefore = dom.calls.length;
+    one(modal, e => e.tag === 'form').dispatch('submit');
+    await until(() => /already has a version with that name/.test(textOf(modal)), 'name conflict');
+    assert.equal(dom.calls.slice(callsBefore).filter(c => c.startsWith('POST') && c.endsWith('/pdf')).length, 0, 'no PDF uploaded on version conflict');
+    assert.equal(dupLabel.getAttribute('aria-invalid'), 'true');
+    assert.equal(dom.document.activeElement, dupLabel);
+    assert.equal(byAction(modal, 'add-pdf')[0].hasAttribute('disabled'), false);
+    assert.equal(byAction(modal, 'cancel-add-pdf')[0].hasAttribute('disabled'), false);
+
+    // Cancel returns to the versions list and restores focus to Add PDF version.
+    byAction(modal, 'cancel-add-pdf')[0].dispatch('click');
+    assert.equal(all(modal, e => e.hasClass('version-card')).length, 3);
+    assert.equal(dom.document.activeElement.getAttribute('data-action'), 'open-add-pdf');
     // A second file for a version that has one is refused by the server.
     const again = await f.call('POST', f.w(`/sermons/${ids.sermon1}/versions/${f.db.query("SELECT id FROM sermon_versions WHERE label='Final script'")[0].id}/pdf`), 'admin');
     assert.ok([409, 415].includes(again.status));
   });
 });
 
-test('docs: sermon picker, empty library and deep links', async () => {
+test('docs: addPdfForm handles blank label, non-label server error, partial upload failure with busy guard, and recovery', async () => {
   await withDocs(async f => {
-    const dom = await mountApp(f, 'owner', { hash: '#/settings/docs' });
+    const base = realApi(f, 'admin');
+    let failMode = null;
+    let releaseReload = null;
+    const api = {
+      ...base,
+      get: path => (failMode === 'hold-reload' && /\/sermons\/[^/]+$/.test(path)
+        ? new Promise(resolve => { releaseReload = () => resolve(base.get(path)); })
+        : base.get(path)),
+      post: (path, body, opts) => (failMode === 'create-500' && /\/versions$/.test(path)
+        ? Promise.reject(new ApiError(500, 'server_error'))
+        : base.post(path, body, opts)),
+      postBinary: (path, body, type, opts) => (failMode === 'upload-500' && /\/pdf$/.test(path)
+        ? Promise.reject(new ApiError(500, 'server_error'))
+        : base.postBinary(path, body, type, opts))
+    };
+    const dom = await mountApp(f, 'admin', { hash: sermonHash, api });
+    const { modal } = await openDocsFromSermon(dom);
+    byAction(modal, 'open-add-pdf')[0].dispatch('click');
+    await until(() => byAction(modal, 'add-pdf').length === 1, 'add form');
+
+    const pdfInput = one(modal, e => e.getAttribute('type') === 'file' && e.getAttribute('name') === 'pdf');
+    const label = one(modal, e => e.getAttribute('name') === 'label');
+    pdfInput.files = [pdfFile('Test PDF')];
+    pdfInput.dispatch('change');
+    // Blank whitespace label fails locally.
+    label.value = '   ';
+    one(modal, e => e.tag === 'form').dispatch('submit');
+    assert.equal(label.getAttribute('aria-invalid'), 'true');
+    assert.match(textOf(modal), /Enter a version name/);
+
+    // Non-label server error goes to formError.
+    label.value = 'Draft A';
+    label.dispatch('input');
+    assert.equal(label.getAttribute('aria-invalid'), null);
+    failMode = 'create-500';
+    one(modal, e => e.tag === 'form').dispatch('submit');
+    await until(() => !one(modal, e => e.hasClass('form-error') && e.getAttribute('role') === 'alert').hasAttribute('hidden'), 'formError shown');
+    assert.match(textOf(one(modal, e => e.hasClass('form-error') && e.getAttribute('role') === 'alert')), /Something went wrong/);
+
+    // Partial failure: createVersion succeeds, uploadPdf fails; buttons stay busy until reload completes, then list opens with notice.
+    failMode = 'upload-500';
+    const origGet = api.get;
+    api.get = path => {
+      if (/\/sermons\/[^/]+$/.test(path) && failMode === 'upload-500') {
+        failMode = null;
+        return new Promise(resolve => { releaseReload = () => resolve(base.get(path)); });
+      }
+      return origGet(path);
+    };
+    one(modal, e => e.tag === 'form').dispatch('submit');
+    await until(() => typeof releaseReload === 'function', 'reload pending after partial failure');
+    assert.equal(one(modal, e => e.tag === 'form').getAttribute('aria-busy'), 'true', 'form stays busy during reload');
+    assert.equal(byAction(modal, 'add-pdf')[0].hasAttribute('disabled'), true, 'submit stays disabled during reload');
+    assert.equal(byAction(modal, 'cancel-add-pdf')[0].hasAttribute('disabled'), true, 'cancel stays disabled during reload');
+    releaseReload();
+    await until(() => all(modal, e => e.hasClass('version-card')).length === 3, 'returned to list with created version');
+    assert.match(textOf(modal), /The version was created, but the file did not upload.*Use Upload PDF on it to try again/);
+
+    // Uploading on the created version card clears the stale partialNotice.
+    const createdCard = versionCard(modal, 'Draft A');
+    one(createdCard, e => e.tag === 'input').files = [pdfFile('Retried PDF text')];
+    byAction(createdCard, 'upload')[0].dispatch('click');
+    await until(() => /Awaiting owner consent/.test(textOf(versionCard(modal, 'Draft A'))), 'retry upload succeeded');
+    assert.doesNotMatch(textOf(modal), /The version was created, but the file did not upload/);
+  });
+});
+
+test('docs: uploader error notice, modal reload failure with retry, and stale reload guard', async () => {
+  await withDocs(async f => {
+    const base = realApi(f, 'editor');
+    let failUpload = true;
+    let rejectNextGet = false;
+    let holdNextGet = false;
+    let releaseFirst = null;
+    const api = {
+      ...base,
+      postBinary: (path, body, type, opts) => (failUpload && /\/pdf$/.test(path)
+        ? Promise.reject(new ApiError(500, 'server_error'))
+        : base.postBinary(path, body, type, opts)),
+      get: async path => {
+        if (/\/sermons\/[^/]+$/.test(path)) {
+          if (rejectNextGet) { rejectNextGet = false; throw new ApiError(503, 'unavailable'); }
+          if (holdNextGet) {
+            holdNextGet = false;
+            const staleSnapshot = await base.get(path);
+            return new Promise(resolve => { releaseFirst = () => resolve(staleSnapshot); });
+          }
+        }
+        return base.get(path);
+      }
+    };
+    const dom = await mountApp(f, 'editor', { hash: sermonHash, api });
+    const { modal } = await openDocsFromSermon(dom);
+
+    // Uploader failure shows inline error and re-enables upload button.
+    const card = versionCard(modal, 'Printed notes');
+    one(card, e => e.tag === 'input').files = [pdfFile('Text')];
+    byAction(card, 'upload')[0].dispatch('click');
+    await until(() => /Something went wrong/.test(textOf(versionCard(modal, 'Printed notes'))), 'upload error shown');
+    assert.equal(byAction(versionCard(modal, 'Printed notes'), 'upload')[0].hasAttribute('disabled'), false);
+
+    // Reload failure shows alert with retry-docs; clicking retry-docs recovers.
+    failUpload = false;
+    rejectNextGet = true;
+    one(versionCard(modal, 'Printed notes'), e => e.tag === 'input').files = [pdfFile('Now succeeds')];
+    byAction(versionCard(modal, 'Printed notes'), 'upload')[0].dispatch('click');
+    await until(() => byAction(modal, 'retry-docs').length === 1, 'retry-docs shown on reload failure');
+    assert.match(textOf(modal), /Versions could not be reloaded/);
+    // Also test stale reload generation guard: hold first retry (2 versions), trigger a second retry after adding a 3rd version.
+    holdNextGet = true;
+    const staleVersionId = vid(60);
+    byAction(modal, 'retry-docs')[0].dispatch('click');
+    await until(() => typeof releaseFirst === 'function', 'first retry held');
+    f.db.execute(`INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type) VALUES (?,?,?,?,?)`, [staleVersionId, ids.w1, ids.sermon1, 'Newer copy', 'pdf']);
+    byAction(modal, 'retry-docs')[0].dispatch('click');
+    await until(() => all(modal, e => e.hasClass('version-card')).length === 3, 'newer reload wins');
+    releaseFirst();
     await settle();
-    assert.match(textOf(dom.root), /Choose a sermon to see its versions/);
-    assert.equal(dom.calls.filter(c => c.includes('/sermons/') && !c.includes('/sermons?')).length, 0, 'no sermon is loaded until one is chosen');
-    const pickerInput = one(dom.root, e => e.getAttribute('id') === 'docs-sermon');
-    assert.equal(pickerInput.getAttribute('role'), 'combobox');
-    pickerInput.dispatch('focus');
-    assert.equal(pickerInput.getAttribute('aria-expanded'), 'true', 'picker opens on focus');
-    one(dom.root, e => e.getAttribute('role') === 'option' && e.getAttribute('data-sermon-id') === ids.sermon1).dispatch('click');
-    assert.equal(dom.hash(), docsHash);
-    const rerenderedPicker = one(dom.root, e => e.getAttribute('id') === 'docs-sermon');
-    assert.notEqual(dom.document.activeElement, rerenderedPicker, 'selecting a sermon does not leave focus on combobox where openOnFocus reopens the listbox');
-    assert.equal(rerenderedPicker.getAttribute('aria-expanded'), 'false', 'listbox stays closed after selection');
-    await until(() => all(dom.root, e => e.hasClass('version-card')).length === 2, 'versions');
-    // The sermon page links here for editors, not for viewers.
-    dom.go(`#/sermons/${ids.sermon1}`);
-    await until(() => /Original Alpha/.test(textOf(dom.root)), 'sermon');
-    assert.equal(one(dom.root, e => e.tag === 'a' && /Manage documents/.test(textOf(e))).getAttribute('href'), docsHash);
-    const viewer = await mountApp(f, 'viewer', { hash: `#/sermons/${ids.sermon1}` });
-    await until(() => /Original Alpha/.test(textOf(viewer.root)), 'viewer sermon');
-    assert.equal(all(viewer.root, e => e.tag === 'a' && /Manage documents/.test(textOf(e))).length, 0);
-    // A workspace with no sermons has nothing to manage yet.
-    f.db.execute('DELETE FROM preaching_events WHERE workspace_id=?', [ids.w2]);
-    f.db.execute('DELETE FROM sermon_versions WHERE workspace_id=?', [ids.w2]);
-    f.db.execute('DELETE FROM sermon_scripture_refs WHERE workspace_id=?', [ids.w2]);
-    f.db.execute('DELETE FROM sermons WHERE workspace_id=?', [ids.w2]);
-    const empty = await mountApp(f, 'owner2', { hash: '#/settings/docs' });
-    await settle();
-    assert.match(textOf(empty.root), /Add a sermon first/);
-    assert.equal(all(empty.root, e => e.hasAttribute('data-sermon-picker')).length, 0);
+    assert.equal(all(modal, e => e.hasClass('version-card')).length, 3, 'stale reload ignored');
+  });
+});
+
+test('docs: manage-docs button opens the modal in both Original and themed layouts with aria-haspopup="dialog"', async () => {
+  await withDocs(async f => {
+    for (const initialLayout of ['original', 'a']) {
+      const dom = await mountApp(f, 'editor', { hash: sermonHash, initialLayout });
+      await until(() => byAction(dom.root, 'manage-docs').length === 1, `${initialLayout}: button`);
+      const btn = byAction(dom.root, 'manage-docs')[0];
+      assert.equal(btn.tag, 'button');
+      assert.equal(btn.getAttribute('aria-haspopup'), 'dialog');
+      assert.equal(all(dom.root, e => e.tag === 'a' && /Manage documents/.test(textOf(e))).length, 0);
+      btn.focus();
+      btn.dispatch('click');
+      const modal = docsModal(dom);
+      assert.equal(all(modal, e => e.hasClass('version-card')).length, 2);
+      byAction(modal, 'done')[0].dispatch('click');
+      assert.ok(noDialog(dom));
+      assert.equal(dom.document.activeElement, btn);
+    }
+  });
+});
+
+test('docs: legacy #/settings/docs redirects to sermon detail with modal for editors, detail only for viewers, and #/library when missing or unknown', async () => {
+  await withDocs(async f => {
+    f.db.execute("UPDATE sermon_versions SET indexing_state='awaiting_consent' WHERE id=?", [PDF_VERSION]);
+    // Owner/Admin/Editor: replaces hash with sermon detail and opens the modal.
+    for (const role of ['owner', 'admin', 'editor']) {
+      const dom = await mountApp(f, role, { hash: docsHash });
+      await until(() => dom.hash() === sermonHash, `${role}: redirected to sermon detail`);
+      await until(() => all(dom.document.body, e => e.tag === 'dialog' && e.open && e.getAttribute('data-dialog') === 'docs-privacy').length === 1, `${role}: modal opened`);
+      if (role === 'owner') {
+        assert.equal(byAction(docsModal(dom), 'consent').length, 1, 'Owner sees Allow search');
+        assert.equal(byAction(docsModal(dom), 'revoke').length, 1, 'Owner sees Revoke');
+      } else {
+        assert.equal(byAction(docsModal(dom), 'consent').length + byAction(docsModal(dom), 'revoke').length, 0, `${role}: no Owner controls`);
+      }
+    }
+    // Viewer: replaces hash with sermon detail without opening the modal or showing the link.
+    const viewer = await mountApp(f, 'viewer', { hash: docsHash });
+    await until(() => viewer.hash() === sermonHash && /Original Alpha/.test(textOf(viewer.root)), 'viewer redirected to sermon detail');
+    assert.ok(noDialog(viewer), 'Viewer does not open modal');
+    assert.equal(byAction(viewer.root, 'manage-docs').length, 0);
+
+    // Missing sermon param or unknown sermon UUID redirects to #/library.
+    const noParam = await mountApp(f, 'owner', { hash: '#/settings/docs' });
+    await until(() => noParam.hash() === '#/library', 'no sermon -> library');
+    const unknown = await mountApp(f, 'owner', { hash: `#/settings/docs?sermon=${vid(999)}` });
+    await until(() => unknown.hash() === '#/library', 'unknown sermon -> library');
   });
 });
 
@@ -1740,14 +1956,16 @@ test('docs: an Admin sees the document states but cannot consent or revoke', asy
   await withDocs(async f => {
     f.db.execute("UPDATE sermon_versions SET indexing_state='awaiting_consent' WHERE id=?", [PDF_VERSION]);
     f.db.execute(`INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,indexing_state) VALUES (?,?,?,?,?,?)`, [vid(51), ids.w1, ids.sermon1, 'Live copy', 'pdf', 'indexed']);
-    const admin = await mountApp(f, 'admin', { hash: docsHash });
-    await until(() => all(admin.root, e => e.hasClass('version-card')).length === 3, 'versions');
-    assert.equal(byAction(admin.root, 'consent').length + byAction(admin.root, 'revoke').length, 0);
-    assert.match(textOf(versionCard(admin, 'Printed notes')), /Waiting for an Owner to decide/);
-    const owner = await mountApp(f, 'owner', { hash: docsHash });
-    await until(() => all(owner.root, e => e.hasClass('version-card')).length === 3, 'owner versions');
-    assert.equal(byAction(owner.root, 'consent').length, 1);
-    assert.equal(byAction(owner.root, 'revoke').length, 2);
+    const admin = await mountApp(f, 'admin', { hash: sermonHash });
+    const { modal: adminModal } = await openDocsFromSermon(admin);
+    assert.equal(all(adminModal, e => e.hasClass('version-card')).length, 3);
+    assert.equal(byAction(adminModal, 'consent').length + byAction(adminModal, 'revoke').length, 0);
+    assert.match(textOf(versionCard(adminModal, 'Printed notes')), /Waiting for an Owner to decide/);
+    const owner = await mountApp(f, 'owner', { hash: sermonHash });
+    const { modal: ownerModal } = await openDocsFromSermon(owner);
+    assert.equal(all(ownerModal, e => e.hasClass('version-card')).length, 3);
+    assert.equal(byAction(ownerModal, 'consent').length, 1);
+    assert.equal(byAction(ownerModal, 'revoke').length, 2);
   });
 });
 

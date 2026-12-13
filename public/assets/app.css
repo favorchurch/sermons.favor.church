@@ -64,6 +64,8 @@ main:focus, #sermon-title:focus, #page-title:focus, .sheet-title:focus, .tag-bar
 .btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
 .btn-danger:hover { background: #7f2121; }
 .btn-quiet { border-color: transparent; background: transparent; }
+.link-btn { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: var(--theme-accent-strong, var(--accent-strong)); font-weight: 650; font-size: 14.5px; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.link-btn:hover { color: var(--theme-text, var(--ink)); }
 .icon-btn { border: 0; background: transparent; font-size: 26px; line-height: 1; width: 42px; height: 42px; border-radius: 10px; cursor: pointer; color: var(--muted); }
 .icon-btn:hover { background: var(--panel); }
 .pill { display: inline-block; border-radius: 999px; padding: 2px 9px; font-size: 11.5px; font-weight: 700; background: var(--accent-soft); color: var(--accent-strong); border: 1px solid #d3e2d2; }
@@ -592,7 +594,24 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 .token-input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; }
 .people-table .pill { margin-left: 8px; }
 .upload-card, .uploader, .add-pdf { display: grid; gap: 10px; justify-items: start; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
-.uploader { padding: 10px 0 0; border: 0; background: transparent; }
+.uploader { display: grid; gap: 10px; justify-items: start; width: 100%; padding: 6px 0 0; border: 0; background: transparent; }
+.uploader .file-picker, .uploader .upload-message { width: 100%; }
+.docs-modal { display: grid; gap: 14px; }
+.dialog-intro { font-size: 14px; color: var(--theme-muted, var(--muted)); }
+.section-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.dialog .versions { display: grid; gap: 10px; }
+.dialog .version-card { gap: 8px; }
+.version-name { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.version-meta { font-size: 13px; color: var(--theme-muted, var(--muted)); overflow-wrap: anywhere; }
+.version-note { font-size: 13.5px; overflow-wrap: anywhere; }
+.version-note.bad { color: var(--danger); font-weight: 600; }
+.version-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.dialog .btn-sm { min-height: 44px; padding: 0 12px; font-size: 13px; }
+.docs-modal .form-error { margin: 0; }
+@media (max-width: 650px) {
+  .dialog .version-actions .btn,
+  .dialog .uploader .btn[data-action="upload"] { flex: 1 1 auto; width: 100%; justify-content: center; }
+}
 .add-pdf { width: min(520px, 100%); }
 .add-pdf .field { width: 100%; }
 .upload-message:empty { display: none; }

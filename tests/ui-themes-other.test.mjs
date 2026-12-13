@@ -166,7 +166,7 @@ const searchDone = dom => all(dom.root, e => e.hasClass('result-group')).length 
 
 const LAYOUTS = ['original', 'a', 'c'];
 const THEMED = ['a', 'c'];
-const SECTIONS = ['people', 'import', 'docs', 'workspace'];
+const SECTIONS = ['people', 'import', 'trash', 'workspace'];
 const themeCss = name => readFileSync(new URL(`../public/assets/themes/${name}.css`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const otherCss = themeCss('other');
 /** Rules of a theme stylesheet that declare something: { selector, layout } for each selector in each rule's list. */
@@ -520,7 +520,8 @@ const SHARED_LOOK = new Set([
   'form-status', // the muted "Saving…" text beside a dialog's buttons
   'import-guidance', // shared measure cap
   'occurrence-text', 'result-meta-text', // layout wrappers that keep a separator with the text before it
-  'place-tool', 'sub-heading', 'tool-body', 'tool-chev', 'tool-toggle' // existing shared disclosure styles
+  'place-tool', 'sub-heading', 'tool-body', 'tool-chev', 'tool-toggle', // existing shared disclosure styles
+  'docs-modal', 'dialog-intro', 'section-row', 'version-head', 'version-meta', 'version-note', 'version-actions', 'row-actions', 'upload-message', 'docs-add-form', 'link-btn', 'file-chip-name'
 ]);
 
 test('other.css carries a rule for every class the themed pages render that app.css styles', async () => {
@@ -539,6 +540,22 @@ test('other.css carries a rule for every class the themed pages render that app.
     } finally { f.db.close(); }
   }
   collect(renderedClasses(joinForm({ join: async () => {} })));
+  {
+    const { dom, f } = await mountAs('a', `#/sermons/${ids.sermon1}`, f => {
+      f.db.execute(`INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type) VALUES (?,?,?,?,?)`,
+        ['d1000000-0000-4000-8000-000000000099', ids.w1, ids.sermon1, 'Printed notes', 'pdf']);
+    });
+    try {
+      await until(() => byAction(dom.root, 'manage-docs').length === 1, 'manage docs button');
+      collect(renderedClasses(byAction(dom.root, 'manage-docs')[0]));
+      byAction(dom.root, 'manage-docs')[0].dispatch('click');
+      const modal = openDialog(dom);
+      collect(renderedClasses(modal));
+      byAction(modal, 'open-add-pdf')[0].dispatch('click');
+      await until(() => byAction(modal, 'add-pdf').length === 1, 'add pdf form');
+      collect(renderedClasses(modal));
+    } finally { f.db.close(); }
+  }
   const styledByApp = name => new RegExp(`\\.${name}(?![\\w-])`).test(appCss);
   const styledIn = (name, layout) => otherRules.some(rule => rule.layout === layout && new RegExp(`\\.${name}(?![\\w-])`).test(rule.selector));
   const unthemed = [...rendered]

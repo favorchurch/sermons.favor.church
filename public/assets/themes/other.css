@@ -115,10 +115,11 @@ html[data-layout="c"] :is(.search-page, .settings, .dialog) .pill {
   padding: 3px 10px;
   border: 1px solid var(--o-accent-border);
   background: var(--theme-active);
-  color: var(--theme-accent-strong);
   font-size: 13px;
   font-weight: 600;
 }
+html[data-layout="a"] :is(.search-page, .settings, .dialog) .pill:not(.pill-good, .pill-warn, .pill-bad, .pill-neutral),
+html[data-layout="c"] :is(.search-page, .settings, .dialog) .pill:not(.pill-good, .pill-warn, .pill-bad, .pill-neutral) { color: var(--theme-accent-strong); }
 html[data-layout="a"] :is(.search-page, .settings, .dialog) .pill-good,
 html[data-layout="c"] :is(.search-page, .settings, .dialog) .pill-good { background: var(--o-good-bg); border-color: var(--o-good-edge); }
 html[data-layout="a"] :is(.search-page, .settings, .dialog) .pill-warn,
@@ -126,13 +127,13 @@ html[data-layout="c"] :is(.search-page, .settings, .dialog) .pill-warn { backgro
 html[data-layout="a"] :is(.search-page, .settings, .dialog) .pill-bad,
 html[data-layout="c"] :is(.search-page, .settings, .dialog) .pill-bad { background: var(--o-bad-bg); border-color: var(--o-bad-edge); }
 html[data-layout="a"] :is(.search-page, .settings, .dialog) .pill-neutral,
-html[data-layout="c"] :is(.search-page, .settings, .dialog) .pill-neutral { background: var(--o-neutral-bg); border-color: var(--theme-line); }
+html[data-layout="c"] :is(.search-page, .settings, .dialog) .pill-neutral { background: var(--o-neutral-bg); border-color: var(--theme-line); color: var(--theme-muted); }
 html[data-layout="a"] :is(.search-page, .settings, .dialog) .muted,
 html[data-layout="c"] :is(.search-page, .settings, .dialog) .muted { color: var(--theme-muted); }
-html[data-layout="a"] :is(.search-page, .settings) .notice,
-html[data-layout="c"] :is(.search-page, .settings) .notice { background: var(--theme-active); border: 1px solid var(--o-accent-border); border-radius: 10px; }
-html[data-layout="a"] :is(.search-page, .settings) .inline-error,
-html[data-layout="c"] :is(.search-page, .settings) .inline-error { background: var(--o-bad-bg); border: 1px solid var(--o-bad-edge); border-radius: 10px; }
+html[data-layout="a"] :is(.search-page, .settings, .dialog) .notice,
+html[data-layout="c"] :is(.search-page, .settings, .dialog) .notice { background: var(--theme-active); border: 1px solid var(--o-accent-border); border-radius: 10px; }
+html[data-layout="a"] :is(.search-page, .settings, .dialog) .inline-error,
+html[data-layout="c"] :is(.search-page, .settings, .dialog) .inline-error { background: var(--o-bad-bg); border: 1px solid var(--o-bad-edge); border-radius: 10px; }
 
 html[data-layout="a"] .search-page .search-form,
 html[data-layout="c"] .search-page .search-form { gap: 12px; }
@@ -336,8 +337,6 @@ html[data-layout="a"] .settings .impact,
 html[data-layout="c"] .settings .impact { border: 1px solid var(--o-warn-edge); border-radius: 10px; background: var(--o-warn-bg); }
 html[data-layout="a"] .settings .upload-card,
 html[data-layout="c"] .settings .upload-card,
-html[data-layout="a"] .settings .version-card,
-html[data-layout="c"] .settings .version-card,
 html[data-layout="a"] .settings .tile,
 html[data-layout="c"] .settings .tile,
 html[data-layout="a"] .settings .join-box,
@@ -346,8 +345,23 @@ html[data-layout="c"] .settings .join-box {
   border-radius: 10px;
   background: var(--theme-paper);
 }
-html[data-layout="a"] .settings .uploader,
-html[data-layout="c"] .settings .uploader { border: 0; background: transparent; }
+html[data-layout="a"] .dialog .versions,
+html[data-layout="c"] .dialog .versions { display: grid; gap: 10px; }
+html[data-layout="a"] .dialog .version-card,
+html[data-layout="c"] .dialog .version-card {
+  border: 1px solid var(--theme-line);
+  border-radius: 10px;
+  background: var(--theme-paper);
+  padding: 12px 14px;
+  display: grid;
+  gap: 8px;
+}
+html[data-layout="a"] .dialog .version-name,
+html[data-layout="c"] .dialog .version-name { color: var(--theme-text); }
+html[data-layout="a"] .dialog .btn-sm:where(:not(.layout-option)),
+html[data-layout="c"] .dialog .btn-sm:where(:not(.layout-option)) { min-height: 44px; padding: 0 12px; font-size: 13px; }
+html[data-layout="a"] .dialog .uploader,
+html[data-layout="c"] .dialog .uploader { border: 0; background: transparent; }
 html[data-layout="a"] .settings .tile dd,
 html[data-layout="c"] .settings .tile dd { font-family: var(--o-display); font-weight: 700; color: var(--theme-accent-strong); }
 html[data-layout="a"] .settings .tile dt,
