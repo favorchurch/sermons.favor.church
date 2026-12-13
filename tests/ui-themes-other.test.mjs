@@ -521,7 +521,7 @@ const SHARED_LOOK = new Set([
   'import-guidance', // shared measure cap
   'occurrence-text', 'result-meta-text', // layout wrappers that keep a separator with the text before it
   'place-tool', 'sub-heading', 'tool-body', 'tool-chev', 'tool-toggle', // existing shared disclosure styles
-  'docs-modal', 'dialog-intro', 'section-row', 'version-head', 'version-meta', 'version-note', 'version-actions', 'row-actions', 'upload-message', 'docs-add-form', 'link-btn', 'file-chip-name'
+  'docs-modal', 'dialog-intro', 'section-row', 'version-head', 'version-meta', 'version-note', 'bad', 'version-actions', 'row-actions', 'upload-message', 'docs-add-form', 'link-btn', 'file-chip-name'
 ]);
 
 test('other.css carries a rule for every class the themed pages render that app.css styles', async () => {
@@ -542,8 +542,15 @@ test('other.css carries a rule for every class the themed pages render that app.
   collect(renderedClasses(joinForm({ join: async () => {} })));
   {
     const { dom, f } = await mountAs('a', `#/sermons/${ids.sermon1}`, f => {
-      f.db.execute(`INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type) VALUES (?,?,?,?,?)`,
-        ['d1000000-0000-4000-8000-000000000099', ids.w1, ids.sermon1, 'Printed notes', 'pdf']);
+      for (const [n, label, state] of [
+        ['96', 'Printed notes', 'not_indexed'],
+        ['97', 'With illustrations', 'awaiting_consent'],
+        ['98', 'Scan copy', 'failed'],
+        ['99', 'Old outline', 'revoked']
+      ]) {
+        f.db.execute(`INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,indexing_state) VALUES (?,?,?,?,?,?)`,
+          [`d1000000-0000-4000-8000-0000000000${n}`, ids.w1, ids.sermon1, label, 'pdf', state]);
+      }
     });
     try {
       await until(() => byAction(dom.root, 'manage-docs').length === 1, 'manage docs button');

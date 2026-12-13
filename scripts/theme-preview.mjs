@@ -5,8 +5,9 @@ import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handleRequest } from '../src/auth/app.ts';
 import { randomToken, sha256, SESSION_COOKIE } from '../src/auth/security.ts';
+import { textKey } from '../src/sources/pdf.ts';
 import { DatabaseMock } from '../tests/helpers/d1.mjs';
-import { PREVIEW_OWNER, PREVIEW_PDF_KEY, seedPreviewData } from './theme-preview-data.mjs';
+import { PREVIEW_AWAITING_PDF_VERSION_ID, PREVIEW_OWNER, PREVIEW_PDF_KEY, seedPreviewData } from './theme-preview-data.mjs';
 
 const root = resolve(fileURLToPath(new URL('../public/', import.meta.url)));
 const mime = { '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
@@ -15,9 +16,9 @@ const LAYOUTS = ['a', 'c', 'original'];
 // The preview session never expires (9999-12-31). A full visual capture can run for over an hour, and a session that
 // lapsed mid-run would send every later state to the sign-in screen.
 export const PREVIEW_SESSION_EXPIRES_AT = 253402300799;
-export const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'editor', 'slow', 'denied', 'blank', 'blank-editor', 'blank-viewer', 'first-run-places', 'save-error', 'fresh', 'many', 'float-covered', 'tags-full', 'invite-limit', 'sermon-docs-modal'];
+export const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'editor', 'slow', 'denied', 'blank', 'blank-editor', 'blank-viewer', 'first-run-places', 'save-error', 'fresh', 'many', 'float-covered', 'tags-full', 'invite-limit', 'sermon-docs-modal', 'sermon-docs-modal-editor'];
 /** These fixtures start from the seeded data on every page load, so a write captured at one width can be captured again at the next. */
-const RESETTING_FIXTURES = ['slow', 'fresh', 'editor', 'tags-full', 'proto-upload-failed'];
+const RESETTING_FIXTURES = ['slow', 'fresh', 'editor', 'tags-full', 'proto-upload-failed', 'sermon-docs-modal', 'sermon-docs-modal-editor'];
 /** The slow fixture holds every write for this long, so the pending state of a form can be captured. */
 export const SLOW_WRITE_MS = 3500;
 // A 1x1 sage PNG: the preview's one seeded location thumbnail (stretched by the covers).
@@ -106,6 +107,9 @@ export const PROTOTYPE_STATES = [
   'easy-add-gdoc-added',
   'easy-add-drive-picked',
   'sermon-docs-modal',
+  'sermon-docs-consent',
+  'sermon-docs-revoke',
+  'sermon-docs-add',
   'recent-panel-open',
   'sermon-detail-breadcrumb',
   'sermon-owner-tags',
@@ -228,16 +232,26 @@ const timer = setInterval(() => {
 setTimeout(() => clearInterval(timer), 30000);
 `;
   }
-  if (state === 'sermon-docs-modal') {
+  if (state === 'sermon-docs-modal' || state === 'sermon-docs-consent' || state === 'sermon-docs-revoke' || state === 'sermon-docs-add') {
+    const follow = {
+      'sermon-docs-consent': '[data-action="consent"]',
+      'sermon-docs-revoke': '[data-action="revoke"]',
+      'sermon-docs-add': '[data-action="open-add-pdf"]'
+    }[state];
     return `if (!location.hash.startsWith('#/sermons/')) location.hash = '#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001';
-let done = false;
+let opened = false;
 const timer = setInterval(() => {
-  if (done) return;
-  const btn = document.querySelector('[data-action="manage-docs"]');
-  if (!btn) return;
-  done = true;
+  if (!opened) {
+    const btn = document.querySelector('[data-action="manage-docs"]');
+    if (!btn) return;
+    opened = true;
+    btn.click();
+    ${follow ? '' : 'clearInterval(timer);'}
+  }${follow ? `
+  const next = document.querySelector(${JSON.stringify(`dialog[data-dialog="docs-privacy"][open] ${follow}`)});
+  if (!next) return;
   clearInterval(timer);
-  btn.click();
+  next.click();` : ''}
 }, 40);
 setTimeout(() => clearInterval(timer), 30000);
 `;
@@ -419,7 +433,13 @@ export async function createPreviewServer(options = {}) {
       async get(key) {
         const entry = objects.get(key);
         if (!entry) return null;
-        return { body: entry.bytes, size: entry.bytes.byteLength, httpMetadata: entry.httpMetadata };
+        return {
+          body: entry.bytes,
+          size: entry.bytes.byteLength,
+          httpMetadata: entry.httpMetadata,
+          text: async () => new TextDecoder().decode(entry.bytes),
+          arrayBuffer: async () => entry.bytes.slice().buffer
+        };
       },
       async put(key, value, opts = {}) {
         const bytes = value instanceof Uint8Array ? value : new Uint8Array(typeof value === 'string' ? Buffer.from(value) : await new Response(value).arrayBuffer());
@@ -431,13 +451,17 @@ export async function createPreviewServer(options = {}) {
 
   async function openFixture(store, layout) {
     const db = new DatabaseMock();
-    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store.startsWith('blank'), firstRunPlaces: store === 'first-run-places', many: store === 'many', lastWeekend: store === 'float-covered', tagsFull: store === 'tags-full', inviteLimit: store === 'invite-limit', trash: ['fresh', 'editor', 'save-error'].includes(store), role: ['viewer', 'editor'].includes(store) ? store : store === 'blank-editor' ? 'editor' : store === 'blank-viewer' ? 'viewer' : 'owner' });
+    const docsModal = store === 'sermon-docs-modal' || store === 'sermon-docs-modal-editor';
+    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store.startsWith('blank'), firstRunPlaces: store === 'first-run-places', many: store === 'many', lastWeekend: store === 'float-covered', tagsFull: store === 'tags-full', inviteLimit: store === 'invite-limit', docsModal, trash: ['fresh', 'editor', 'save-error'].includes(store), role: ['viewer', 'editor'].includes(store) ? store : store === 'blank-editor' || store === 'sermon-docs-modal-editor' ? 'editor' : store === 'blank-viewer' ? 'viewer' : 'owner' });
     const token = randomToken();
     db.execute('INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES (?,?,?)', [await sha256(token), PREVIEW_OWNER.id, PREVIEW_SESSION_EXPIRES_AT]);
     const bucket = memoryBucket();
     if (store !== 'empty' && store !== 'no-workspace') await seedThumbnail(db, bucket);
     if (db.query('SELECT 1 FROM sermon_versions WHERE r2_object_key = ?', [PREVIEW_PDF_KEY]).length) {
       await bucket.put(PREVIEW_PDF_KEY, PREVIEW_PDF, { httpMetadata: { contentType: 'application/pdf' } });
+    }
+    if (docsModal) {
+      await bucket.put(textKey('c1000000-0000-4000-8000-000000000001', PREVIEW_AWAITING_PDF_VERSION_ID), 'Grace upon grace: illustration notes on Psalm 119:105 and Matthew 14:22-33.', { httpMetadata: { contentType: 'text/plain; charset=utf-8' } });
     }
     return { db, bucket, token, keepSaved: false };
   }
@@ -463,7 +487,7 @@ export async function createPreviewServer(options = {}) {
     return promise;
   };
   const fixtureFor = (name, layout) => {
-    const store = ['empty', 'no-workspace', 'viewer', 'editor', 'slow', 'blank', 'blank-editor', 'blank-viewer', 'first-run-places', 'fresh', 'save-error', 'many', 'float-covered', 'tags-full', 'invite-limit', 'proto-upload-failed'].includes(name) ? name : defaultStore;
+    const store = ['empty', 'no-workspace', 'viewer', 'editor', 'slow', 'blank', 'blank-editor', 'blank-viewer', 'first-run-places', 'fresh', 'save-error', 'many', 'float-covered', 'tags-full', 'invite-limit', 'proto-upload-failed', 'sermon-docs-modal', 'sermon-docs-modal-editor'].includes(name) ? name : defaultStore;
     if (!stores.has(store)) stores.set(store, trackFixture(openFixture(store, layout)));
     return stores.get(store);
   };
@@ -550,7 +574,7 @@ export async function createPreviewServer(options = {}) {
       const fixtureName = requestedProto === 'easy-add-upload-failed' && baseFixture === 'default'
         ? 'proto-upload-failed'
         : baseFixture;
-      const activeProto = requestedProto ?? (fixtureName === 'sermon-docs-modal' ? 'sermon-docs-modal' : null);
+      const activeProto = requestedProto ?? (fixtureName === 'sermon-docs-modal' || fixtureName === 'sermon-docs-modal-editor' ? 'sermon-docs-modal' : null);
       if (incoming.method === 'GET' && url.pathname === '/' && RESETTING_FIXTURES.includes(fixtureName) && stores.has(fixtureName)) {
         const old = stores.get(fixtureName);
         stores.delete(fixtureName);

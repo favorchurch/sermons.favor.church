@@ -50,8 +50,12 @@ async function guardedUpload({ input, button, message, work }) {
   const problem = pdfProblem(file);
   mount(message, problem && notice(problem));
   if (problem) return;
+  const hadFocus = document.activeElement === button;
   button.setAttribute('disabled', '');
-  try { await work(file); } finally { button.removeAttribute('disabled'); }
+  try { await work(file, { hadFocus }); } finally {
+    button.removeAttribute('disabled');
+    if (hadFocus && button.isConnected !== false && (!document.activeElement || document.activeElement === document.body)) button.focus();
+  }
 }
 
 /** File picker + button. `send(file)` performs the upload and returns the API result. */
@@ -61,8 +65,8 @@ export function uploader({ label, buttonLabel, send, onDone, toast }) {
   const button = h('button', { type: 'button', class: 'btn', 'data-action': 'upload' }, buttonLabel);
   button.addEventListener('click', () => guardedUpload({
     input, button, message,
-    work: async file => {
-      try { toast(uploadResultText(await send(file))); await onDone(); }
+    work: async (file, info) => {
+      try { toast(uploadResultText(await send(file))); await onDone(info); }
       catch (error) { mount(message, notice(describeError(error))); }
     }
   }));
@@ -115,14 +119,15 @@ export function versionCard(version, { client, role, toast }, sermon, reload) {
     version.indexing_state === 'awaiting_consent' && !owner ? h('p', { class: 'hint' }, 'Waiting for an Owner to decide.') : null,
     isPdf && version.indexing_state === 'not_indexed' && canEdit(role)
       ? uploader({
-        label: `PDF file for ${version.label}`, buttonLabel: 'Upload PDF', toast, onDone: () => reload(),
+        label: `PDF file for ${version.label}`, buttonLabel: 'Upload PDF', toast,
+        onDone: ({ hadFocus } = {}) => reload(hadFocus ? { focusTarget: { versionId: version.id, action: 'download' } } : undefined),
         send: file => client.uploadPdf(sermon.id, version.id, file)
       }) : null);
 }
 
 export function addPdfForm({ client, sermon, toast, onCancel, onAdded }) {
   const pdf = field({
-    label: 'PDF file (up to 10 MB)', name: 'pdf', type: 'file', prompt: 'Choose a PDF',
+    label: 'PDF file', name: 'pdf', type: 'file', required: true, prompt: 'Choose a PDF',
     hint: 'PDF only, up to 10 MB.'
   });
   pdf.control.setAttribute('accept', 'application/pdf,.pdf');
@@ -139,7 +144,7 @@ export function addPdfForm({ client, sermon, toast, onCancel, onAdded }) {
   const formError = formErrorBox();
   const status = h('span', { class: 'form-status', role: 'status', 'data-form-status': '' });
   const cancel = h('button', { type: 'button', class: 'btn btn-quiet', 'data-action': 'cancel-add-pdf', onclick: () => onCancel() }, 'Cancel');
-  const submit = h('button', { type: 'submit', class: 'btn btn-primary', 'data-action': 'add-pdf' }, 'Add PDF version');
+  const submit = h('button', { type: 'submit', class: 'btn btn-primary', 'data-action': 'add-pdf' }, 'Add version');
   const form = h('form', { class: 'docs-add-form', novalidate: true },
     h('p', { class: 'dialog-intro' }, 'The new version stays out of search until its owner agrees.'),
     pdf.wrapper,
@@ -222,7 +227,7 @@ function restoreModalFocus(dialog, saved, fallbackSelector) {
   const card = saved?.versionId ? dialog.querySelector(`[data-version-id="${saved.versionId}"]`) : null;
   if (card && saved?.action) target = shown(card.querySelector(`[data-action="${saved.action}"]`));
   if (!target && card) target = [...card.querySelectorAll('.btn')].find(shown) || null;
-  if (!target && saved?.action) target = shown(dialog.querySelector(`[data-action="${saved.action}"]`));
+  if (!target && !saved?.versionId && saved?.action) target = shown(dialog.querySelector(`[data-action="${saved.action}"]`));
   if (!target && fallbackSelector) target = shown(dialog.querySelector(fallbackSelector));
   (target || dialog.querySelector(FOCUSABLE))?.focus();
 }
@@ -243,10 +248,10 @@ export function docsPrivacyDialog({ client, sermon: initialSermon, role, toast, 
   const titleNode = opened.dialog.querySelector('.dialog-head')?.querySelector('h2');
   const setTitle = text => { if (titleNode) titleNode.textContent = text; };
 
-  function renderList({ focusSelector = null } = {}) {
+  function renderList({ focusSelector = null, focusTarget = null } = {}) {
     mode = 'list';
     setTitle('Documents and privacy');
-    const saved = focusSelector ? null : captureModalFocus(opened.dialog);
+    const saved = focusTarget || (focusSelector ? null : captureModalFocus(opened.dialog));
     const versions = sermon.versions || [];
     const editable = canEdit(role);
     const addBtn = editable
@@ -294,7 +299,7 @@ export function docsPrivacyDialog({ client, sermon: initialSermon, role, toast, 
     add.focusTarget?.focus();
   }
 
-  async function reload({ forceList = false, keepNotice = false, focusSelector = null } = {}) {
+  async function reload({ forceList = false, keepNotice = false, focusSelector = null, focusTarget = null } = {}) {
     const mine = ++generation;
     refreshError = '';
     if (!keepNotice) partialNotice = '';
@@ -304,12 +309,12 @@ export function docsPrivacyDialog({ client, sermon: initialSermon, role, toast, 
       sermon = fresh;
       await onChanged?.(fresh);
       if (opened.dialog.open && (forceList || mode === 'list')) {
-        renderList({ focusSelector });
+        renderList({ focusSelector, focusTarget });
       }
     } catch (error) {
       if (mine !== generation) return;
       refreshError = `Versions could not be reloaded. ${describeError(error)}`;
-      if (opened.dialog.open && (forceList || mode === 'list')) renderList({ focusSelector });
+      if (opened.dialog.open && (forceList || mode === 'list')) renderList({ focusSelector, focusTarget });
     }
   }
 

@@ -1448,15 +1448,22 @@ test('docs: upload a PDF, then an Owner consents and it becomes searchable, then
     await settle();
     assert.match(textOf(card), /not a PDF/);
     assert.ok(!editor.calls.some(c => c.startsWith('POST') && c.endsWith('/pdf')), 'nothing uploaded yet');
-    // A real upload: held privately, awaiting an Owner.
+    // A real upload: held privately, awaiting an Owner (simulate real-browser focus loss when disabling the button).
     one(card, e => e.tag === 'input').files = [pdfFile('Grace upon grace as John 3:16 says')];
     const uploadBtn = byAction(card, 'upload')[0];
+    const origUploadSetAttr = uploadBtn.setAttribute.bind(uploadBtn);
+    uploadBtn.setAttribute = (k, v) => {
+      origUploadSetAttr(k, v);
+      if (k === 'disabled' && editor.document.activeElement === uploadBtn) editor.document.activeElement = editor.document.body;
+    };
     uploadBtn.focus();
     uploadBtn.dispatch('click');
     await until(() => versionState(f) === 'awaiting_consent', 'uploaded');
     await until(() => /Awaiting owner consent/.test(textOf(versionCard(modal, 'Printed notes'))), 'modal status shown');
-    // Focus stays inside the modal on the refreshed card's Download button (not dropped to body).
+    // Focus stays inside the modal on the refreshed card's Download button (not dropped to body or Done).
+    assert.equal(editor.document.activeElement.closest('[data-dialog="docs-privacy"]'), modal);
     assert.equal(editor.document.activeElement.getAttribute('data-action'), 'download');
+    assert.equal(editor.document.activeElement.closest('[data-version-id]')?.getAttribute('data-version-id'), PDF_VERSION);
     assert.equal(editor.document.activeElement.isConnected, true);
     // The sermon detail behind the modal also refreshed to show the new status.
     await until(() => /Awaiting owner consent/.test(textOf(versionCard(editor.root, 'Printed notes'))), 'sermon detail behind modal refreshed');
@@ -1473,9 +1480,11 @@ test('docs: upload a PDF, then an Owner consents and it becomes searchable, then
     assert.ok(noDialog(editor));
     assert.equal(editor.document.activeElement.getAttribute('data-action'), 'manage-docs');
 
-    // Owner opens the modal and consents through a confirmation.
+    // Owner opens the modal and consents through a confirmation (a second version is also revocable).
+    f.db.execute("UPDATE sermon_versions SET indexing_state='indexed' WHERE id=?", [ids.version1]);
     const owner = await mountApp(f, 'owner', { hash: sermonHash });
     const { modal: ownerModal } = await openDocsFromSermon(owner);
+    assert.equal(byAction(ownerModal, 'revoke').length, 2, 'two versions are revocable');
     const consentBtn = byAction(versionCard(ownerModal, 'Printed notes'), 'consent')[0];
     consentBtn.focus();
     consentBtn.dispatch('click');
@@ -1487,12 +1496,14 @@ test('docs: upload a PDF, then an Owner consents and it becomes searchable, then
     await until(() => versionState(f) === 'indexed' && all(owner.document.body, e => e.tag === 'dialog' && e.open).length === 1, 'indexed and confirm closed');
     await until(() => /Searchable by everyone/.test(textOf(versionCard(ownerModal, 'Printed notes'))), 'modal status updated');
     await until(() => /Indexed/.test(textOf(versionCard(owner.root, 'Printed notes'))), 'sermon detail behind modal updated');
-    // After consent replaces the card, focus stays inside the modal (never falls back to body).
-    assert.notEqual(owner.document.activeElement, owner.document.body);
+    // After consent replaces the card, focus stays inside the modal on the same card's Download button.
+    assert.equal(owner.document.activeElement.closest('[data-dialog="docs-privacy"]'), ownerModal);
+    assert.equal(owner.document.activeElement.getAttribute('data-action'), 'download');
+    assert.equal(owner.document.activeElement.closest('[data-version-id]')?.getAttribute('data-version-id'), PDF_VERSION);
     assert.equal(owner.document.activeElement.isConnected, true);
     const found = await f.call('GET', f.w('/search?q=' + encodeURIComponent('grace upon grace')), 'viewer');
     assert.equal(found.json.notesMatches.length, 1);
-    // The Owner can revoke, after a clear warning.
+    // The Owner can revoke, after a clear warning (even when another revocable version exists, focus falls back to Done, not the other card's Revoke).
     const revokeBtn = byAction(versionCard(ownerModal, 'Printed notes'), 'revoke')[0];
     revokeBtn.focus();
     revokeBtn.dispatch('click');
@@ -1504,7 +1515,8 @@ test('docs: upload a PDF, then an Owner consents and it becomes searchable, then
     await until(() => versionState(f) === 'revoked' && all(owner.document.body, e => e.tag === 'dialog' && e.open).length === 1, 'revoked and confirm closed');
     await until(() => /Access revoked/.test(textOf(versionCard(ownerModal, 'Printed notes'))), 'status shows revoked');
     await until(() => /Access revoked/.test(textOf(versionCard(owner.root, 'Printed notes'))), 'sermon detail shows revoked');
-    assert.notEqual(owner.document.activeElement, owner.document.body);
+    assert.equal(owner.document.activeElement.closest('[data-dialog="docs-privacy"]'), ownerModal);
+    assert.equal(owner.document.activeElement.getAttribute('data-action'), 'done', 'focus falls back to Done when card actions are exhausted, never to another card Revoke');
     assert.equal(owner.document.activeElement.isConnected, true);
     const revoked = versionCard(ownerModal, 'Printed notes');
     assert.equal(byAction(revoked, 'download').length + byAction(revoked, 'consent').length + byAction(revoked, 'revoke').length, 0, 'revoked is final');
@@ -1546,6 +1558,9 @@ test('docs: add a PDF version in one step from the modal, and the server refuses
     openAdd.dispatch('click');
     await until(() => byAction(modal, 'add-pdf').length === 1, 'add form');
     const pdfInput = one(modal, e => e.getAttribute('type') === 'file' && e.getAttribute('name') === 'pdf');
+    const pdfLabel = one(modal, e => e.tag === 'label' && e.getAttribute('for') === pdfInput.getAttribute('id'));
+    assert.equal(textOf(pdfLabel), 'PDF file *', 'size limit is not duplicated in the PDF field label');
+    assert.match(textOf(modal), /PDF only, up to 10 MB\./);
     assert.equal(dom.document.activeElement, pdfInput, 'focus moves to file input in Add PDF form');
     // Submitting with no file marks pdf invalid; picking a valid PDF clears aria-invalid and shows the chip.
     one(modal, e => e.tag === 'form').dispatch('submit');
@@ -1689,12 +1704,20 @@ test('docs: uploader error notice, modal reload failure with retry, and stale re
     const dom = await mountApp(f, 'editor', { hash: sermonHash, api });
     const { modal } = await openDocsFromSermon(dom);
 
-    // Uploader failure shows inline error and re-enables upload button.
+    // Uploader failure shows inline error, re-enables upload button, and restores focus if disabling dropped activeElement to body.
     const card = versionCard(modal, 'Printed notes');
     one(card, e => e.tag === 'input').files = [pdfFile('Text')];
-    byAction(card, 'upload')[0].dispatch('click');
+    const failUploadBtn = byAction(card, 'upload')[0];
+    const origSetAttr = failUploadBtn.setAttribute.bind(failUploadBtn);
+    failUploadBtn.setAttribute = (k, v) => {
+      origSetAttr(k, v);
+      if (k === 'disabled' && dom.document.activeElement === failUploadBtn) dom.document.activeElement = dom.document.body;
+    };
+    failUploadBtn.focus();
+    failUploadBtn.dispatch('click');
     await until(() => /Something went wrong/.test(textOf(versionCard(modal, 'Printed notes'))), 'upload error shown');
     assert.equal(byAction(versionCard(modal, 'Printed notes'), 'upload')[0].hasAttribute('disabled'), false);
+    assert.equal(dom.document.activeElement, failUploadBtn, 'focus returns to Upload PDF after error when disabling dropped it to body');
 
     // Reload failure shows alert with retry-docs; clicking retry-docs recovers.
     failUpload = false;

@@ -177,7 +177,7 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .event-list { display: grid; gap: 10px; }
 .event-item { display: grid; gap: 3px; padding: 10px 12px; background: #fff; border: 1px solid #e1e9e0; border-radius: 10px; justify-items: start; }
 .event-item a { font-weight: 700; overflow-wrap: anywhere; display: inline-block; min-height: 24px; }
-.version-card a { display: inline-block; min-height: 24px; }
+.version-card a:not(.btn) { display: inline-block; min-height: 24px; }
 .event-detail { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
 .undated-block { grid-column: 1 / -1; display: grid; gap: 16px; padding-top: 6px; border-top: 1px solid var(--line); }
 .undated-block h4 { font-size: 14px; margin-bottom: 8px; }
@@ -215,7 +215,7 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .detail-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 28px; margin-top: 26px; }
 .detail-main, .detail-side { display: grid; gap: 28px; align-content: start; min-width: 0; }
 .detail h2 { font-size: 17px; margin-bottom: 10px; }
-.count { color: var(--muted); font-weight: 500; }
+.count { color: var(--theme-muted, var(--muted)); font-weight: 500; font-variant-numeric: tabular-nums; }
 .description { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 68ch; }
 .timeline { display: grid; gap: 0; border-left: 2px solid #cfe0cf; margin-left: 6px; }
 .timeline-item { padding: 0 0 18px 18px; position: relative; }
@@ -596,8 +596,9 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 .upload-card, .uploader, .add-pdf { display: grid; gap: 10px; justify-items: start; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
 .uploader { display: grid; gap: 10px; justify-items: start; width: 100%; padding: 6px 0 0; border: 0; background: transparent; }
 .uploader .file-picker, .uploader .upload-message { width: 100%; }
-.docs-modal { display: grid; gap: 14px; }
-.dialog-intro { font-size: 14px; color: var(--theme-muted, var(--muted)); }
+.docs-modal { display: grid; gap: 14px; min-width: 0; }
+.docs-modal > * { min-width: 0; }
+.dialog-intro { font-size: 14px; color: var(--theme-muted, var(--muted)); overflow-wrap: anywhere; }
 .section-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .dialog .versions { display: grid; gap: 10px; }
 .dialog .version-card { gap: 8px; }
@@ -606,8 +607,10 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
 .version-note { font-size: 13.5px; overflow-wrap: anywhere; }
 .version-note.bad { color: var(--danger); font-weight: 600; }
 .version-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.dialog .btn { min-height: 44px; }
 .dialog .btn-sm { min-height: 44px; padding: 0 12px; font-size: 13px; }
 .docs-modal .form-error { margin: 0; }
+.docs-modal .inline-error { overflow-wrap: anywhere; }
 @media (max-width: 650px) {
   .dialog .version-actions .btn,
   .dialog .uploader .btn[data-action="upload"] { flex: 1 1 auto; width: 100%; justify-content: center; }

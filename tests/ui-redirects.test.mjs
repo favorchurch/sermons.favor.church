@@ -12,7 +12,7 @@ import { FakeDocument, FakeElement, all, one, textOf } from './helpers/fake-dom.
 const root = new URL('../', import.meta.url).pathname;
 const J = path => `${root}public/assets/js/${path}`;
 const { createApp } = await import(J('app.js'));
-const { createApi } = await import(J('api.js'));
+const { createApi, ApiError: ClientApiError } = await import(J('api.js'));
 
 let inFlight = 0;
 
@@ -296,13 +296,12 @@ test('no file in public/ builds a settings/docs link, and #/settings/docs redire
   // Transient 503 during #/settings/docs lookup shows errorState with Try again and recovers on click.
   const baseApi = realApi(f, 'owner');
   let failOnce = true;
-  let holdResolve = null;
   const retryApi = {
     ...baseApi,
     get: path => {
-      if (path.endsWith(`/sermons/${ids.sermon1}`)) {
-        if (failOnce) { failOnce = false; return Promise.reject({ status: 503, code: 'unavailable' }); }
-        if (holdResolve) return new Promise(resolve => { const done = holdResolve; holdResolve = () => resolve(baseApi.get(path)); done(); });
+      if (path.endsWith(`/sermons/${ids.sermon1}`) && failOnce) {
+        failOnce = false;
+        return Promise.reject(new ClientApiError(503, 'unavailable'));
       }
       return baseApi.get(path);
     }
@@ -313,6 +312,16 @@ test('no file in public/ builds a settings/docs link, and #/settings/docs redire
   one(retried.root, e => e.tag === 'button' && /Try again/.test(textOf(e))).dispatch('click');
   await until(() => retried.hash() === `#/sermons/${ids.sermon1}`, 'recovered on Try again');
   await until(() => all(retried.document.body, e => e.tag === 'dialog' && e.open && e.getAttribute('data-dialog') === 'docs-privacy').length === 1, 'modal opened after retry');
+
+  // 403 during #/settings/docs lookup redirects to #/library.
+  const forbiddenApi = {
+    ...baseApi,
+    get: path => (path.endsWith(`/sermons/${ids.sermon1}`) ? Promise.reject(new ClientApiError(403, 'forbidden')) : baseApi.get(path))
+  };
+  const denied = await mountApp(f, 'owner', { hash: `#/settings/docs?sermon=${ids.sermon1}`, api: forbiddenApi });
+  await until(() => denied.hash() === '#/library', '403 sermon lookup -> library');
+  assert.deepEqual(denied.redirected, ['#/library']);
+  assert.deepEqual(denied.pushed, []);
 
   // Navigating away before held lookup settles cancels the redirect and modal open.
   let releasePending = null;
