@@ -461,7 +461,7 @@ body:has(.filter-sheet[open]) { overflow: hidden; }
 .location-mini-lg .cover-art { zoom: .36; }
 .location-mini .cover-edge { width: 3px; }
 .location-mini > svg { position: relative; z-index: 1; }
-.location-quick-row, .history-quick-row { grid-template-columns: 43px minmax(0, 1fr) auto auto auto; gap: 12px; align-items: center; }
+.location-quick-row { grid-template-columns: 43px minmax(0, 1fr) auto auto auto; gap: 12px; align-items: center; }
 .row-metric { text-align: right; font-size: 12.5px; color: var(--muted); min-width: 58px; font-variant-numeric: tabular-nums; }
 .row-metric strong { display: block; font-size: 14px; color: var(--ink); }
 .clickable-row { cursor: pointer; }
@@ -698,9 +698,8 @@ mark { background: #f6e3a1; color: var(--ink); border-radius: 3px; padding: 0 2p
   .locations-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .location-cover { height: 118px; padding: 11px; }
   .location-cover-place { font-size: 13px; }
-  .location-quick-row, .history-quick-row { grid-template-columns: 43px minmax(0, 1fr) auto auto; gap: 10px; }
+  .location-quick-row { grid-template-columns: 43px minmax(0, 1fr) auto auto; gap: 10px; }
   /* "Sermon PDF notes" is longer than the old chip: let it wrap in two short lines so the title keeps its room. */
-  .history-quick-row .notes-badge { white-space: normal; max-width: 7em; line-height: 1.2; }
   .location-quick-row .row-metric:first-of-type { display: none; }
   .dialog { width: calc(100vw - 16px); max-width: none; border-radius: 14px; --dialog-pad: 18px; }
   .num { text-align: left; }
@@ -1145,3 +1144,180 @@ html .dialog .notes-pending-item .pill-bad { color: var(--danger); }
 .more-details-toggle::after { content: '▸'; font-size: 14px; color: var(--muted); transition: transform .15s ease; }
 .more-details[open] .more-details-toggle::after { transform: rotate(90deg); }
 .more-details-body { display: grid; gap: 12px; padding: 0 12px 12px; }
+
+/* ---------- Location history (Library place page): compact rows, the count pill, six sorts, phone header ----------
+   DESIGN.md rules 36 to 40, built from the Gold Stamped reference docs/prototypes/compact-history (r1, compact-history.css).
+   Every rule is scoped to the place page and applies in all three layouts, so it lives here and not in a layout theme
+   (themes/*.css hold only html[data-layout] rules, token colours and 13px-and-up text). Those themes load after this file,
+   so the scope "html body .location-history.browse-page" is written to outrank their "html[data-layout] .x" rules without
+   !important. Colours, radii and type are the shipped tokens: the two fallbacks repeat values above for the Original layout,
+   which lacks those variables. */
+html body .location-history.browse-page {
+  --ch-card-radius: 14px;
+  --ch-control-radius: 9px;
+  --ch-rule: var(--browse-rule-soft, #edf2ed);
+  --ch-tint: var(--theme-rail, #f6f8f4);
+  --ch-pill-edge: var(--browse-accent-border, #d3e2d2);
+}
+html[data-layout="a"] .location-history,
+html[data-layout="c"] .location-history { --ch-card-radius: 10px; --ch-control-radius: 6px; }
+
+/* ---------- Heading row: the title, the count, and on phones the view switch ---------- */
+html body .location-history.browse-page .ch-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 6px; }
+html body .location-history.browse-page .ch-head-left { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; min-width: 0; }
+html body .location-history.browse-page .ch-head .section-heading { margin: 0; }
+html body .location-history.browse-page .ch-count { margin: 0; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+html body .location-history.browse-page .ch-head-right { flex: none; }
+html body .location-history.browse-page .ch-head-right:empty { display: none; }
+html body .location-history.browse-page .filter-right:empty { display: none; }
+html body .location-history.browse-page .filter-selects .select { width: auto; min-width: 216px; }
+/* The sort select, in the toolbar and in the phone sheet, draws its own arrow. A native Safari select ignores min-height and
+   renders 22 to 25 px, so without this it misses the 42 px (Original) and 44 px (layouts A and C, the sheet) the shared rules give it. */
+html body .location-history.browse-page #history-sort { appearance: none; -webkit-appearance: none; padding-right: 34px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+
+/* ---------- Quick rows: one paper card, hairline rules, no gaps ---------- */
+html body .location-history.browse-page .ch-rows { background: var(--paper); border: 1px solid var(--line); border-radius: var(--ch-card-radius); overflow: hidden; }
+html body .location-history.browse-page .ch-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; border-top: 1px solid var(--ch-rule); }
+html body .location-history.browse-page .ch-row:first-child { border-top: 0; }
+html body .location-history.browse-page .ch-row[data-open="true"] { background: var(--ch-tint); }
+
+html body .location-history.browse-page .ch-row-link { display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 10px; row-gap: 1px; align-content: center; align-items: center; min-height: 58px; padding: 9px 2px 9px 12px; color: var(--ink); text-decoration: none; }
+html body .location-history.browse-page .ch-row-link:hover { background: var(--ch-tint); }
+html body .location-history.browse-page .ch-row-link:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; border-radius: 6px; }
+html body .location-history.browse-page .ch-art { grid-column: 1; grid-row: 1 / span 2; align-self: start; width: 36px; height: 38px; border-radius: 6px; }
+html body .location-history.browse-page .ch-art .cover-art { zoom: .22; }
+html body .location-history.browse-page .ch-title { grid-column: 2; font-size: 14.5px; line-height: 1.3; overflow-wrap: anywhere; }
+html body .location-history.browse-page .ch-title strong { font-weight: 650; }
+html body .location-history.browse-page .ch-title .pill { margin-left: 6px; vertical-align: 1px; }
+html body .location-history.browse-page .ch-meta { grid-column: 2; font-size: 12.5px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+html body .location-history.browse-page .ch-date:not(:last-child)::after { content: '·'; margin: 0 6px; color: var(--muted); font-weight: 400; }
+html body .location-history.browse-page .ch-date { color: var(--ink); font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
+html body .location-history.browse-page .ch-date-none { color: var(--muted); font-weight: 400; }
+html body .location-history.browse-page .ch-ref { white-space: nowrap; }
+html body .location-history.browse-page .ch-gap { word-spacing: 5px; }
+html body .location-history.browse-page .ch-notes-note { margin: 8px 0 0; max-width: 46ch; font-size: 12px; line-height: 1.4; color: var(--muted); }
+html body .location-history.browse-page .ch-sort-short { display: none; }
+html body .location-history.browse-page .ch-sort-dot { flex: none; width: 8px; height: 8px; border-radius: 999px; background: var(--accent); }
+html body .location-history.browse-page .archived-switch input, html body .location-history.browse-page .filter-sheet .archived-switch input { accent-color: var(--accent); }
+html body .location-history.browse-page .ch-notes { display: inline; font-size: 12.5px; font-weight: 600; white-space: nowrap; color: var(--accent-strong); }
+html body .location-history.browse-page .ch-notes .ic { vertical-align: -2px; margin-right: 3px; }
+
+/* The count is the way into the dates. The touch area is 44 px or more; the pill inside is the visible part. */
+html body .location-history.browse-page .ch-toggle { appearance: none; -webkit-appearance: none; display: inline-flex; align-items: center; justify-content: flex-end; min-width: 54px; min-height: 44px; margin: 0; padding: 0 8px 0 4px; border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
+html body .location-history.browse-page .ch-toggle-row { grid-column: 2; align-self: stretch; }
+html body .location-history.browse-page .ch-pill { display: inline-flex; align-items: center; gap: 2px; height: 28px; padding: 0 6px 0 9px; border: 1px solid transparent; border-radius: 999px; font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+html body .location-history.browse-page .ch-toggle[data-many] .ch-pill { background: var(--accent-soft); border-color: var(--ch-pill-edge); color: var(--accent-strong); }
+html body .location-history.browse-page .ch-toggle:hover .ch-pill { border-color: var(--accent); color: var(--accent-strong); }
+html body .location-history.browse-page .ch-toggle:active .ch-pill { background: var(--accent-soft); }
+html body .location-history.browse-page .ch-toggle:focus-visible { outline: none; }
+html body .location-history.browse-page .ch-toggle:focus-visible .ch-pill { outline: 3px solid var(--focus); outline-offset: 2px; }
+html body .location-history.browse-page .ch-toggle[aria-expanded="true"] .ic,
+html body .location-history.browse-page .ch-earlier[aria-expanded="true"] .ic { transform: rotate(180deg); }
+html body .location-history.browse-page .ch-count-none { grid-column: 2; min-width: 12px; }
+
+/* The dates, opened in place. They line up under the title. */
+html body .location-history.browse-page .ch-history { font-size: 13px; line-height: 1.45; }
+html body .location-history.browse-page .ch-row > .ch-history { grid-column: 1 / -1; padding: 0 12px 12px 58px; }
+html body .location-history.browse-page .ch-history:focus { outline: none; }
+html body .location-history.browse-page .ch-history .dates-stack.occasions { column-gap: 16px; row-gap: 5px; }
+html body .location-history.browse-page .ch-history .date-entry { color: var(--ink); font-variant-numeric: tabular-nums; }
+html body .location-history.browse-page .ch-history .version-entry { color: var(--muted); }
+html body .location-history.browse-page .ch-more-dates { margin: 6px 0 0 -10px; }
+
+/* ---------- Table: sortable headings, latest date first ---------- */
+html body .location-history.browse-page .ch-th-sort { appearance: none; -webkit-appearance: none; display: inline-flex; align-items: center; gap: 4px; margin: -6px -6px; padding: 6px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; font-weight: inherit; letter-spacing: inherit; text-transform: inherit; text-align: left; cursor: pointer; }
+html body .location-history.browse-page .ch-th-sort .ic { flex: none; opacity: .6; }
+html body .location-history.browse-page .ch-th-sort:hover { color: var(--accent-strong); }
+html body .location-history.browse-page th[aria-sort] .ch-th-sort { color: var(--accent-strong); }
+html body .location-history.browse-page th[aria-sort] .ch-th-sort .ic { opacity: 1; }
+html body .location-history.browse-page .ch-table th.num, html body .location-history.browse-page .ch-table td.num { white-space: nowrap; }
+html body .location-history.browse-page .ch-earlier { appearance: none; -webkit-appearance: none; display: inline-flex; align-items: center; gap: 2px; min-height: 28px; margin: 2px 0 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--accent-strong); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+html body .location-history.browse-page .ch-earlier:hover { text-decoration: underline; }
+html body .location-history.browse-page .ch-earlier-list { margin-top: 2px; }
+html body .location-history.browse-page .ch-earlier-list:focus { outline: none; }
+html body .location-history.browse-page .ch-earlier-list .ch-more-dates { margin-left: -10px; }
+
+/* ---------- Covers: the same count control at the foot of each card ---------- */
+html body .location-history.browse-page .ch-cards { align-items: start; }
+html body .location-history.browse-page .ch-card-notes .ch-notes { font-size: 12.5px; }
+html body .location-history.browse-page .ch-card-flags { margin-top: 2px; }
+html body .location-history.browse-page .ch-card-foot { position: relative; z-index: 3; display: flex; margin-top: 2px; }
+html body .location-history.browse-page .ch-toggle-card { justify-content: flex-start; min-width: 0; padding: 0; }
+html body .location-history.browse-page .ch-card-history { position: relative; z-index: 3; padding: 0 0 2px; font-size: 12.5px; }
+html body .location-history.browse-page .ch-card-history .dates-stack.occasions { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
+html body .location-history.browse-page .ch-card-history .occasion { display: grid; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html body .location-history.browse-page .ch-toggle .ic, html body .location-history.browse-page .ch-earlier .ic { transition: transform .15s ease; }
+  html body .location-history.browse-page .ch-row-link, html body .location-history.browse-page .ch-pill { transition: background-color .15s ease, border-color .15s ease; }
+}
+
+/* ---------- Wider than a phone: the date and the notes get their own columns ---------- */
+@media (min-width: 641px) {
+  html body .location-history.browse-page .ch-row-link { grid-template-columns: 36px minmax(0, 1fr) 124px 96px; column-gap: 14px; padding: 9px 4px 9px 14px; }
+  html body .location-history.browse-page .ch-meta { display: contents; }
+  html body .location-history.browse-page .ch-gap { display: none; }
+  html body .location-history.browse-page .ch-date:not(:last-child)::after { content: none; }
+  html body .location-history.browse-page .ch-title { grid-row: 1; }
+  html body .location-history.browse-page .ch-row-link[data-solo] .ch-title { grid-row: 1 / span 2; }
+  html body .location-history.browse-page .ch-scripture { grid-column: 2; grid-row: 2; font-size: 12.5px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+  html body .location-history.browse-page .ch-date { grid-column: 3; grid-row: 1 / span 2; align-self: center; font-size: 13px; font-variant-numeric: tabular-nums; }
+  html body .location-history.browse-page .ch-notes { grid-column: 4; grid-row: 1 / span 2; align-self: center; }
+  html body .location-history.browse-page .ch-toggle-row { min-width: 106px; padding-right: 12px; }
+  html body .location-history.browse-page .ch-row > .ch-history { padding-left: 64px; }
+}
+
+/* ---------- Tablets: the toolbar stays on one row ---------- */
+@media (min-width: 641px) and (max-width: 960px) {
+  html body .location-history.browse-page .filter-bar { flex-wrap: nowrap; }
+  html body .location-history.browse-page .filter-left { flex: 1 1 0; min-width: 120px; }
+  html body .location-history.browse-page .filter-search { flex: 1 1 0; width: auto; min-width: 0; max-width: none; }
+  html body .location-history.browse-page .filter-right { flex: none; flex-wrap: nowrap; }
+  html body .location-history.browse-page .filter-selects .select { min-width: 0; width: 188px; }
+}
+
+/* ---------- Phones, and any short screen such as a phone on its side: the header gives its height to the list ---------- */
+@media (max-width: 640px), (max-height: 520px) {
+  /* The location header keeps its card and art, on one line. Both actions become 44 px icon buttons. */
+  html body .location-history.browse-page .location-hero { flex-wrap: nowrap; gap: 10px; margin-bottom: 10px; padding: 10px 12px; }
+  html body .location-history.browse-page .location-hero .location-mini-lg { width: 44px; height: 44px; }
+  html body .location-history.browse-page .location-hero .location-mini-lg .cover-art { zoom: .26; }
+  html body .location-history.browse-page .location-hero .location-mini-lg > svg { width: 20px; height: 20px; }
+  html body .location-history.browse-page .location-hero-info { flex: 1 1 0; gap: 0; }
+  html body .location-history.browse-page .location-hero .page-title { font-size: 19px; line-height: 1.2; letter-spacing: -.015em; overflow-wrap: anywhere; }
+  html body .location-history.browse-page .location-hero .page-summary { font-size: 13px; line-height: 1.35; }
+  html body .location-history.browse-page .page-head-actions { flex: none; flex-wrap: nowrap; gap: 8px; }
+  html body .location-history.browse-page .page-head-actions .btn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; }
+  html body .location-history.browse-page .page-head-actions .btn-label { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  html body .location-history.browse-page .page-head-actions .pill { white-space: nowrap; }
+  html body .location-history.browse-page .location-hero:has(.page-head-actions > .pill) { flex-wrap: wrap; }
+  html body .location-history.browse-page .location-hero .page-head-actions:has(> .pill) { flex: 1 1 100%; }
+
+  /* The three totals stay, on one line. */
+  html body .location-history.browse-page .stats-strip { gap: 6px 20px; margin: 0 0 10px; padding: 0 2px; }
+  html body .location-history.browse-page .stat-item strong { font-size: 15px; line-height: 1.25; }
+  html body .location-history.browse-page .stat-item span { display: block; font-size: 11px; line-height: 1.3; letter-spacing: .4px; }
+}
+
+/* ---------- Phones (640 px and narrower) ---------- */
+@media (max-width: 640px) {
+  html body .location-history.browse-page .ch-head { min-height: 44px; margin-bottom: 8px; }
+  html body .location-history.browse-page .filter-bar { flex-wrap: nowrap; margin: 0 0 8px; padding: 0; border-top: 0; }
+  html body .location-history.browse-page .filter-left { flex: 1 1 auto; flex-wrap: nowrap; width: 100%; }
+  html body .location-history.browse-page .filter-search { flex: 1 1 0; min-width: 116px; max-width: none; }
+  html body .location-history.browse-page .filter-search .input { padding-left: 34px; padding-right: 8px; font-size: 14px; }
+  html body .location-history.browse-page .ch-sort-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  html body .location-history.browse-page .ch-sort-btn { flex: 0 1 auto; min-width: 0; gap: 6px; min-height: 44px; padding: 0 10px; border-color: var(--control-edge); border-radius: var(--ch-control-radius); background: var(--paper); color: var(--ink); font-size: 14px; font-weight: 600; white-space: nowrap; }
+
+  html body .location-history.browse-page .ch-here { display: none; }
+  html body .location-history.browse-page .ch-count[data-idle] { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  html body .location-history.browse-page .ch-more-dates { min-height: 44px; }
+  html body .location-history.browse-page .ch-earlier { min-height: 44px; margin: -6px 0 -8px; }
+  html body .location-history.browse-page .ch-earlier-list { margin-top: 6px; }
+}
+
+/* ---------- Very narrow phones: the sort button uses its shortest words ---------- */
+@media (max-width: 360px) {
+  html body .location-history.browse-page .ch-sort-long { display: none; }
+  html body .location-history.browse-page .ch-sort-short { display: inline; }
+}

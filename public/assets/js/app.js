@@ -11,7 +11,7 @@ import {
 import { createPrefs } from './prefs.js';
 import { plural } from './format.js';
 import { summarise } from './library-model.js';
-import { DEFAULT_LOCATION_SORT, NO_FILTERS, NO_LOCATION_ID, emptyFallback, fallbackLocation } from './locations-model.js';
+import { DEFAULT_HISTORY_SORT, DEFAULT_LOCATION_SORT, HISTORY_SORT_KEYS, NO_FILTERS, NO_LOCATION_ID, emptyFallback, fallbackLocation } from './locations-model.js';
 import { mostRecentSunday } from './add-preaching-model.js';
 import { header, workspaceBar } from './views/shell.js';
 import { hideTip } from './tooltip.js';
@@ -40,7 +40,7 @@ import {
 // Pages whose heading stays on screen while their data loads.
 const LOADING_TITLES = { library: 'Library', 'all-sermons': 'All Sermons', 'locations-complete': 'Locations to complete' };
 
-export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, replaceHash = setHash, redirect = replaceHash, today, navigate, initialLayout, scrollToTop, firstRunStorage = null, prefs = createPrefs({ api }), features = null }) {
+export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash, setHash, replaceHash = setHash, redirect = replaceHash, today, navigate, initialLayout, scrollToTop, readScroll = () => 0, scrollTo = y => { if (!y) scrollToTop?.(); }, firstRunStorage = null, prefs = createPrefs({ api }), features = null }) {
   const savedLayout = prefs.get('layout');
   const bootLayout = isLayout(savedLayout) ? savedLayout : isLayout(initialLayout) ? initialLayout : readLayoutCookie();
   const state = {
@@ -50,6 +50,8 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     features: features || (typeof window !== 'undefined' && window.__SB_FEATURES__) || null,
     locationQuery: '', locationSort: DEFAULT_LOCATION_SORT, locationFilters: { ...NO_FILTERS }, manageLocationQuery: '',
     locationView: 'covers', historyView: 'table', historyQueries: {},
+    // A place page's sort (saved, see loadViewPrefs), its open histories per place and the scroll to return to from a sermon (not saved).
+    historySort: DEFAULT_HISTORY_SORT, historyOpen: {}, historyReturn: null,
     query: '', archive: 'active', sort: 'recent', series: 'all', error: null,
     // All Sermons: the saved view, sort and grouping (see loadViewPrefs), and the tags being filtered on (not saved, like Include archived).
     allSermons: { view: 'list', ...DEFAULT_SORT, grouping: 'default', tags: [], q: '' },
@@ -59,6 +61,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   const loadViewPrefs = () => {
     state.locationView = prefs.get('locationView') ?? 'covers';
     state.historyView = prefs.get('historyView') ?? 'table';
+    state.historySort = prefs.get('historySort') ?? DEFAULT_HISTORY_SORT;
     state.archive = prefs.get('archive') ?? 'active';
     state.sort = prefs.get('sort') ?? 'recent';
     state.series = prefs.get('series') ?? 'all';
@@ -77,6 +80,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   let allSermonsAddress = null; // the All Sermons address whose choices (view, sort, group, tags) the page already took in
   let placeLookup = null; // { id, phase } for a place page whose place is not in the loaded list (merged away, new, or gone)
   let lastSignature = null;
+  let lastRoute = null; // the route last drawn, so a place page knows it is being returned to from one of its sermons
   let headerSignature = null;
   let needsFocus = false;
   let toastTimer = null;
@@ -279,14 +283,25 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     if (!['covers', 'rows', 'table'].includes(next)) return;
     state.historyView = next;
     prefs.set({ historyView: next });
+    // An address that names the view (#/library/places/<id>?view=rows) follows the switch, so a reload keeps it.
+    const route = currentRoute();
+    if (route.name === 'location' && route.view) replaceHash(hrefFor({ name: 'location', id: route.id, view: next }));
     render();
+  }
+
+  /** The place page's sort: the page redraws its own results, so this only keeps and saves the choice. */
+  function setHistorySort(next) {
+    if (!HISTORY_SORT_KEYS.includes(next) || next === state.historySort) return;
+    state.historySort = next;
+    prefs.set({ historySort: next });
   }
 
   function resetViews() {
     state.locationView = 'covers';
     state.historyView = 'table';
+    state.historySort = DEFAULT_HISTORY_SORT;
     state.allSermons = { ...state.allSermons, view: 'list', ...DEFAULT_SORT, grouping: 'default' };
-    prefs.set({ locationView: 'covers', historyView: 'table', allSermonsView: 'list', allSermonsSort: sortChoice(DEFAULT_SORT), allSermonsGrouping: 'default' });
+    prefs.set({ locationView: 'covers', historyView: 'table', historySort: DEFAULT_HISTORY_SORT, allSermonsView: 'list', allSermonsSort: sortChoice(DEFAULT_SORT), allSermonsGrouping: 'default' });
     toast('Default views restored.');
     announce('Default views restored.');
     render();
@@ -300,6 +315,9 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     state.locationFilters = { ...NO_FILTERS };
     state.manageLocationQuery = '';
     state.historyQueries = {};
+    state.historyOpen = {}; // open histories and the way back name sermons and places of one workspace
+    state.historyReturn = null;
+    lastRoute = null; // the next draw is not a departure from this workspace's place page
     state.query = '';
     state.includeArchived = false;
     state.archive = 'active';
@@ -968,14 +986,20 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     }
     placeLookup = null;
     document.title = `${loc.display_name} · Sermon Bank`;
+    // A view named in the address wins and is saved, as #/library/rows is for the Library.
+    if (route.view && route.view !== state.historyView) {
+      state.historyView = route.view;
+      prefs.set({ historyView: route.view });
+    }
     return locationHistoryPage({
       location: loc,
       state,
       client,
       view: state.historyView || 'table',
+      sort: state.historySort,
       announce,
       setHash,
-      setHistoryView, setIncludeArchived,
+      setHistoryView, setHistorySort, setIncludeArchived,
       addPreaching: placeId => openAddPreaching({ placeId }),
       editSermon: openEditSermon,
       editLocation: target => openLocationDialog(target)
@@ -1124,7 +1148,16 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     }
     const signature = `${route.name}|${route.id || ''}|${route.section || ''}|${route.step || ''}|${route.tab || ''}`;
     // Leaving the page a modal was opened on (Back, a typed address) closes it, so it never floats over another view.
-    if (lastSignature !== null && signature !== lastSignature) { closeOpenDialogs(); state.filterSheetOpen = false; }
+    if (lastSignature !== null && signature !== lastSignature) {
+      closeOpenDialogs();
+      state.filterSheetOpen = false;
+      state.historySheetOpen = false;
+      // Leaving a place page for one of its sermons keeps where it was scrolled to, for the way back. Leaving it for
+      // anywhere else forgets it, so a later visit that only passes through a sermon of this place starts at the top.
+      if (lastRoute?.name === 'location') {
+        state.historyReturn = route.name === 'sermon' && route.loc === lastRoute.id ? { place: lastRoute.id, sermon: route.id, y: readScroll() } : null;
+      }
+    }
     if (signature !== headerSignature) { renderHeader(); headerSignature = signature; }
     const focusKey = document.activeElement?.getAttribute?.('data-focus-key');
     const focused = rememberFocus();
@@ -1155,14 +1188,25 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     const bar = state.phase === 'ready' ? workspaceBar({ state, route, switchWorkspace, newWorkspace }) : null;
     mount(root, bar, view);
 
-    if (lastSignature !== null && signature !== lastSignature) { needsFocus = true; scrollToTop?.(); }
+    // Back from a sermon opened on a place page returns to the same spot of that page; any other new page starts at the top.
+    const back = state.historyReturn;
+    const returnTo = route.name === 'location' && lastRoute?.name === 'sermon' && back?.place === route.id && back.sermon === lastRoute.id ? back.y : 0;
+    let keepScroll = false;
+    if (lastSignature !== null && signature !== lastSignature) {
+      needsFocus = true;
+      if (returnTo > 0 && state.phase === 'ready' && root.querySelector('.location-history')) keepScroll = true;
+      else scrollToTop?.();
+    }
+    if (route.name === 'location' && signature !== lastSignature) state.historyReturn = null; // used once
     lastSignature = signature;
+    lastRoute = route;
     const target = focusKey && root.querySelector(`[data-focus-key="${focusKey}"]`);
     if (target) target.focus();
     else if (needsFocus) {
-      (root.querySelector('#sermon-title') || root.querySelector('#page-title') || root).focus();
+      (root.querySelector('#sermon-title') || root.querySelector('#page-title') || root).focus(keepScroll ? { preventScroll: true } : undefined);
       needsFocus = Boolean(root.querySelector('.state-loading'));
     } else restoreFocus(root, focused);
+    if (keepScroll) scrollTo(returnTo);
   }
 
   return { start, render, state, idle, refreshLibrary };
