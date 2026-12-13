@@ -4,6 +4,7 @@
 // The server decides every write: this file only draws the state app.js hands it.
 import { h } from '../dom.js';
 import { MAX_TAGS, tagCountLine } from '../tags-model.js';
+import { tagHref } from '../router.js';
 
 /** The "N of 20" line shows only when the limit is near, so it is not a second copy of the count in the heading. */
 const COUNT_FROM = MAX_TAGS - 2;
@@ -12,19 +13,24 @@ import { lineIcon } from './covers.js';
 const hide = el => el.setAttribute('hidden', '');
 const show = el => el.removeAttribute('hidden');
 
+/** A tag's name is a link to All Sermons filtered on it, the same address the header chips use. */
+const tagName = (name, sermon) => h('a', {
+  class: 'tag-pill-name tag-pill-link', href: tagHref(name, { archived: Boolean(sermon.archived_at) }), 'data-tag-link': name, title: `All sermons tagged ${name}`, 'aria-label': `All sermons tagged ${name}`
+}, name);
+
 function readOnlyTags(sermon) {
   const tags = sermon.tags || [];
   return tags.length
     ? h('ul', { class: 'tag-edit-list', role: 'list', 'aria-label': 'Tags on this sermon' },
-      ...tags.map(name => h('li', { class: 'tag-pill is-read-only', 'data-tag-name': name }, h('span', { class: 'tag-pill-name' }, name))))
+      ...tags.map(name => h('li', { class: 'tag-pill is-read-only', 'data-tag-name': name }, tagName(name, sermon))))
     : h('p', { class: 'muted', 'data-tags-empty': '' }, 'No tags yet.');
 }
 
-function activeTags(tags, ctx) {
+function activeTags(tags, ctx, sermon) {
   if (!tags.length) return h('p', { class: 'muted', 'data-tags-empty': '' }, 'No tags yet.');
   return h('ul', { class: 'tag-edit-list', role: 'list', 'aria-label': 'Tags on this sermon' },
     ...tags.map((tag, index) => h('li', { class: 'tag-pill', 'data-tag-name': tag.name, 'data-tag-id': tag.id },
-      h('span', { class: 'tag-pill-name' }, tag.name),
+      tagName(tag.name, sermon),
       h('button', {
         type: 'button', class: 'tag-pill-button', 'data-action': 'remove-tag', 'data-focus-key': `tag-remove-${tag.id}`,
         'aria-label': `Remove tag ${tag.name}`, onclick: () => ctx.remove(index)
@@ -61,7 +67,7 @@ function addForm(ctx, error) {
 }
 
 function editorBody(ctx) {
-  const { state } = ctx;
+  const { state, sermon } = ctx;
   if (state.phase === 'loading') return h('p', { class: 'muted', role: 'status', 'data-tags-loading': '' }, 'Loading tags…');
   if (state.phase === 'failed') {
     return h('div', { class: 'tag-failed' },
@@ -71,7 +77,7 @@ function editorBody(ctx) {
   const { tags, suggested } = state.data;
   const error = h('p', { class: 'form-error', id: 'tag-error', role: 'alert', 'data-tag-error': '', hidden: state.error ? null : true }, state.error);
   return h('div', { class: 'tag-editor-body' },
-    activeTags(tags, ctx),
+    activeTags(tags, ctx, sermon),
     addForm(ctx, error),
     error,
     tags.length >= COUNT_FROM ? h('p', { class: 'tag-count muted', 'data-tag-count': '' }, tagCountLine(tags.length)) : null,
@@ -89,5 +95,5 @@ export function tagEditorSection({ sermon, editor, state, themed, actions }) {
     'aria-busy': state?.busy ? 'true' : null
   },
     h('h2', { class: themed ? 'section-heading' : null, id: 'tags-title', tabindex: '-1' }, 'Tags ', h('span', { class: 'count' }, `(${count})`)),
-    editor && state ? editorBody({ ...actions, state }) : readOnlyTags(sermon));
+    editor && state ? editorBody({ ...actions, state, sermon }) : readOnlyTags(sermon));
 }
