@@ -1,16 +1,18 @@
 /**
- * Adds generated tags and Scripture references to a sermon without ever overwriting an owner's edits.
+ * Suggests generated tags and adds Scripture references to a sermon without ever overwriting an owner's edits.
  *
- * Tags go through the tag model (src/tags/store.ts): a generated tag is an 'accepted' sermon_tags row. The generated
- * marker lives in sermon_generated_metadata: a value the job added is 'applied'. When it is no longer active on the
- * sermon the owner removed it, the next run records 'removed', and a removed value is never added again; a tag the
- * owner removed or dismissed in the tag model (a 'removed' or 'hidden' row) is not re-added either. Every write is a
+ * Tags go through the tag model (src/tags/store.ts): a generated tag is only a 'suggested' sermon_tags row, which the
+ * sermon page lists under Suggested tags. It becomes a tag only when an Owner, Admin or Editor clicks + Add (DESIGN.md
+ * rule 25, Rico 2026-12-11 "Keep Add click"). A name the sermon already has a row for (active, suggested, hidden or
+ * removed) is left alone, so a dismissed or removed tag is never suggested back. Scripture references are still added
+ * directly; their generated marker lives in sermon_generated_metadata: a value the job added is 'applied', and when
+ * the owner removes it the next run records 'removed' and it is never added again. Every write is a
  * single batch whose statements re-check the current rows themselves, so an owner edit that lands between the
  * read and the write is neither lost nor re-done.
  */
 import { formatReference, extractReferences } from '../search/bible.ts';
 import { MAX_TAGS, tagKey, tagName } from '../tags/names.ts';
-import { ACTIVE, autoAcceptTagStatements, syncTagsJson, type TagScope, type TagStatus } from '../tags/store.ts';
+import { ACTIVE, suggestTagStatements, type TagScope, type TagStatus } from '../tags/store.ts';
 
 export const MAX_SERMON_REFERENCES = 20;
 
@@ -75,6 +77,8 @@ export async function applyGeneratedMetadata(db: D1Database, input: {
   const rows = tagRows.results || [];
   const activeKeys = new Set(rows.filter(row => row.status === 'manual' || row.status === 'accepted').map(row => row.name_key));
   const decidedKeys = new Set(rows.filter(row => row.status === 'hidden' || row.status === 'removed').map(row => row.name_key));
+  // Already offered: suggesting it again changes nothing, so it is neither written nor audited again.
+  const suggestedKeys = new Set(rows.filter(row => row.status === 'suggested').map(row => row.name_key));
   const currentRefs = JSON.parse(sermon.refs_json) as string[];
   const refSet = new Set(currentRefs.map(lower));
   // Values that must not come back: removed already, or applied earlier and no longer on the sermon (removed just now).
@@ -90,10 +94,10 @@ export async function applyGeneratedMetadata(db: D1Database, input: {
     const tag = asTagName(candidate);
     if (!tag) continue;
     const key = tagKey(tag);
-    if (blocked.has('tag\u0000' + key) || decidedKeys.has(key) || seenTags.has(key)) continue;
+    if (blocked.has('tag\u0000' + key) || decidedKeys.has(key) || suggestedKeys.has(key) || seenTags.has(key)) continue;
     seenTags.add(key);
     if (activeKeys.has(key)) knownTags.push(tag);
-    else if (activeKeys.size + tags.length < MAX_TAGS) tags.push(tag);
+    else if (tags.length < MAX_TAGS) tags.push(tag);
   }
   const references: string[] = [], knownReferences: string[] = [];
   for (const ref of input.references) {
@@ -117,9 +121,8 @@ export async function applyGeneratedMetadata(db: D1Database, input: {
   ];
   for (const tag of tags) {
     statements.push(
-      ...autoAcceptTagStatements(c, sermonId, tag, ` AND NOT EXISTS (SELECT 1 FROM sermon_generated_metadata g WHERE g.workspace_id = ?1 AND g.sermon_id = ?2
-        AND g.kind = 'tag' AND g.value = ?4 AND g.state = 'removed')`, [tag]),
-      markTag(tag)
+      ...suggestTagStatements(c, sermonId, tag, ` AND NOT EXISTS (SELECT 1 FROM sermon_generated_metadata g WHERE g.workspace_id = ?1 AND g.sermon_id = ?2
+        AND g.kind = 'tag' AND g.value = ?4 AND g.state = 'removed')`, [tag])
     );
   }
   for (const text of references) {
@@ -143,7 +146,6 @@ export async function applyGeneratedMetadata(db: D1Database, input: {
       SELECT ?, ?, 'reference', ? WHERE EXISTS (SELECT 1 FROM sermons WHERE workspace_id = ? AND id = ? AND deleted_at IS NULL)`)
       .bind(workspaceId, sermonId, text, workspaceId, sermonId));
   }
-  if (tags.length) statements.push(syncTagsJson(c, sermonId));
   if (references.length) {
     // The legacy display column is the joined references, as the sermon page keeps it.
     statements.push(db.prepare(`UPDATE sermons SET scripture_passage = (SELECT group_concat(reference_text, '; ') FROM
@@ -153,7 +155,7 @@ export async function applyGeneratedMetadata(db: D1Database, input: {
   if (tags.length || references.length) {
     statements.push(db.prepare(`INSERT INTO audit_events(id, workspace_id, actor_account_id, action, target_type, target_id, details_json)
       VALUES (?, ?, NULL, 'sermon.generated_metadata', 'sermon', ?, ?)`)
-      .bind(crypto.randomUUID(), workspaceId, sermonId, JSON.stringify({ note_id: input.noteId, tags: tags.length, references: references.length })));
+      .bind(crypto.randomUUID(), workspaceId, sermonId, JSON.stringify({ note_id: input.noteId, suggested_tags: tags.length, references: references.length })));
   }
   await db.batch(statements);
   return { tags: tags.length, references: references.length };

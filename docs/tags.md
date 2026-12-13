@@ -17,7 +17,7 @@ Paths are relative to `/api/workspaces/:workspaceId`. Reads: any member. Writes:
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/sermons/:id/tags` | `{tags:[{id,name,status}], suggested:[{id,name,existing,uses}], hidden:[{id,name}], limit:20}`: the active tags, the suggestions for the sermon's text as it is now, and the tags hidden for this sermon. Suggestions are computed on every read, so a title, series, description or note change shows at once, and the read writes nothing. `id` is the workspace tag a suggestion already has (an existing tag or a stored suggestion), `null` for a new word |
+| GET | `/sermons/:id/tags` | `{tags:[{id,name,status}], suggested:[{id,name,existing,uses}], hidden:[{id,name}], limit:20}`: the active tags, the suggestions for the sermon's text as it is now, and the tags hidden for this sermon. Suggestions are computed on every read, so a title, series, description or note change shows at once, and the read writes nothing. Stored `suggested` rows that the computation does not return (the note job stores generated tags this way, DESIGN.md rule 25) follow the computed ones. `id` is the workspace tag a suggestion already has (an existing tag or a stored suggestion), `null` for a new word |
 | POST | `/sermons/:id/tags` | `{name}`: add by hand. `201` when it became active, `200` when it already was. Returns `{created, tag, tags}` |
 | DELETE | `/sermons/:id/tags/:tagId` | take an active tag off (`404` if it is not active on this sermon). Returns `{removed, tags}` |
 | GET | `/sermons/:id/tag-suggestions` | `{suggestions:[{name, existing, uses, tag_id}]}`, at most 8. `tag_id` is the workspace tag the phrase already has (an existing tag or a stored suggestion), else `null`. Writes nothing |

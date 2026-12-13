@@ -561,7 +561,7 @@ test('the save-error fixture lets the merge dry run through and fails the confir
 });
 
 test('docs/qa/visual-states.md: the stated count, unique names, known fixtures, focus targets, files and sort labels, and a wait before each first action', async () => {
-  const { FIXTURES, FILE_KINDS } = previewModule;
+  const { FIXTURES, FILE_KINDS, MOTION_STATES } = previewModule;
   const { LOCATION_SORTS } = await import('../public/assets/js/locations-model.js');
   const doc = await readFile(resolve(fileURLToPath(new URL('..', import.meta.url)), 'docs/qa/visual-states.md'), 'utf8');
   const block = doc.slice(doc.indexOf('## States'));
@@ -581,6 +581,8 @@ test('docs/qa/visual-states.md: the stated count, unique names, known fixtures, 
     assert.equal(url.searchParams.get('state'), name, `${name}: &state= matches its name`);
     const focus = url.searchParams.get('preview_focus');
     if (focus !== null) assert.ok(Object.hasOwn(FOCUS_TARGETS, focus), `${name}: known focus target ${focus}`);
+    const motion = url.searchParams.get('preview_motion');
+    if (motion !== null) assert.ok(MOTION_STATES.includes(motion), `${name}: known motion state ${motion}`);
     const filters = url.searchParams.get('preview_filters');
     if (filters !== null) {
       assert.ok(FILTERS_STATES.includes(filters), `${name}: known filters state ${filters}`);

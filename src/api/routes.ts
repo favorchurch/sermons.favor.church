@@ -14,7 +14,8 @@ import {
 import { getSermonMerge, mergeSermon, unmergeSermon } from './sermon-merges.ts';
 import { deleteSermon } from './sermon-delete.ts';
 import { createEvent, deleteEvent, getEvent, listEvents, listSermonEvents, updateEvent } from './events.ts';
-import { createPlace, getPlace, lastUsedPlace, listPlaces, mergePlace, previewPlaceMerge, updatePlace } from './places.ts';
+import { addPlaceAlias, createPlace, getPlace, lastUsedPlace, listPlaces, mergePlace, previewPlaceMerge, removePlaceAlias, updatePlace } from './places.ts';
+import { listTrash, undeleteSermon } from './sermon-trash.ts';
 import { deleteThumbnail, getThumbnail, uploadThumbnail } from './place-thumbnails.ts';
 import { upload, summary, rows, attest, ignore, approve, rollback, template } from '../import/routes.ts';
 import { findInNotes, quickSearch, search } from '../search/api.ts';
@@ -92,6 +93,10 @@ export const ROUTES: Route[] = [
   route('POST', '/sermons/:sermonId/tag-suggestions/hide', hideSuggestion),
   route('GET', '/all-sermons', listAllSermons),
   route('GET', '/all-sermons/timeline', allSermonsTimeline),
+  route('GET', '/trash', listTrash),
+  route('POST', '/sermons/:sermonId/undelete', undeleteSermon),
+  route('POST', '/places/:placeId/aliases', addPlaceAlias),
+  route('POST', '/places/:placeId/aliases/remove', removePlaceAlias),
   route('GET', '/events/:eventId/notes', listNotes),
   route('POST', '/events/:eventId/notes', createNote),
   route('DELETE', '/events/:eventId/notes/:noteId', deleteNote),

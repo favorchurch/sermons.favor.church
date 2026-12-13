@@ -249,7 +249,7 @@ test('A and C add a subtitle and book art to the idle search page and nothing el
       const art = all(page, e => e.hasClass('search-art'));
       if (THEMED.includes(layout)) {
         assert.equal(subtitle.length, 1, layout);
-        assert.equal(textOf(subtitle[0]), 'Find locations, sermons by Scripture passage metadata, or words inside indexed notes.');
+        assert.equal(textOf(subtitle[0]), 'Find locations, sermons by title, Scripture or tag, or words inside your notes.');
         assert.equal(subtitle[0].parent.children[0].tag, 'h1', 'the subtitle follows the page heading');
         assert.equal(art.length, 1, layout);
         const [image] = art;
@@ -296,7 +296,7 @@ test('the two-stage search renders the same groups and results in every layout, 
         marks: all(page, e => e.tag === 'mark').map(textOf)
       };
       assert.ok(seen[layout].items.length > 0 && seen[layout].marks.length > 0, 'results and highlighted matches rendered');
-      assert.deepEqual(seen[layout].scopes.map(([key]) => key), ['everything', 'bible', 'notes']);
+      assert.deepEqual(seen[layout].scopes.map(([key]) => key), ['places', 'sermons', 'note_text', 'everything']);
     } finally { f.db.close(); }
   }
   assert.deepEqual(seen.a, seen.original);
@@ -517,7 +517,10 @@ test('at phone width the abilities caption is a full-width block, not a shrink-t
 const SHARED_LOOK = new Set([
   'panel-body', 'section-actions', 'settings-body', // spacing and min-width only
   'req', // the required-field marker is already the layout's danger red (#9b2c2c)
-  'form-status' // the muted "Saving…" text beside a dialog's buttons
+  'form-status', // the muted "Saving…" text beside a dialog's buttons
+  'import-guidance', // shared measure cap
+  'occurrence-text', 'result-meta-text', // layout wrappers that keep a separator with the text before it
+  'place-tool', 'sub-heading', 'tool-body', 'tool-chev', 'tool-toggle' // existing shared disclosure styles
 ]);
 
 test('other.css carries a rule for every class the themed pages render that app.css styles', async () => {

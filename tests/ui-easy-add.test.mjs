@@ -464,7 +464,7 @@ test('Breadcrumbs: single-row "<workspace title> > <location> > <page>" with rol
   const f = await fixture();
   try {
     for (const layout of ['a', 'c']) {
-      const dom = await mountApp(f, 'editor', { hash: '#/locations/' + ids.place1, layout });
+      const dom = await mountApp(f, 'editor', { hash: '#/library/places/' + ids.place1, layout });
       const bar = one(dom.root, e => e.hasClass('workspace-bar'));
       assert.equal(all(dom.root, e => e.hasClass('back-bar')).length, 0, `${layout}: no second back-bar row on location history`);
       assert.equal(all(bar, e => e.hasClass('workspace-role')).length, 1, `${layout}: role badge on the same row`);
@@ -484,7 +484,7 @@ test('Breadcrumbs: single-row "<workspace title> > <location> > <page>" with rol
       const crumbs = all(nav, e => e.hasClass('crumb-link') || e.hasClass('crumb-current')).map(textOf);
       assert.deepEqual(crumbs, ['Private Alpha', 'Harbor Chapel', 'Sermon details']);
       assert.equal(one(nav, e => e.hasClass('workspace-crumb')).getAttribute('href'), '#/library');
-      assert.equal(all(nav, e => e.hasClass('crumb-link'))[1].getAttribute('href'), '#/locations/' + ids.place1);
+      assert.equal(all(nav, e => e.hasClass('crumb-link'))[1].getAttribute('href'), '#/library/places/' + ids.place1);
       assert.equal(textOf(one(sermonBar, e => e.hasClass('workspace-role'))), 'Editor');
     }
 
@@ -494,9 +494,10 @@ test('Breadcrumbs: single-row "<workspace title> > <location> > <page>" with rol
     assert.deepEqual(all(one(dom.root, e => e.hasClass('workspace-crumb-nav')), e => e.hasClass('crumb-link') || e.hasClass('crumb-current')).map(textOf),
       ['Private Alpha', 'No location', 'Sermon details']);
 
-    dom.go('#/locations/c0000000-0000-4000-8000-999999999999');
+    dom.go('#/library/places/c0000000-0000-4000-8000-999999999999');
     const missingNav = one(dom.root, e => e.hasClass('workspace-crumb-nav'));
     assert.deepEqual(all(missingNav, e => e.hasClass('crumb-link') || e.hasClass('crumb-current')).map(textOf), ['Private Alpha'], 'missing location omits phantom crumb');
+    await settle(); await settle(); await settle(); // let the Phase B place page finish loading before the DOM is torn down
   } finally {
     f.db.close();
     delete globalThis.document;
@@ -811,7 +812,7 @@ test('Add preaching: the last-used location fills in unless a place is given or 
 
     // An explicit No location context is respected, and the server is not even asked.
     const before = f.requests.filter(r => r.includes('/places/last-used')).length;
-    dialog = openAdd(dom, { hash: '#/locations/none' });
+    dialog = openAdd(dom, { hash: '#/library/places/none' }); // Phase B: #/locations/none redirects to the Library
     await settle(); await settle();
     assert.equal(field(dialog, 'place_id').value, '');
     assert.equal(f.requests.filter(r => r.includes('/places/last-used')).length, before);
@@ -869,10 +870,11 @@ test('every sermon chooser reads the sermon-choices endpoint: Merge into lists a
 });
 
 for (const layout of ['a', 'original']) {
-  test(`sermon page (${layout}): owners see a remove control on generated tags and can edit detected Scripture; everyone else cannot`, async () => {
+  test(`sermon page (${layout}): tags link to All Sermons and only owners can edit detected Scripture`, async () => {
     const f = await fixture();
     try {
-      f.db.execute('UPDATE sermons SET tags_json = ? WHERE id = ?', [JSON.stringify(['grace', 'hope']), ids.sermon1]);
+      // Tags live in sermon_tags (0016); tags_json is derived. Set them through the API as an Owner.
+      assert.equal((await f.call('PATCH', f.w(`/sermons/${ids.sermon1}`), 'owner', { tags: ['grace', 'hope'] })).status, 200);
       const open = async actor => {
         const dom = await mountApp(f, actor, { hash: sermonHref(ids.sermon1), today: '2026-12-08', layout });
         await until(() => dom.app.state.phase === 'ready' && /Alpha Hope Sermon/.test(textOf(dom.root)), 'sermon page');
@@ -880,18 +882,13 @@ for (const layout of ['a', 'original']) {
       };
       for (const actor of ['editor', 'admin', 'viewer']) {
         const dom = await open(actor);
-        assert.equal(all(dom.root, e => e.getAttribute('data-action') === 'remove-tag').length, 0, `${actor}: no remove control`);
         assert.equal(all(dom.root, e => e.getAttribute('data-action') === 'edit-scripture').length, 0, `${actor}: no Scripture editor`);
         assert.match(textOf(dom.root), /grace/, `${actor} still sees the tags`);
       }
 
       const dom = await open('owner');
-      assert.deepEqual(all(dom.root, e => e.getAttribute('data-action') === 'remove-tag').map(e => e.getAttribute('aria-label')), ['Remove tag grace', 'Remove tag hope']);
-      one(dom.root, e => e.getAttribute('data-action') === 'remove-tag' && e.getAttribute('data-tag') === 'grace').dispatch('click');
-      await until(() => /Tag “grace” removed/.test(textOf(dom.toast)) && !/grace/.test(textOf(dom.root)), 'tag removed');
-      assert.deepEqual(JSON.parse(f.db.query('SELECT tags_json FROM sermons WHERE id = ?', [ids.sermon1])[0].tags_json), ['hope']);
-      assert.deepEqual(f.auditActions().slice(-1), ['sermon.update']);
-
+      // Phase B: header tags are links; removing a tag is the tag editor's job (tests/ui-tag-editor.test.mjs).
+      assert.ok(all(dom.root, e => e.getAttribute('data-tag-link') === 'grace').length >= 1, 'grace links to All Sermons');
       one(dom.root, e => e.getAttribute('data-action') === 'edit-scripture').dispatch('click');
       const dialog = one(dom.document.body, e => e.tag === 'dialog' && e.open);
       assert.equal(field(dialog, 'scripture_references').value, 'John 3:16');
@@ -899,7 +896,7 @@ for (const layout of ['a', 'original']) {
       submitForm(dialog);
       await until(() => !dialog.open && /Romans 8:1-4/.test(textOf(dom.root)), 'Scripture saved');
       assert.deepEqual(f.db.query('SELECT reference_text FROM sermon_scripture_refs WHERE sermon_id = ? ORDER BY position', [ids.sermon1]).map(r => r.reference_text), ['Romans 8:1-4', 'John 3:16']);
-      assert.deepEqual(JSON.parse(f.db.query('SELECT tags_json FROM sermons WHERE id = ?', [ids.sermon1])[0].tags_json), ['hope'], 'editing Scripture leaves the tags alone');
+      assert.deepEqual(JSON.parse(f.db.query('SELECT tags_json FROM sermons WHERE id = ?', [ids.sermon1])[0].tags_json), ['grace', 'hope'], 'editing Scripture leaves the tags alone');
     } finally {
       f.db.close();
       delete globalThis.document;

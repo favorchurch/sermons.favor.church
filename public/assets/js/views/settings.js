@@ -6,10 +6,11 @@ import { canSeeSection } from '../permissions.js';
 import { peopleSection } from './settings-people.js';
 import { importSection } from './settings-import.js';
 import { docsSection } from './settings-docs.js';
+import { trashSection } from './settings-trash.js';
 import { workspaceSection } from './settings-workspace.js';
 import { layoutSection } from './settings-layout.js';
 
-const SECTIONS = { people: peopleSection, import: importSection, docs: docsSection, workspace: workspaceSection, layout: layoutSection };
+const SECTIONS = { people: peopleSection, import: importSection, docs: docsSection, trash: trashSection, workspace: workspaceSection, layout: layoutSection };
 
 /** ctx: { route, state, client, toast, setHash, refreshLibrary, setLocationView, setHistoryView, resetViews } */
 export function settingsPage(ctx) {
@@ -21,7 +22,7 @@ export function settingsPage(ctx) {
     ? SECTIONS[route.section](ctx)
     : h('div', { class: 'notice', role: 'status' },
       h('h2', null, `${label} is not available to your role`),
-      h('p', null, 'Ask an Owner if you need access to this part of the workspace.'),
+      h('p', null, 'Ask an Owner or Admin if you need access to this part of the workspace.'),
       h('p', null, h('a', { href: SETTINGS_HREF }, 'Back to Workspace')));
   return h('div', { class: 'settings', 'data-view': 'settings' },
     h('h1', { id: 'page-title', tabindex: '-1' }, 'Settings'),

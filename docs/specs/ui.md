@@ -18,8 +18,8 @@ Add preaching, Merge into and Docs & Privacy list sermons from one endpoint, `GE
 
 ## Sermon page
 
-- Owners see a remove control on each tag and an **Edit Scripture** action for the detected Scripture. Each sends only its own field (`tags` or `scripture_references`) to `PATCH /sermons/:id`. Everyone else sees the same chips without controls. This is presentation: the API still decides who may write.
-- The tag remove control is a 44x44px tap target (the icon stays small inside it), and a chip that holds one is 44px tall.
+- Owners see an **Edit Scripture** action for the detected Scripture, which sends only `scripture_references` to `PATCH /sermons/:id`. Everyone else sees the same chips without it. This is presentation: the API still decides who may write.
+- Tags under the title are links to All Sermons filtered by that tag (Phase B). Owner, Admin and Editor remove tags in the sermon's Tags section (docs/ui.md), not on the chips under the title. An earlier Owner-only remove control on those chips was dropped when Phase B merged, so there is one place to remove a tag.
 
 ## Preview states for review captures
 

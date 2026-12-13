@@ -89,6 +89,14 @@ export function openDialog({ title, body, name }) {
   document.body.append(dialog);
   openDialogs.add(dialog);
   dialog.showModal();
+  // A visual capture can wait for the dialog's opening animation, including reduced-motion mode.
+  if (typeof requestAnimationFrame === 'function' && typeof dialog.getAnimations === 'function') {
+    dialog.setAttribute('data-animation-pending', '');
+    requestAnimationFrame(() => {
+      Promise.allSettled(dialog.getAnimations().map(animation => animation.finished))
+        .then(() => dialog.removeAttribute('data-animation-pending'));
+    });
+  }
   const first = dialog.querySelector('[data-autofocus]') || dialog.querySelector(FOCUSABLE);
   first?.focus();
   return { close, dialog };
