@@ -6,7 +6,7 @@ Every state the visual review needs for the location-first UI, in Office state-s
 
 ## How these were verified
 
-States were run against the theme preview at 1280x800 and 390x844 as described below. They include the 34 added by T5 under Search page scopes, snippets and quick-filter jump, and the 39 added by T6 under People & Access invitations, Trash and sermon delete (the sermon merge, merged-address and location-history states were also captured at 1440x900):
+States were run against the theme preview at 1280x800 and 390x844 as described below. They include the 34 added by T5 under Search page scopes, snippets and quick-filter jump, and the T6 People & Access invitations, Trash and sermon delete states (the sermon merge, merged-address and location-history states were also captured at 1440x900):
 
 ```sh
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
@@ -448,6 +448,15 @@ quick-filter-library-jump = navigate /?preview=default&preview_layout=a&state=qu
 quick-filter-all-sermons-viewer = navigate /?preview=viewer&preview_layout=a&state=quick-filter-all-sermons-viewer#/all-sermons ;; wait #all-sermons-search ;; type #all-sermons-search grace -> expect #all-sermons-summary
 quick-filter-all-sermons-editor = navigate /?preview=editor&preview_layout=a&state=quick-filter-all-sermons-editor#/all-sermons ;; wait #all-sermons-search ;; type #all-sermons-search zzzz -> expect [data-action=search-everything]
 
+all-sermons-link-tag = navigate /?preview=default&preview_layout=a&state=all-sermons-link-tag#/all-sermons?tag=grace ;; wait [data-active-tag=grace] -> expect [data-sermon-row]
+all-sermons-link-two-tags = navigate /?preview=default&preview_layout=a&state=all-sermons-link-two-tags#/all-sermons?tag=grace&tag=mercy ;; wait [data-active-tag=mercy] -> expect [data-active-tag=grace]
+all-sermons-link-timeline = navigate /?preview=default&preview_layout=a&state=all-sermons-link-timeline#/all-sermons?view=timeline&group=month&tag=grace ;; wait .timeline-entry -> expect [data-grouping=month][aria-pressed=true]
+all-sermons-link-sort = navigate /?preview=default&preview_layout=a&state=all-sermons-link-sort#/all-sermons?sort=title&dir=asc -> expect [data-sermon-row]
+detail-tag-link = navigate /?preview=default&preview_layout=a&state=detail-tag-link#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-tag-editor] [data-tag-link=grace] ;; click [data-tag-editor] [data-tag-link=grace] ;; wait [data-active-tag=grace] -> expect [data-sermon-row]
+detail-tag-link-layout-c = navigate /?preview=default&preview_layout=c&state=detail-tag-link-layout-c#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-tag-editor] [data-tag-link=grace] ;; click [data-tag-editor] [data-tag-link=grace] ;; wait [data-active-tag=grace] -> expect [data-sermon-row]
+detail-tag-link-original = navigate /?preview=default&preview_layout=original&state=detail-tag-link-original#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-tag-editor] [data-tag-link=grace] ;; click [data-tag-editor] [data-tag-link=grace] ;; wait [data-active-tag=grace] -> expect [data-sermon-row]
+detail-tag-link-viewer = navigate /?preview=viewer&preview_layout=a&state=detail-tag-link-viewer#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-tag-editor] [data-tag-link=grace] -> expect [data-tag-editor=view] [data-tag-link=sufficiency]
+
 # People & Access invitations, Trash and sermon delete (T6)
 people-pending-list = navigate /?preview=default&preview_layout=a&state=people-pending-list#/settings/people ;; wait [data-invite-id] -> expect [data-invite-email="ana.reyes@example.test"]
 people-pending-list-layout-c = navigate /?preview=default&preview_layout=c&state=people-pending-list-layout-c#/settings/people ;; wait [data-invite-id] -> expect [data-invite-email="ana.reyes@example.test"]
@@ -488,6 +497,8 @@ delete-return-all-sermons = navigate /?preview=fresh&preview_layout=a&state=dele
 delete-pending = navigate /?preview=slow&preview_layout=a&state=delete-pending#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-action=edit] ;; click [data-action=edit] ;; wait [data-dialog=edit-sermon] [data-tool-toggle=delete] ;; click [data-dialog=edit-sermon] [data-tool-toggle=delete] ;; wait [data-dialog=edit-sermon] [data-action=delete-sermon] ;; click [data-dialog=edit-sermon] [data-action=delete-sermon] ;; wait [data-delete-confirm] ;; click [data-dialog=edit-sermon] [data-action=confirm-delete] -> expect [data-delete-confirm] .form-status:not(:empty)
 delete-error = navigate /?preview=save-error&preview_layout=a&state=delete-error#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-action=edit] ;; click [data-action=edit] ;; wait [data-dialog=edit-sermon] [data-tool-toggle=delete] ;; click [data-dialog=edit-sermon] [data-tool-toggle=delete] ;; wait [data-dialog=edit-sermon] [data-action=delete-sermon] ;; click [data-dialog=edit-sermon] [data-action=delete-sermon] ;; wait [data-delete-confirm] ;; click [data-dialog=edit-sermon] [data-action=confirm-delete] -> expect [data-delete-error]:not([hidden])
 delete-viewer = navigate /?preview=viewer&preview_layout=a&state=delete-viewer#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-view=sermon-detail] -> expect [data-view=sermon-detail]
+
+# PDF retry and import (T7)
 pdf-retry-owner = navigate /?preview=default&preview_layout=a&state=pdf-retry-owner#/sermons/b1000000-0000-4000-8000-000000000003 ;; wait [data-action=retry-extraction] -> expect [data-action=retry-extraction]
 pdf-retry-editor = navigate /?preview=editor&preview_layout=a&state=pdf-retry-editor#/sermons/b1000000-0000-4000-8000-000000000003 ;; wait [data-action=retry-extraction] -> expect [data-action=retry-extraction]
 pdf-retry-viewer = navigate /?preview=viewer&preview_layout=a&state=pdf-retry-viewer#/sermons/b1000000-0000-4000-8000-000000000003 ;; wait [data-view=sermon-detail] -> expect [data-view=sermon-detail]
@@ -495,14 +506,6 @@ import-start-owner = navigate /?preview=default&preview_layout=a&state=import-st
 import-review-owner = navigate /?preview=default&preview_layout=a&state=import-review-owner#/settings/import?batch=f2000000-0000-4000-8000-000000000001 ;; wait [data-match=duplicate] -> expect [data-match=duplicate]
 import-review-editor = navigate /?preview=editor&preview_layout=a&state=import-review-editor#/settings/import?batch=f2000000-0000-4000-8000-000000000001 ;; wait [data-match=matched] -> expect [data-match=matched]
 import-viewer = navigate /?preview=viewer&preview_layout=a&state=import-viewer#/settings/import ;; wait [data-view=settings] -> expect [data-view=settings]
-all-sermons-link-tag = navigate /?preview=default&preview_layout=a&state=all-sermons-link-tag#/all-sermons?tag=grace ;; wait [data-active-tag=grace] -> expect [data-sermon-row]
-all-sermons-link-two-tags = navigate /?preview=default&preview_layout=a&state=all-sermons-link-two-tags#/all-sermons?tag=grace&tag=mercy ;; wait [data-active-tag=mercy] -> expect [data-active-tag=grace]
-all-sermons-link-timeline = navigate /?preview=default&preview_layout=a&state=all-sermons-link-timeline#/all-sermons?view=timeline&group=month&tag=grace ;; wait .timeline-entry -> expect [data-grouping=month][aria-pressed=true]
-all-sermons-link-sort = navigate /?preview=default&preview_layout=a&state=all-sermons-link-sort#/all-sermons?sort=title&dir=asc -> expect [data-sermon-row]
-detail-tag-link = navigate /?preview=default&preview_layout=a&state=detail-tag-link#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-tag-editor] [data-tag-link=grace] ;; click [data-tag-editor] [data-tag-link=grace] ;; wait [data-active-tag=grace] -> expect [data-sermon-row]
-detail-tag-link-layout-c = navigate /?preview=default&preview_layout=c&state=detail-tag-link-layout-c#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-tag-editor] [data-tag-link=grace] ;; click [data-tag-editor] [data-tag-link=grace] ;; wait [data-active-tag=grace] -> expect [data-sermon-row]
-detail-tag-link-original = navigate /?preview=default&preview_layout=original&state=detail-tag-link-original#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-tag-editor] [data-tag-link=grace] ;; click [data-tag-editor] [data-tag-link=grace] ;; wait [data-active-tag=grace] -> expect [data-sermon-row]
-detail-tag-link-viewer = navigate /?preview=viewer&preview_layout=a&state=detail-tag-link-viewer#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-tag-editor] [data-tag-link=grace] -> expect [data-tag-editor=view] [data-tag-link=sufficiency]
 ```
 
 ## What each state shows
