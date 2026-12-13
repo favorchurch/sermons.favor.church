@@ -77,6 +77,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   let headerSignature = null;
   let needsFocus = false;
   let toastTimer = null;
+  let toastHasTrashLink = false;
 
   // The same message twice in a row is still a change for a screen reader, so a repeated search is announced again.
   const announce = message => {
@@ -91,11 +92,33 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     loadingNext = label;
     return loadingState(label, title, options);
   };
-  function toast(message) {
-    if (!toastRoot) return;
-    toastRoot.textContent = message;
+  function clearToast() {
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { toastRoot.textContent = ''; }, 6000);
+    toastTimer = null;
+    toastHasTrashLink = false;
+    if (toastRoot) toastRoot.textContent = '';
+  }
+
+  function toast(message, { trashLink = false } = {}) {
+    if (!toastRoot) return;
+    clearToast();
+    toastHasTrashLink = trashLink;
+    if (trashLink) {
+      toastRoot.replaceChildren(message + ' ', h('a', { href: '#/settings/trash', onclick: clearToast }, 'View Trash'),
+        h('button', { type: 'button', onclick: clearToast }, 'Dismiss'));
+    } else {
+      toastRoot.textContent = message;
+      toastTimer = setTimeout(clearToast, 6000);
+    }
+  }
+
+  async function deletedSermonToast(sermon, workspaceId) {
+    if (state.workspaceId !== workspaceId) return false;
+    allSermons = null;
+    const refreshed = await refreshLibrary();
+    if (state.workspaceId !== workspaceId) return false;
+    toast(`Moved “${sermon.title}” to Trash.${refreshed ? '' : ' The Library could not be refreshed. Reload the page to see the latest.'}`, { trashLink: true });
+    return true;
   }
 
   function fail(error, retry) {
@@ -268,6 +291,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
 
   function switchWorkspace(id) {
     if (id === state.workspaceId) return;
+    if (toastHasTrashLink) clearToast();
     state.workspaceId = id;
     state.locationQuery = '';
     state.locationFilters = { ...NO_FILTERS };
@@ -316,7 +340,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
         return true;
       }
     } catch {
-      toast(failure);
+      if (seq === refreshSeq && workspaceId === state.workspaceId) toast(failure);
     }
   }
 
@@ -482,12 +506,15 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
 
   /** Edit a sermon from a list row. The list omits the description, so load the whole sermon first or saving would blank it. */
   async function openEditSermon(listed) {
+    const workspaceId = state.workspaceId;
     let sermon;
     try { sermon = await client.getSermon(listed.id); } catch (error) { toast(describeError(error)); return null; }
     return editSermonDialog({
       client, sermon,
       onSaved: async () => { toast('Changes saved.'); await refreshLibrary(); render(); },
-      onDeleted: canEdit(state.role) ? async ({ closed } = {}) => { toast(`Moved “${sermon.title}” to Trash.`); await refreshLibrary(); if (!closed) render(); } : null
+      onDeleted: canEdit(state.role) ? async ({ closed } = {}) => {
+        if (await deletedSermonToast(sermon, workspaceId) && (!closed || currentRoute().name === 'all-sermons')) render();
+      } : null
     });
   }
 
@@ -852,6 +879,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       });
     }
     const { sermon } = detail;
+    const workspaceId = state.workspaceId;
     document.title = `${sermon.title} · Sermon Bank`;
     const done = message => afterWrite(message, sermon.id);
     const tags = route.tab === 'notes' ? null : tagsFor(sermon);
@@ -859,11 +887,11 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       sermon, role: state.role, route, tags, tagActions: tags && tagActions(tags), places: state.places, libraryHref: libraryHref(state.locationFilters),
       retryExtraction: versionId => client.retryExtraction(sermon.id, versionId),
       renderRetry: () => { if (detail?.sermon === sermon && currentRoute().id === sermon.id) render(); },
-      refreshSermon: (versionId, retryUi) => {
+      refreshSermon: (versionId, retryUi, message) => {
         if (detail?.sermon !== sermon) return Promise.resolve(false);
         return loadDetail(sermon.id, true, fresh => {
           retryUi.busy = false;
-          retryUi.message = "This PDF's status changed. The latest status is shown.";
+          retryUi.message = message;
           retryUi.error = true;
           const version = fresh.versions?.find(item => item.id === versionId);
           if (version) version.retryUi = retryUi;
@@ -873,14 +901,16 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       notes: route.tab === 'notes' ? notesView(route, sermon) : null,
       edit: () => editSermonDialog({
         client, sermon, onSaved: done('Changes saved.'),
-        // The sermon is gone from the Library, so its own page has nothing left to show: go back to the Library list.
         onDeleted: canEdit(state.role) ? async ({ closed } = {}) => {
-          toast(`Moved “${sermon.title}” to Trash.`);
-          await refreshLibrary();
-          if (closed) return; // the person already went elsewhere
+          if (!await deletedSermonToast(sermon, workspaceId)) return;
+          const current = currentRoute();
+          if (closed || current.name !== 'sermon' || current.id !== sermon.id) {
+            if (current.name === 'all-sermons') render();
+            return; // the person already went elsewhere
+          }
           detail = null;
-          // Replace, not push: Back from the Library must not return to the address of a sermon that is now in Trash.
-          redirect(libraryHref(state.locationFilters));
+          // Replace, not push: Back must not return to the deleted sermon.
+          redirect(route.from === 'all-sermons' ? hrefFor({ name: 'all-sermons' }) : libraryHref(state.locationFilters));
         } : null
       }),
       logPreaching: () => openAddPreaching({ placeId: route.loc || null, sermonId: sermon.id }),

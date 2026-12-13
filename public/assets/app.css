@@ -278,6 +278,10 @@ main { display: block; max-width: 1385px; margin: auto; padding: 0 clamp(16px, 3
 .req { color: var(--danger); }
 .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); max-width: calc(100vw - 32px); background: var(--ink); color: #fff; border-radius: 10px; padding: 11px 16px; font-size: 14px; z-index: 300; box-shadow: 0 10px 30px #0003; }
 .toast:empty { display: none; }
+.toast { width: max-content; max-height: calc(100dvh - 40px); overflow-wrap: anywhere; overflow-y: auto; }
+.toast a, .toast button { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.toast button { border: 0; background: transparent; cursor: pointer; }
+.toast a:focus-visible, .toast button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 
 @keyframes riseIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 @keyframes dialogIn { from { opacity: 0; transform: translateY(14px) scale(.98); } to { opacity: 1; transform: none; } }

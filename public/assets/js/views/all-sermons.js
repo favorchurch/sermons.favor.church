@@ -62,7 +62,7 @@ function sermonTable(rows, ctx, active) {
       h('caption', { class: 'sr-only' }, 'All sermons'),
       h('thead', null, head),
       h('tbody', null, ...rows.map(row => {
-        const href = sermonHref(row.id);
+        const href = sermonHref(row.id, { from: 'all-sermons' });
         return h('tr', { class: 'clickable-row', 'data-sermon-row': row.id, onclick: openOnClick(href, ctx.navigate) },
           h('th', { scope: 'row', class: 'cell-title' },
             h('a', { class: 'row-title-link', href }, row.title),
@@ -82,7 +82,7 @@ function timelineView(data, ctx, active, scriptureOf) {
     ...timelineSections(data.entries, data.grouping).map(section => h('section', { class: 'timeline-group', 'data-group': section.key },
       h('h2', { class: 'timeline-heading' }, section.label),
       h('ol', { class: 'timeline-entries' }, ...section.entries.map(entry => {
-        const href = sermonHref(entry.sermon_id);
+        const href = sermonHref(entry.sermon_id, { from: 'all-sermons' });
         const again = preachedAgainText(entry);
         const scripture = scriptureOf(entry.sermon_id);
         const where = [entry.date_precision === 'unknown' ? 'Date unknown' : formatWhenShort(entry.preached_on, entry.date_precision), entry.place_name, entry.occasion].filter(Boolean);
