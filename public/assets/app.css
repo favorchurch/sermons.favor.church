@@ -1171,6 +1171,9 @@ html body .location-history.browse-page .ch-head-right { flex: none; }
 html body .location-history.browse-page .ch-head-right:empty { display: none; }
 html body .location-history.browse-page .filter-right:empty { display: none; }
 html body .location-history.browse-page .filter-selects .select { width: auto; min-width: 216px; }
+/* The sort select, in the toolbar and in the phone sheet, draws its own arrow. A native Safari select ignores min-height and
+   renders 22 to 25 px, so without this it misses the 42 px (Original) and 44 px (layouts A and C, the sheet) the shared rules give it. */
+html body .location-history.browse-page #history-sort { appearance: none; -webkit-appearance: none; padding-right: 34px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
 
 /* ---------- Quick rows: one paper card, hairline rules, no gaps ---------- */
 html body .location-history.browse-page .ch-rows { background: var(--paper); border: 1px solid var(--line); border-radius: var(--ch-card-radius); overflow: hidden; }
