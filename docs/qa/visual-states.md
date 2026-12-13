@@ -6,7 +6,7 @@ Every state the visual review needs for the location-first UI, in Office state-s
 
 ## How these were verified
 
-375 states, run against the theme preview (the 34 added by T5 are described under Search page scopes, snippets and quick-filter jump, and the 39 added by T6 under People & Access invitations, Trash and sermon delete) at 1280x800 and 390x844 (the sermon merge, merged-address and location-history states were also captured at 1440x900):
+Visual states run against the theme preview at 1280x800 and 390x844 (the sermon merge, merged-address and location-history states were also captured at 1440x900):
 
 ```sh
 node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs --port <free port>
@@ -14,7 +14,9 @@ node --experimental-strip-types --experimental-sqlite scripts/theme-preview.mjs 
 
 The Library states that use the sort, Include archived or place controls (`library-sort-*`, `library-filters-*`, `library-include-archived`) were changed for the Filters sheet and re-run alone at 390x844 and 1280x800 with the same Playwright calls (a throwaway driver, not Office's own parser): every one passed at both widths, with no sideways scroll. They use `&preview=fresh` where they relied on clicking Covers first (a click is blocked by the open sheet), `&preview_filters=` (see Conventions) and, for `library-filters-no-match`, the filter in the address. The thirteen `locations-complete-*` states (Locations to complete) were each run at 390x844 and 1280x800 with the same kind of throwaway Playwright-style driver: every step and `expect` selector matched, and none scrolled sideways. The fourteen `library-search-*` states (Locations/Everything toggle, the Locations-mode no-match action, and the grouped, location-only, sermon-only, no-match, archived-off and include-archived results in Everything mode) were each run at 1440x900 and 390x844 with a throwaway Chrome driver (not Office's own parser) against the theme preview: the seven Everything-mode states ended on their expected element at both widths with no sideways scroll. The Library box lists locations only, so none of them expects sermon results from it: the states that reach them either click `[data-search-mode=everything]` after typing, or start on the search route (`#/search?q=<q>&scope=everything`), and wait for `[data-search-location]` (or `[data-state=no-match]`) before the capture. The Search page in this base has no `[data-search-group]` or `data-search-phase` marker, so those are the waits used. `tests/library-search.test.mjs` covers the behavior. Every `click`, `type` and `select` selector matched exactly one element, every `wait` and `expect` selector became visible, and no state made the page scroll sideways, at those widths. Each state waits for its first control (or, with no control, its expected element) before acting, so a slow first render on a loaded machine does not fail it; all 310 captures passed at a load average above 400. The check parses the states with Office's own `office.visual.states` and runs each step with the same Playwright calls Office uses: it opens the first `navigate` address, ignores any later `navigate` step (so a state never depends on a second navigation), and waits 400 ms after each step. The merge, Editor, Viewer, merged-address and history-table states were also captured as images at both widths and read: the old address `#/sermons/b1000000-0000-4000-8000-000000000002` (Walking on Water) opened directly, as an Owner and as a Viewer, ends on Grace Enough for Today (`b1000000-0000-4000-8000-000000000001`) with the "That address belonged…" toast visible; the merge states open Grace Enough for Today (draft) (`b1000000-0000-4000-8000-000000000900`), choose Grace Enough for Today, show the dry run, then confirm (toast and survivor) or fail (message, dialog open); and the Location history Table puts each occasion's date and version in one row. The rail toggle is not offered on a phone, so its click behavior (expand, collapse, persistence across reload) is covered by the unit test in tests/ui-shell.test.mjs and not by a captured state.
 
-The 27 `all-sermons-*` states (All Sermons list, timeline and tag chips) were each run at 1280x800 and 390x844 (54 runs) with a throwaway Chrome DevTools-protocol driver (not Office's own parser) against the theme preview on 2026-12-09: every `wait` and `expect` selector became visible, every click and select matched one element, and no run scrolled sideways. They were also captured as images and read, in layouts A, C and Original and for Owner, Editor and Viewer. The states that change a saved sort, view or grouping use `preview=fresh` or `preview=editor`, which reset on every load, so no state leaves a choice behind for the next one.
+The 27 `all-sermons-*` states (All Sermons list, timeline and tag chips; the four `all-sermons-link-*` states and four `detail-tag-link*` states for tag links and deep links were added later, see the next paragraph) were each run at 1280x800 and 390x844 (54 runs) with a throwaway Chrome DevTools-protocol driver (not Office's own parser) against the theme preview on 2026-12-09: every `wait` and `expect` selector became visible, every click and select matched one element, and no run scrolled sideways. They were also captured as images and read, in layouts A, C and Original and for Owner, Editor and Viewer. The states that change a saved sort, view or grouping use `preview=fresh` or `preview=editor`, which reset on every load, so no state leaves a choice behind for the next one.
+
+The eight tag-link and deep-link states (`all-sermons-link-tag`, `all-sermons-link-two-tags`, `all-sermons-link-timeline`, `all-sermons-link-sort`, `detail-tag-link`, `detail-tag-link-layout-c`, `detail-tag-link-original`, `detail-tag-link-viewer`) were each run at 1280x800 and 390x844 (16 runs) on 2026-12-13 with the same kind of throwaway driver: every `wait`, `click` and `expect` matched, each click matched one element, and no run scrolled sideways. Their screenshots were read for the Owner and Viewer fixtures in layouts A, C and Original.
 
 The 16 `tag-editor-*` states (Tags on the sermon detail) were each run at 1280x800 and 390x844 (32 runs) with a throwaway Chrome DevTools-protocol driver (not Office's own parser, with focus emulation so `:focus` expects match) against the theme preview on 2026-12-09: every `wait` and `expect` selector became visible or focused, every click and type matched one element, and no run scrolled sideways. They were also captured as images and read, in layouts A, C and Original and for Owner, Editor and Viewer. The states that write use `fresh`, `editor`, `tags-full` or `save-error`, so none leaves a tag behind.
 
@@ -315,9 +317,9 @@ settings-layout-focus-selected = navigate /?preview=default&preview_layout=a&pre
 settings-layout-focus-top-bar = navigate /?preview=default&preview_layout=c&preview_focus=layout-card&state=settings-layout-focus-top-bar#/settings/layout -> expect [data-layout-option][aria-pressed=false]:focus
 
 # Loading, top padding and Original header
-loading-side-rail-library = navigate /?preview=loading&preview_layout=a&preview_rail=collapsed&state=loading-side-rail-library#/library -> expect .loading-page .page-title
+loading-side-rail-library = navigate /?preview=loading&preview_layout=a&preview_rail=collapsed&state=loading-side-rail-library#/library -> expect .splash-logo
 loading-top-bar-library = navigate /?preview=loading&preview_layout=c&state=loading-top-bar-library#/library -> expect .splash-logo
-loading-original-library = navigate /?preview=loading&preview_layout=original&state=loading-original-library#/library -> expect .state-loading
+loading-original-library = navigate /?preview=loading&preview_layout=original&state=loading-original-library#/library -> expect .splash-logo
 splash-library-side-rail = navigate /?preview=loading&preview_layout=a&state=splash-library-side-rail#/library ;; wait .state-splash .splash-logo -> expect .state-splash .splash-logo
 splash-library-top-bar = navigate /?preview=loading&preview_layout=c&state=splash-library-top-bar#/library ;; wait .state-splash .splash-logo -> expect .state-splash .splash-logo
 splash-library-original = navigate /?preview=loading&preview_layout=original&state=splash-library-original#/library ;; wait .state-splash .splash-logo -> expect .state-splash .splash-logo
@@ -468,6 +470,15 @@ delete-return-all-sermons = navigate /?preview=fresh&preview_layout=a&state=dele
 delete-pending = navigate /?preview=slow&preview_layout=a&state=delete-pending#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-action=edit] ;; click [data-action=edit] ;; wait [data-dialog=edit-sermon] [data-tool-toggle=delete] ;; click [data-dialog=edit-sermon] [data-tool-toggle=delete] ;; wait [data-dialog=edit-sermon] [data-action=delete-sermon] ;; click [data-dialog=edit-sermon] [data-action=delete-sermon] ;; wait [data-delete-confirm] ;; click [data-dialog=edit-sermon] [data-action=confirm-delete] -> expect [data-delete-confirm] .form-status:not(:empty)
 delete-error = navigate /?preview=save-error&preview_layout=a&state=delete-error#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-action=edit] ;; click [data-action=edit] ;; wait [data-dialog=edit-sermon] [data-tool-toggle=delete] ;; click [data-dialog=edit-sermon] [data-tool-toggle=delete] ;; wait [data-dialog=edit-sermon] [data-action=delete-sermon] ;; click [data-dialog=edit-sermon] [data-action=delete-sermon] ;; wait [data-delete-confirm] ;; click [data-dialog=edit-sermon] [data-action=confirm-delete] -> expect [data-delete-error]:not([hidden])
 delete-viewer = navigate /?preview=viewer&preview_layout=a&state=delete-viewer#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-view=sermon-detail] -> expect [data-view=sermon-detail]
+
+all-sermons-link-tag = navigate /?preview=default&preview_layout=a&state=all-sermons-link-tag#/all-sermons?tag=grace ;; wait [data-active-tag=grace] -> expect [data-sermon-row]
+all-sermons-link-two-tags = navigate /?preview=default&preview_layout=a&state=all-sermons-link-two-tags#/all-sermons?tag=grace&tag=mercy ;; wait [data-active-tag=mercy] -> expect [data-active-tag=grace]
+all-sermons-link-timeline = navigate /?preview=default&preview_layout=a&state=all-sermons-link-timeline#/all-sermons?view=timeline&group=month&tag=grace ;; wait .timeline-entry -> expect [data-grouping=month][aria-pressed=true]
+all-sermons-link-sort = navigate /?preview=default&preview_layout=a&state=all-sermons-link-sort#/all-sermons?sort=title&dir=asc -> expect [data-sermon-row]
+detail-tag-link = navigate /?preview=default&preview_layout=a&state=detail-tag-link#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-tag-editor] [data-tag-link=grace] ;; click [data-tag-editor] [data-tag-link=grace] ;; wait [data-active-tag=grace] -> expect [data-sermon-row]
+detail-tag-link-layout-c = navigate /?preview=default&preview_layout=c&state=detail-tag-link-layout-c#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-tag-editor] [data-tag-link=grace] ;; click [data-tag-editor] [data-tag-link=grace] ;; wait [data-active-tag=grace] -> expect [data-sermon-row]
+detail-tag-link-original = navigate /?preview=default&preview_layout=original&state=detail-tag-link-original#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-tag-editor] [data-tag-link=grace] ;; click [data-tag-editor] [data-tag-link=grace] ;; wait [data-active-tag=grace] -> expect [data-sermon-row]
+detail-tag-link-viewer = navigate /?preview=viewer&preview_layout=a&state=detail-tag-link-viewer#/sermons/b1000000-0000-4000-8000-000000000001 ;; wait [data-tag-editor] [data-tag-link=grace] -> expect [data-tag-editor=view] [data-tag-link=sufficiency]
 ```
 
 ## What each state shows
@@ -626,6 +637,13 @@ Every state runs at 1280x800 and 390x844 with no sideways scroll. States that ch
 | `all-sermons-timeline-editor` | An Editor sees the same timeline. |
 | `all-sermons-empty` | A workspace with no sermons: "No sermons yet" and an Add sermon button (Owner). |
 | `all-sermons-loading` | While the list loads: the heading stays and a loading state fills the column. |
+| `all-sermons-link-tag` | A link to `#/all-sermons?tag=grace` (the form the detail page's tag pills use): the page opens already filtered, with the active grace chip in the Tags bar and "N sermons with the tag grace". |
+| `all-sermons-link-two-tags` | `?tag=grace&tag=mercy`: two active chips and only sermons with both tags. |
+| `all-sermons-link-timeline` | `?view=timeline&group=month&tag=grace`: the Timeline opens grouped by month, with Month pressed and the grace chip active. The address does not change the saved view or grouping. |
+| `all-sermons-link-sort` | `?sort=title&dir=asc`: the List opens sorted by Title, A to Z. |
+| `detail-tag-link` | The sermon page's tag pills, in the header and in the Tags section (grace, sufficiency), are links. The state clicks the one in the Tags section. Clicking grace opens All Sermons filtered on grace, with the active chip. |
+| `detail-tag-link-layout-c`, `detail-tag-link-original` | The same click-through in the top-bar and Original layouts. |
+| `detail-tag-link-viewer` | A Viewer sees the tag pills as links too (they only read). |
 
 ### Tags on the sermon detail
 
@@ -645,7 +663,7 @@ Sermon 1 (Grace Enough for Today) opens at `#/sermons/b1000000-0000-4000-8000-00
 | `tag-editor-limit-accept` | The same message after Add on a suggestion, which stays offered. |
 | `tag-editor-save-error` | A write the server fails (`save-error`): the plain "Something went wrong on our side" message under the box, the typed text kept. |
 | `tag-editor-no-tags` | A sermon with no tags (the draft duplicate): "No tags yet.", the box, and suggestions. |
-| `tag-editor-viewer`, `tag-editor-viewer-original` | A Viewer sees "Tags (2)" with grace and sufficiency as plain pills and no box, button, link or suggestion, in layout A and Original. |
+| `tag-editor-viewer`, `tag-editor-viewer-original` | A Viewer sees "Tags (2)" with grace and sufficiency as plain pills and no box, button or suggestion, and each name is a link to All Sermons filtered on it, in layout A and Original. |
 | `tag-editor-editor` | An Editor accepts "Enough" and sees it added, the same as an Owner (the `editor` fixture starts from the seeded data on each load). |
 
 ### Viewer (read-only)
@@ -891,11 +909,11 @@ Run on 2026-12-09 at 1280x800 and 390x844 (68 runs) with a throwaway Chrome DevT
 | `settings-layout-focus-other` | Side rail chosen, keyboard focus on the Top bar card: a green ring around the focused card, which stays plain white with a grey border and no chip. The chosen card keeps its tint, heavier border and "Selected" chip with no ring, so the two are told apart while focus is elsewhere. |
 | `settings-layout-focus-selected` | Keyboard focus on the chosen card: the ring sits outside its heavier border, around the tinted fill, and the "Selected" chip stays visible inside the ring. On a phone the cards are stacked full width. |
 | `settings-layout-focus-top-bar` | The same ring in the Top bar layout, on a card that is not chosen: plain white, no chip, while the chosen card keeps its tint and chip. |
-| `loading-side-rail-library`, `loading-side-rail-locations` | Side rail loading: the Library and Locations heading stays at the top and six skeleton rows fill the full width of the same column. The bars are visible on the white rows. |
-| `loading-top-bar-library` | Top bar loading: heading kept, and the logo centred on the viewport in place of the skeleton rows. |
+| `loading-side-rail-library` | Side rail loading: the logo centred on the viewport, with the Library heading kept above it. |
+| `loading-top-bar-library` | Top bar loading: heading kept, and the logo centred on the viewport. |
 | `splash-library-side-rail`, `splash-library-top-bar`, `splash-library-original` | Library loading splash in each layout: the app logo centred on the viewport in a fixed box, the page heading kept above it, and no skeleton rows. The box is the same one the boot HTML shows, so the logo does not move when the app replaces the boot screen. |
 | `splash-library-reduced-motion` | The Library loading splash with reduced motion (`preview_motion=reduce`): the same box, logo and heading, with the logo still (no pulse). |
-| `loading-original-library` | Original loading: the Library heading stays at the top and eight skeleton cards fill the page below it, in the same colour as the side-rail and top-bar bars. |
+| `loading-original-library` | Original loading: the logo centred on the viewport, with the Library heading kept above it. |
 | `original-header-one-line` | Original header, Library: on a phone the mark, the Sermon Bank wordmark and the navigation icons share one row and the wordmark never wraps. The Original navigation icons show the same green keyboard focus ring as the other layouts (see `nav-focus-original-*`). |
 | `original-scroll-reset-on-navigation` | Original layout, a long filtered table scrolled down, then Search chosen: Search opens. A full-page capture cannot show the scroll position, so the reset to the top is asserted by `tests/ui-shell.test.mjs` (moving to another page scrolls to the top once) and was measured at both widths (scrollY 1500 before, 0 after). |
 | `top-bar-library-top-padding` | Top bar Library: the heading clears the bar with the same top spacing as the toolbar below it. |
@@ -956,7 +974,7 @@ Screens changed by the places pager and the #35 polish pass. Check each in Origi
 
 - **Library, Add preaching, a place page and a location opened from Search with more than 500 locations.** [Every location is listed, in name order, and the count matches the number of locations in the workspace. The Add preaching location list offers a location past the 500th. Opening a location found by Search shows its history, never Location not found.]
 - **Places list when the server does not page.** [A workspace with a short list loads from one request and looks the same as before.]
-- **Library while loading (A and C).** [The page heading stays at the top and the loading rows fill the same column below it. The bars are clearly visible on the white rows. Original keeps its heading too, with skeleton cards in the same colour as the A and C bars.]
+- **Library while loading (A and C).** [The page heading stays at the top and the Library loading splash, the logo centred on the viewport, fills the page below it in every layout. Original keeps its heading too.]
 - **Library toolbar on a phone and at a narrow desktop width.** [The search box shows its whole placeholder and the sort select shows its whole selected option. The sort select is full width on a phone.]
 - **Dates in Quick rows and tables.** [Each date is on one line, at every width.]
 - **Place tools on a phone.** [The three tools are stacked, each button is full width and 44px tall, and the alias box and its Add alias button share a row or stack with no sideways scroll.]
@@ -976,8 +994,7 @@ Every state below runs at 1280x800 and 390x844. Re-checked on 2026-12-04 with th
 | Area | States |
 | --- | --- |
 | Settings > Layout cards: chosen vs focused, green focus ring, chosen card tinted, others plain | `settings-layout-side-rail`, `settings-layout-top-bar` (only the chosen card is tinted), `settings-layout-original`, `settings-layout-focus-other`, `settings-layout-focus-selected`, `settings-layout-focus-top-bar` |
-| Loading skeleton, header kept, full-width rows | `loading-side-rail-library`, `loading-original-library` |
-| Library loading splash: logo centred, header kept, reduced motion | `loading-top-bar-library`, `splash-library-side-rail`, `splash-library-top-bar`, `splash-library-original`, `splash-library-reduced-motion` |
+| Library loading splash: logo centred, header kept, reduced motion | `loading-side-rail-library`, `loading-top-bar-library`, `loading-original-library`, `splash-library-side-rail`, `splash-library-top-bar`, `splash-library-original`, `splash-library-reduced-motion` |
 | Settings > Workspace role matrix on a phone: values left-aligned under their labels | `layout-settings-column` |
 | C top padding, Original mobile header, Original scroll reset | `top-bar-library-top-padding`, `original-header-one-line`, `original-scroll-reset-on-navigation` (the page was at scrollY 1500 before Search was chosen and at 0 after, at both widths) |
 | More than 500 locations: picker and search to detail | `many-add-preaching-picker-501`, `many-add-preaching-picker-last`, `many-search-501-opens-detail`, `many-library-last-location`, `many-library-count-table`, `many-place-page-501` |

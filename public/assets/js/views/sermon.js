@@ -2,7 +2,7 @@
 // preaching history with per-occasion editing, shared metadata editing, versioned notes,
 // and existing permitted actions.
 import { h } from '../dom.js';
-import { LIBRARY_HREF, hrefFor, locationHref, notesHref, sermonHref } from '../router.js';
+import { LIBRARY_HREF, hrefFor, locationHref, notesHref, sermonHref, tagHref } from '../router.js';
 import { SOURCE_LABELS, formatStamp, formatWhen, indexingStatus, plural } from '../format.js';
 import { canEdit } from '../permissions.js';
 import { coverFor, spineIndex } from '../covers.js';
@@ -145,6 +145,9 @@ function sermonTabs(sermon, tab, q, route, className = 'view-tabs sermon-tabs') 
     h('a', { href: notesHref(sermon.id, q || '', ctx), 'aria-current': tab === 'notes' ? 'page' : null }, 'Find in notes'));
 }
 
+/** A tag on the detail page opens All Sermons filtered on it. */
+const tagLink = (tag, sermon) => h('a', { class: 'chip-link', href: tagHref(tag, { archived: Boolean(sermon.archived_at) }), 'data-tag-link': tag, title: `All sermons tagged ${tag}` }, tag);
+
 function themedSermonPage(ctx, { editor, history }) {
   const { sermon, route = {} } = ctx;
   const swatch = spineIndex(sermon);
@@ -163,7 +166,7 @@ function themedSermonPage(ctx, { editor, history }) {
           (sermon.scripture_references?.length || sermon.tags?.length)
             ? h('ul', { class: 'detail-chips', 'aria-label': 'Scripture and tags' },
               ...(sermon.scripture_references || []).map(ref => h('li', { class: 'chip-scripture' }, ref)),
-              ...(sermon.tags || []).map(tag => h('li', { class: 'chip-tag' }, tag)))
+              ...(sermon.tags || []).map(tag => h('li', { class: 'chip-tag' }, tagLink(tag, sermon))))
             : null)),
       editor
         ? h('div', { class: 'detail-actions' },
@@ -216,7 +219,7 @@ export function sermonPage(ctx) {
         sermon.archived_at ? h('p', null, h('span', { class: 'pill pill-warn' }, 'Archived')) : null,
         h('ul', { class: 'chips', 'aria-label': 'Scripture and tags' },
           ...(sermon.scripture_references || []).map(ref => h('li', { class: 'chip chip-ref' }, ref)),
-          ...(sermon.tags || []).map(tag => h('li', { class: 'chip' }, tag)))),
+          ...(sermon.tags || []).map(tag => h('li', { class: 'chip' }, tagLink(tag, sermon))))),
       editor
         ? h('div', { class: 'detail-actions' },
           h('button', { type: 'button', class: 'btn', 'data-action': 'edit', onclick: ctx.edit }, 'Edit'),
