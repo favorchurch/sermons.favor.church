@@ -166,6 +166,7 @@ for (const layout of ['original', 'a']) {
     dom.go(links[1].getAttribute('href'));
     await until(() => all(dom.root, e => e.getAttribute('data-active-tag') === 'Hope in God & more').length === 1, 'the active tag chip on All Sermons');
     assert.ok(calls.some(call => /^GET \/api\/workspaces\/[^/]+\/all-sermons\?.*tag=Hope(%20|\+)in(%20|\+)God(%20|\+)%26(%20|\+)more/.test(call)), 'the tag reaches the list endpoint');
+    await until(() => all(dom.root, e => e.getAttribute('id') === 'all-sermons-summary' && !textOf(e).includes('Loading')).length === 1, 'the list request settles before removing the fake DOM');
   }));
 }
 
