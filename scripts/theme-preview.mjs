@@ -464,7 +464,8 @@ export async function createPreviewServer(options = {}) {
       db.execute('INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES (?,?,?)', [await sha256(token), PREVIEW_OWNER.id, PREVIEW_SESSION_EXPIRES_AT]);
       return { db, bucket: memoryBucket(), token, keepSaved: false };
     }
-    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store.startsWith('blank'), firstRunPlaces: store === 'first-run-places', many: store === 'many', lastWeekend: store === 'float-covered', tagsFull: store === 'tags-full', inviteLimit: store === 'invite-limit', docsModal: store === 'sermon-docs-modal' || store === 'sermon-docs-modal-editor', trash: ['fresh', 'editor', 'save-error'].includes(store), role: ['viewer', 'editor'].includes(store) ? store : store === 'blank-editor' || store === 'sermon-docs-modal-editor' ? 'editor' : store === 'blank-viewer' ? 'viewer' : 'owner' });
+    const docsModal = store === 'sermon-docs-modal' || store === 'sermon-docs-modal-editor';
+    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store.startsWith('blank'), firstRunPlaces: store === 'first-run-places', many: store === 'many', lastWeekend: store === 'float-covered', tagsFull: store === 'tags-full', inviteLimit: store === 'invite-limit', docsModal, trash: ['fresh', 'editor', 'save-error'].includes(store), role: ['viewer', 'editor'].includes(store) ? store : store === 'blank-editor' || store === 'sermon-docs-modal-editor' ? 'editor' : store === 'blank-viewer' ? 'viewer' : 'owner' });
     const token = randomToken();
     db.execute('INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES (?,?,?)', [await sha256(token), PREVIEW_OWNER.id, PREVIEW_SESSION_EXPIRES_AT]);
     const bucket = memoryBucket();
