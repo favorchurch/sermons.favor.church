@@ -5,8 +5,9 @@ import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handleRequest } from '../src/auth/app.ts';
 import { randomToken, sha256, SESSION_COOKIE } from '../src/auth/security.ts';
+import { textKey } from '../src/sources/pdf.ts';
 import { DatabaseMock } from '../tests/helpers/d1.mjs';
-import { PREVIEW_OWNER, PREVIEW_PDF_KEY, seedPreviewData } from './theme-preview-data.mjs';
+import { PREVIEW_AWAITING_PDF_VERSION_ID, PREVIEW_OWNER, PREVIEW_PDF_KEY, seedPreviewData } from './theme-preview-data.mjs';
 import { seedCompactHistory } from './compact-history-data.mjs';
 import { HISTORY_SCENARIOS, scenarioStub } from './compact-history-scenarios.mjs';
 
@@ -17,10 +18,10 @@ const LAYOUTS = ['a', 'c', 'original'];
 // The preview session never expires (9999-12-31). A full visual capture can run for over an hour, and a session that
 // lapsed mid-run would send every later state to the sign-in screen.
 export const PREVIEW_SESSION_EXPIRES_AT = 253402300799;
-export const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'editor', 'slow', 'denied', 'blank', 'blank-editor', 'blank-viewer', 'first-run-places', 'save-error', 'fresh', 'many', 'float-covered', 'tags-full', 'invite-limit', 'compact-history', 'compact-history-viewer'];
+export const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'editor', 'slow', 'denied', 'blank', 'blank-editor', 'blank-viewer', 'first-run-places', 'save-error', 'fresh', 'many', 'float-covered', 'tags-full', 'invite-limit', 'compact-history', 'compact-history-viewer', 'sermon-docs-modal', 'sermon-docs-modal-editor'];
 /** These fixtures start from the seeded data on every page load, so a write captured at one width can be captured again at the next. */
 // The compact-history fixtures reset too, so a sort or view one capture saves never carries into the next.
-const RESETTING_FIXTURES = ['slow', 'fresh', 'editor', 'tags-full', 'proto-upload-failed', 'compact-history', 'compact-history-viewer'];
+const RESETTING_FIXTURES = ['slow', 'fresh', 'editor', 'tags-full', 'proto-upload-failed', 'compact-history', 'compact-history-viewer', 'sermon-docs-modal', 'sermon-docs-modal-editor'];
 /** The compact-history fixtures: the Gold Stamped prototype's data (scripts/compact-history-data.mjs), owner or Viewer. */
 const COMPACT_HISTORY_FIXTURES = { 'compact-history': 'owner', 'compact-history-viewer': 'viewer' };
 // ?preview_history=<scenario> drives a place page to one of the 22 reference states (scripts/compact-history-scenarios.mjs).
@@ -112,7 +113,10 @@ export const PROTOTYPE_STATES = [
   'easy-add-integrations-enabled',
   'easy-add-gdoc-added',
   'easy-add-drive-picked',
-  'docs-picker-open',
+  'sermon-docs-modal',
+  'sermon-docs-consent',
+  'sermon-docs-revoke',
+  'sermon-docs-add',
   'recent-panel-open',
   'sermon-detail-breadcrumb',
   'sermon-owner-tags',
@@ -235,18 +239,26 @@ const timer = setInterval(() => {
 setTimeout(() => clearInterval(timer), 30000);
 `;
   }
-  if (state === 'docs-picker-open') {
-    return `if (!location.hash.startsWith('#/settings/docs')) location.hash = '#/settings/docs';
-let done = false;
+  if (state === 'sermon-docs-modal' || state === 'sermon-docs-consent' || state === 'sermon-docs-revoke' || state === 'sermon-docs-add') {
+    const follow = {
+      'sermon-docs-consent': '[data-action="consent"]',
+      'sermon-docs-revoke': '[data-action="revoke"]',
+      'sermon-docs-add': '[data-action="open-add-pdf"]'
+    }[state];
+    return `if (!location.hash.startsWith('#/sermons/')) location.hash = '#/sermons/b1000000-0000-4000-8000-000000000001?loc=d1000000-0000-4000-8000-000000000001';
+let opened = false;
 const timer = setInterval(() => {
-  if (done) return;
-  const input = document.querySelector('#docs-sermon[data-sermon-picker="choose"]');
-  if (!input) return;
-  done = true;
+  if (!opened) {
+    const btn = document.querySelector('[data-action="manage-docs"]');
+    if (!btn) return;
+    opened = true;
+    btn.click();
+    ${follow ? '' : 'clearInterval(timer);'}
+  }${follow ? `
+  const next = document.querySelector(${JSON.stringify(`dialog[data-dialog="docs-privacy"][open] ${follow}`)});
+  if (!next) return;
   clearInterval(timer);
-  input.focus();
-  input.value = 'Grace';
-  input.dispatchEvent(new Event('input', { bubbles: true }));
+  next.click();` : ''}
 }, 40);
 setTimeout(() => clearInterval(timer), 30000);
 `;
@@ -428,7 +440,13 @@ export async function createPreviewServer(options = {}) {
       async get(key) {
         const entry = objects.get(key);
         if (!entry) return null;
-        return { body: entry.bytes, size: entry.bytes.byteLength, httpMetadata: entry.httpMetadata };
+        return {
+          body: entry.bytes,
+          size: entry.bytes.byteLength,
+          httpMetadata: entry.httpMetadata,
+          text: async () => new TextDecoder().decode(entry.bytes),
+          arrayBuffer: async () => entry.bytes.slice().buffer
+        };
       },
       async put(key, value, opts = {}) {
         const bytes = value instanceof Uint8Array ? value : new Uint8Array(typeof value === 'string' ? Buffer.from(value) : await new Response(value).arrayBuffer());
@@ -446,13 +464,17 @@ export async function createPreviewServer(options = {}) {
       db.execute('INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES (?,?,?)', [await sha256(token), PREVIEW_OWNER.id, PREVIEW_SESSION_EXPIRES_AT]);
       return { db, bucket: memoryBucket(), token, keepSaved: false };
     }
-    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store.startsWith('blank'), firstRunPlaces: store === 'first-run-places', many: store === 'many', lastWeekend: store === 'float-covered', tagsFull: store === 'tags-full', inviteLimit: store === 'invite-limit', trash: ['fresh', 'editor', 'save-error'].includes(store), role: ['viewer', 'editor'].includes(store) ? store : store === 'blank-editor' ? 'editor' : store === 'blank-viewer' ? 'viewer' : 'owner' });
+    const docsModal = store === 'sermon-docs-modal' || store === 'sermon-docs-modal-editor';
+    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store.startsWith('blank'), firstRunPlaces: store === 'first-run-places', many: store === 'many', lastWeekend: store === 'float-covered', tagsFull: store === 'tags-full', inviteLimit: store === 'invite-limit', docsModal, trash: ['fresh', 'editor', 'save-error'].includes(store), role: ['viewer', 'editor'].includes(store) ? store : store === 'blank-editor' || store === 'sermon-docs-modal-editor' ? 'editor' : store === 'blank-viewer' ? 'viewer' : 'owner' });
     const token = randomToken();
     db.execute('INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES (?,?,?)', [await sha256(token), PREVIEW_OWNER.id, PREVIEW_SESSION_EXPIRES_AT]);
     const bucket = memoryBucket();
     if (store !== 'empty' && store !== 'no-workspace') await seedThumbnail(db, bucket);
     if (db.query('SELECT 1 FROM sermon_versions WHERE r2_object_key = ?', [PREVIEW_PDF_KEY]).length) {
       await bucket.put(PREVIEW_PDF_KEY, PREVIEW_PDF, { httpMetadata: { contentType: 'application/pdf' } });
+    }
+    if (docsModal) {
+      await bucket.put(textKey('c1000000-0000-4000-8000-000000000001', PREVIEW_AWAITING_PDF_VERSION_ID), 'Grace upon grace: illustration notes on Psalm 119:105 and Matthew 14:22-33.', { httpMetadata: { contentType: 'text/plain; charset=utf-8' } });
     }
     return { db, bucket, token, keepSaved: false };
   }
@@ -478,7 +500,7 @@ export async function createPreviewServer(options = {}) {
     return promise;
   };
   const fixtureFor = (name, layout) => {
-    const store = ['empty', 'no-workspace', 'viewer', 'editor', 'slow', 'blank', 'blank-editor', 'blank-viewer', 'first-run-places', 'fresh', 'save-error', 'many', 'float-covered', 'tags-full', 'invite-limit', 'proto-upload-failed', ...Object.keys(COMPACT_HISTORY_FIXTURES)].includes(name) ? name : defaultStore;
+    const store = ['empty', 'no-workspace', 'viewer', 'editor', 'slow', 'blank', 'blank-editor', 'blank-viewer', 'first-run-places', 'fresh', 'save-error', 'many', 'float-covered', 'tags-full', 'invite-limit', 'proto-upload-failed', 'sermon-docs-modal', 'sermon-docs-modal-editor', ...Object.keys(COMPACT_HISTORY_FIXTURES)].includes(name) ? name : defaultStore;
     if (!stores.has(store)) stores.set(store, trackFixture(openFixture(store, layout)));
     return stores.get(store);
   };
@@ -566,11 +588,12 @@ export async function createPreviewServer(options = {}) {
       const cookieFixture = readCookie(incoming.headers.cookie, FIXTURE_COOKIE);
       const cookieLayout = readCookie(incoming.headers.cookie, LAYOUT_COOKIE);
       const cookieProto = readCookie(incoming.headers.cookie, PROTO_COOKIE);
-      const activeProto = queryProto ?? (incoming.method === 'GET' && url.pathname === '/' ? null : cookieProto);
+      const requestedProto = queryProto ?? (incoming.method === 'GET' && url.pathname === '/' ? null : cookieProto);
       const baseFixture = queryFixture ?? (FIXTURES.includes(cookieFixture) ? cookieFixture : 'default');
-      const fixtureName = activeProto === 'easy-add-upload-failed' && baseFixture === 'default'
+      const fixtureName = requestedProto === 'easy-add-upload-failed' && baseFixture === 'default'
         ? 'proto-upload-failed'
         : baseFixture;
+      const activeProto = requestedProto ?? (fixtureName === 'sermon-docs-modal' || fixtureName === 'sermon-docs-modal-editor' ? 'sermon-docs-modal' : null);
       if (incoming.method === 'GET' && url.pathname === '/' && RESETTING_FIXTURES.includes(fixtureName) && stores.has(fixtureName)) {
         const old = stores.get(fixtureName);
         stores.delete(fixtureName);
@@ -654,7 +677,7 @@ export async function createPreviewServer(options = {}) {
           queryFocus ? focusStubPath(queryFocus) : null,
           queryFilters ? filtersStubPath(queryFilters) : null,
           queryFile ? fileStubPath(queryFile) : null,
-          queryProto ? protoStubPath(queryProto) : null,
+          activeProto ? protoStubPath(activeProto) : null,
           queryHistory ? historyStubPath(queryHistory) : null
         ].filter(Boolean);
         if (stubs.length) payload = Buffer.from(payload.toString('utf8').replace('<head>', () => `<head>${stubs.map(path => `<script src="${path}"></script>`).join('')}`));

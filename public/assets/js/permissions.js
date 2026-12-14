@@ -42,7 +42,6 @@ export const SECTION_ACCESS = {
   people: canManagePeople,
   import: canEdit,
   trash: canUseTrash,
-  docs: () => true,
   workspace: () => true
 };
 export const canSeeSection = (role, key) => Boolean(SECTION_ACCESS[key]?.(role));

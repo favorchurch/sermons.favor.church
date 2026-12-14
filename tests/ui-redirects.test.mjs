@@ -12,7 +12,7 @@ import { FakeDocument, FakeElement, all, one, textOf } from './helpers/fake-dom.
 const root = new URL('../', import.meta.url).pathname;
 const J = path => `${root}public/assets/js/${path}`;
 const { createApp } = await import(J('app.js'));
-const { createApi } = await import(J('api.js'));
+const { createApi, ApiError: ClientApiError } = await import(J('api.js'));
 
 let inFlight = 0;
 
@@ -98,12 +98,15 @@ test('legacyRedirect maps every old address to its current one and leaves curren
     ['#/locations/none', '#/library'],
     ['#/locations/' + ids.place1, '#/library/places/' + ids.place1],
     ['#/locations/' + UPPER, '#/library/places/' + ids.place1],
-    ['#/settings/places', '#/library']
+    ['#/settings/places', '#/library'],
+    ['#/settings/docs', '#/library'],
+    ['#/settings/docs?sermon=not-a-uuid', '#/library']
   ];
   for (const [from, to] of table) assert.equal(legacyRedirect(from), to, from);
   for (const current of [
     '', '#/library', '#/library/places/' + ids.place1, '#/library/places/none', '#/locations/complete', '#/all-sermons', '#/search?q=x',
-    '#/settings/workspace', '#/settings/layout', '#/sermons/' + ids.sermon1, '#/locations/not-a-uuid', '#/locations/' + ids.place1 + '/x'
+    '#/settings/workspace', '#/settings/layout', '#/sermons/' + ids.sermon1, '#/locations/not-a-uuid', '#/locations/' + ids.place1 + '/x',
+    '#/settings/docs?sermon=' + ids.sermon1
   ]) assert.equal(legacyRedirect(current), null, current + ' is not an old address');
 });
 
@@ -244,3 +247,95 @@ test('no source file builds a #/locations address except the Locations to comple
   }
   assert.deepEqual(offenders.filter(o => !o.startsWith('public/assets/js/router.js')), []);
 });
+
+test('no file in public/ builds a settings/docs link, and #/settings/docs redirects with location.replace', () => withFixture(async f => {
+  const files = [];
+  const walk = async dir => {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const path = dir + '/' + entry.name;
+      if (entry.isDirectory()) await walk(path);
+      else if (/\.(js|html)$/.test(entry.name)) files.push(path);
+    }
+  };
+  await walk(root + 'public');
+  const docsRefs = [];
+  for (const path of files) {
+    const text = await readFile(path, 'utf8');
+    text.split('\n').forEach((line, i) => {
+      const code = line.replace(/^\s*(\/\/|\*|\/\*).*$/, '').replace(/\s\/\/.*$/, '');
+      if (/section:\s*['"]docs['"]|#\/settings\/docs/.test(code)) docsRefs.push(`${path.slice(root.length)}:${i + 1}: ${line.trim()}`);
+    });
+  }
+  assert.deepEqual(docsRefs, []);
+
+  // #/settings/docs without a sermon replaces with #/library (never pushes).
+  const noSermon = await mountApp(f, 'owner', { hash: '#/settings/docs' });
+  await until(() => noSermon.hash() === '#/library', 'no sermon -> library');
+  assert.deepEqual(noSermon.redirected, ['#/library']);
+  assert.deepEqual(noSermon.pushed, []);
+
+  // #/settings/docs?sermon=<unknown> replaces with #/library.
+  const unknown = await mountApp(f, 'owner', { hash: `#/settings/docs?sermon=${uuid(99)}` });
+  await until(() => unknown.hash() === '#/library', 'unknown sermon -> library');
+  assert.deepEqual(unknown.redirected, ['#/library']);
+  assert.deepEqual(unknown.pushed, []);
+
+  // #/settings/docs?sermon=<known> replaces with sermon detail and opens modal for editor roles, not viewer.
+  const editor = await mountApp(f, 'editor', { hash: `#/settings/docs?sermon=${ids.sermon1}` });
+  await until(() => editor.hash() === `#/sermons/${ids.sermon1}`, 'editor -> sermon detail');
+  assert.deepEqual(editor.redirected, [`#/sermons/${ids.sermon1}`]);
+  assert.deepEqual(editor.pushed, []);
+  await until(() => all(editor.document.body, e => e.tag === 'dialog' && e.open && e.getAttribute('data-dialog') === 'docs-privacy').length === 1, 'editor modal open');
+
+  const viewer = await mountApp(f, 'viewer', { hash: `#/settings/docs?sermon=${ids.sermon1}` });
+  await until(() => viewer.hash() === `#/sermons/${ids.sermon1}` && /Alpha Hope Sermon/.test(textOf(viewer.root)), 'viewer -> sermon detail');
+  assert.deepEqual(viewer.redirected, [`#/sermons/${ids.sermon1}`]);
+  assert.deepEqual(viewer.pushed, []);
+  assert.equal(all(viewer.document.body, e => e.tag === 'dialog' && e.open).length, 0, 'viewer has no modal');
+
+  // Transient 503 during #/settings/docs lookup shows errorState with Try again and recovers on click.
+  const baseApi = realApi(f, 'owner');
+  let failOnce = true;
+  const retryApi = {
+    ...baseApi,
+    get: path => {
+      if (path.endsWith(`/sermons/${ids.sermon1}`) && failOnce) {
+        failOnce = false;
+        return Promise.reject(new ClientApiError(503, 'unavailable'));
+      }
+      return baseApi.get(path);
+    }
+  };
+  const retried = await mountApp(f, 'owner', { hash: `#/settings/docs?sermon=${ids.sermon1}`, api: retryApi });
+  await until(() => /This sermon could not be loaded/.test(textOf(retried.root)), '503 error state shown');
+  assert.deepEqual(retried.redirected, [], 'does not redirect on transient 503');
+  one(retried.root, e => e.tag === 'button' && /Try again/.test(textOf(e))).dispatch('click');
+  await until(() => retried.hash() === `#/sermons/${ids.sermon1}`, 'recovered on Try again');
+  await until(() => all(retried.document.body, e => e.tag === 'dialog' && e.open && e.getAttribute('data-dialog') === 'docs-privacy').length === 1, 'modal opened after retry');
+
+  // 403 during #/settings/docs lookup redirects to #/library.
+  const forbiddenApi = {
+    ...baseApi,
+    get: path => (path.endsWith(`/sermons/${ids.sermon1}`) ? Promise.reject(new ClientApiError(403, 'forbidden')) : baseApi.get(path))
+  };
+  const denied = await mountApp(f, 'owner', { hash: `#/settings/docs?sermon=${ids.sermon1}`, api: forbiddenApi });
+  await until(() => denied.hash() === '#/library', '403 sermon lookup -> library');
+  assert.deepEqual(denied.redirected, ['#/library']);
+  assert.deepEqual(denied.pushed, []);
+
+  // Navigating away before held lookup settles cancels the redirect and modal open.
+  let releasePending = null;
+  const heldApi = {
+    ...baseApi,
+    get: path => (path.endsWith(`/sermons/${ids.sermon1}`)
+      ? new Promise(resolve => { releasePending = () => resolve(baseApi.get(path)); })
+      : baseApi.get(path))
+  };
+  const cancelled = await mountApp(f, 'owner', { hash: `#/settings/docs?sermon=${ids.sermon1}`, api: heldApi });
+  await until(() => typeof releasePending === 'function', 'lookup in flight');
+  cancelled.go('#/library');
+  await releasePending();
+  await settle();
+  assert.equal(cancelled.hash(), '#/library', 'navigating away cancels redirect');
+  assert.equal(all(cancelled.document.body, e => e.tag === 'dialog' && e.open).length, 0, 'stale lookup does not open modal');
+}));

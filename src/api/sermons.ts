@@ -59,7 +59,7 @@ export async function listSermons(c: Ctx): Promise<Response> {
 }
 
 /**
- * GET /sermon-choices (any member). The one list every sermon chooser reads: Add preaching, Merge into and Docs & Privacy.
+ * GET /sermon-choices (any member). The one list every sermon chooser reads: Add preaching and Merge into.
  * Lean rows (no description, no versions) with what a chooser shows: Scripture, series, preaching count and the latest
  * dated preaching. `archived` is exclude, include (default) or only; page with limit (max 500) and offset like /sermons.
  */

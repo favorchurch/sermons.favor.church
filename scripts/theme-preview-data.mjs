@@ -5,6 +5,7 @@
 // be merged, and an archived sermon (hidden until "Include archived" is on).
 /** Storage key of the seeded PDF notes for Grace Enough for Today; the preview server stores a PDF under it. */
 export const PREVIEW_PDF_KEY = 'preview/grace-enough-for-today.pdf';
+export const PREVIEW_AWAITING_PDF_VERSION_ID = 'e1000000-0000-4000-8000-000000000104';
 export const PREVIEW_OWNER = { id: 'a1000000-0000-4000-8000-000000000001', email: 'preview@example.test', name: 'Preview Owner' };
 /** Locations the many fixture adds in front of Riverbend Chapel in name order. */
 export const MANY_FILLER_PLACES = 600;
@@ -71,7 +72,7 @@ export const PREVIEW_TRASH = [
   ['The Old Well, Second Draft', '', 'Genesis 26:18-25', true, 0, '2026-11-28 07:45:00']
 ];
 
-export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace = false, blank = false, many = false, lastWeekend = false, tagsFull = false, inviteLimit = false, trash = false, firstRunPlaces = false, role = 'owner' } = {}) {
+export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace = false, blank = false, many = false, lastWeekend = false, tagsFull = false, inviteLimit = false, trash = false, firstRunPlaces = false, docsModal = false, role = 'owner' } = {}) {
   if (!['a', 'c', 'original'].includes(layout)) throw new Error('Unsupported preview layout');
   if (!['owner', 'editor', 'viewer'].includes(role)) throw new Error('Unsupported preview role');
   const owner = PREVIEW_OWNER;
@@ -194,6 +195,15 @@ export function seedPreviewData(db, { empty = false, layout = 'a', noWorkspace =
   const pdfVersion = 'e1000000-0000-4000-8000-000000000101';
   db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,r2_object_key,indexing_state) VALUES (?,?,?,'PDF notes','pdf',?,'not_indexed')",
     [pdfVersion, workspaces[0].id, firstSermon, PREVIEW_PDF_KEY]);
+  if (docsModal) {
+    // Seed every document indexing state on Sermon 1 for the Docs & Privacy modal preview, dated earlier so they appear first.
+    db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,r2_object_key,indexing_state,created_at) VALUES (?,?,?,'With illustrations (PDF)','pdf',?,'awaiting_consent','2026-11-01 09:00:00')",
+      [PREVIEW_AWAITING_PDF_VERSION_ID, workspaces[0].id, firstSermon, PREVIEW_PDF_KEY]);
+    db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,r2_object_key,indexing_state,created_at) VALUES (?,?,?,'Scan copy (PDF)','pdf',?,'failed','2026-11-02 09:00:00')",
+      ['e1000000-0000-4000-8000-000000000105', workspaces[0].id, firstSermon, PREVIEW_PDF_KEY]);
+    db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,r2_object_key,indexing_state,created_at) VALUES (?,?,?,'2025 outline (PDF)','pdf',?,'revoked','2026-11-03 09:00:00')",
+      ['e1000000-0000-4000-8000-000000000106', workspaces[0].id, firstSermon, PREVIEW_PDF_KEY]);
+  }
   // A failed extraction on the third sermon exercises Retry without altering the first sermon's history.
   db.execute("INSERT INTO sermon_versions(id,workspace_id,sermon_id,label,source_type,r2_object_key,indexing_state) VALUES (?,?,?,'PDF notes','pdf',?,'failed')",
     ['e1000000-0000-4000-8000-000000000103', workspaces[0].id, uuid(3), PREVIEW_PDF_KEY]);

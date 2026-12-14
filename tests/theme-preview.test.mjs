@@ -123,7 +123,10 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
       'easy-add-integrations-enabled',
       'easy-add-gdoc-added',
       'easy-add-drive-picked',
-      'docs-picker-open',
+      'sermon-docs-modal',
+      'sermon-docs-consent',
+      'sermon-docs-revoke',
+      'sermon-docs-add',
       'recent-panel-open',
       'sermon-detail-breadcrumb',
       'sermon-owner-tags',
@@ -145,7 +148,24 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
     const severalNotesStub = await (await fetch(`${base}/__preview/proto-easy-add-several-notes.js`)).text();
     assert.doesNotMatch(severalNotesStub, /__SB_FEATURES__/, 'easy-add-several-notes keeps Google integrations off so disabled reasons show');
     assert.match(await (await fetch(`${base}/__preview/proto-merge-picker-open.js`)).text(), /merge-sermon/);
-    assert.match(await (await fetch(`${base}/__preview/proto-docs-picker-open.js`)).text(), /#\/settings\/docs[\s\S]*#docs-sermon\[data-sermon-picker="choose"\][\s\S]*'Grace'/);
+    assert.match(await (await fetch(`${base}/__preview/proto-sermon-docs-modal.js`)).text(), /#\/sermons\/[\s\S]*\[data-action="manage-docs"\]/);
+    const modalPage = await fetch(`${base}/?preview=sermon-docs-modal&preview_layout=a`);
+    assert.equal(modalPage.status, 200);
+    assert.match(await modalPage.text(), /<script src="\/__preview\/proto-sermon-docs-modal\.js"><\/script>/);
+    const modalSermon = await (await apiGet(base, `/sermons/${GRACE}`, 'sermon-docs-modal')).json();
+    assert.deepEqual([...new Set(modalSermon.versions.map(v => v.indexing_state))].sort(), ['awaiting_consent', 'failed', 'indexed', 'not_indexed', 'revoked'], 'sermon-docs-modal fixture covers every indexing state');
+    const editorModalPage = await fetch(`${base}/?preview=sermon-docs-modal-editor&preview_layout=a`);
+    assert.equal(editorModalPage.status, 200);
+    assert.match(await editorModalPage.text(), /<script src="\/__preview\/proto-sermon-docs-modal\.js"><\/script>/);
+    const editorWorkspaces = (await (await fetch(`${base}/api/workspaces`, { headers: { cookie: 'sb_preview=sermon-docs-modal-editor' } })).json()).workspaces;
+    assert.equal(editorWorkspaces.find(w => w.id === W1).role, 'editor');
+    const consented = await fetch(`${base}/api/workspaces/${W1}/sermons/${GRACE}/versions/e1000000-0000-4000-8000-000000000104/consent`, {
+      method: 'POST', headers: { cookie: 'sb_preview=sermon-docs-modal' }
+    });
+    assert.equal(consented.status, 200, 'awaiting_consent version in sermon-docs-modal has held text and can be consented');
+    await fetch(`${base}/?preview=sermon-docs-modal&preview_layout=a`);
+    const resetModalSermon = await (await apiGet(base, `/sermons/${GRACE}`, 'sermon-docs-modal')).json();
+    assert.equal(resetModalSermon.versions.find(v => v.id === 'e1000000-0000-4000-8000-000000000104')?.indexing_state, 'awaiting_consent', 'sermon-docs-modal resets on each page load');
     // Integrations are on only in easy-add-integrations-enabled, with a picker adapter so the Drive control is enabled.
     const integrationsStub = await (await fetch(`${base}/__preview/proto-easy-add-integrations-enabled.js`)).text();
     assert.match(integrationsStub, /__SB_FEATURES__ = \{ googleDocs: true, googleDrive: true, pickDriveFile:/);
@@ -211,7 +231,7 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
     }
 
     // Execute every interactive protoStub against a mock DOM/window harness to verify selectors and callbacks run cleanly.
-    for (const proto of ['easy-add-empty', 'easy-add-auto-linked', 'easy-add-several-notes', 'easy-add-more-details', 'easy-add-picker-open', 'easy-add-upload-failed', 'easy-add-integrations-enabled', 'easy-add-gdoc-added', 'easy-add-drive-picked', 'merge-picker-open', 'docs-picker-open', 'recent-panel-open', 'sermon-owner-scripture-edit']) {
+    for (const proto of ['easy-add-empty', 'easy-add-auto-linked', 'easy-add-several-notes', 'easy-add-more-details', 'easy-add-picker-open', 'easy-add-upload-failed', 'easy-add-integrations-enabled', 'easy-add-gdoc-added', 'easy-add-drive-picked', 'merge-picker-open', 'sermon-docs-modal', 'sermon-docs-consent', 'sermon-docs-revoke', 'sermon-docs-add', 'recent-panel-open', 'sermon-owner-scripture-edit']) {
       const code = await (await fetch(`${base}/__preview/proto-${proto}.js`)).text();
       const events = [];
       const makeEl = (sel, attrs = {}) => ({
@@ -240,7 +260,10 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
         '.lf-bar': makeEl('bar'),
         'dialog[data-dialog="add-preaching"][open]': makeEl('add-dialog'),
         'dialog[data-dialog="merge-sermon"][open] [data-sermon-picker="choose"]': makeEl('merge-picker'),
-        '#docs-sermon[data-sermon-picker="choose"]': makeEl('docs-picker'),
+        '[data-action="manage-docs"]': makeEl('manage-docs'),
+        'dialog[data-dialog="docs-privacy"][open] [data-action="consent"]': makeEl('docs-consent'),
+        'dialog[data-dialog="docs-privacy"][open] [data-action="revoke"]': makeEl('docs-revoke'),
+        'dialog[data-dialog="docs-privacy"][open] [data-action="open-add-pdf"]': makeEl('docs-open-add'),
         'input[name="title"]': makeEl('title'),
         'input[name="occasion"]': makeEl('occasion'),
         'input[name="pdf"]': makeEl('pdf'),
@@ -265,7 +288,10 @@ test('preview_focus focuses a listed nav control, unknown targets fail, the slow
       });
       for (let i = 0; i < timers.length && i < 10; i++) timers[i]();
       assert.ok(events.length > 0, `${proto} stub exercised DOM actions (${events.join(', ')})`);
-      if (proto === 'docs-picker-open') assert.deepEqual(events.filter(e => /^docs-picker:/.test(e)), ['docs-picker:focus', 'docs-picker:input'], 'docs-picker-open types in the Docs & Privacy sermon chooser');
+      if (proto === 'sermon-docs-modal') assert.ok(events.includes('manage-docs:click'), 'sermon-docs-modal clicks Manage documents and privacy');
+      if (proto === 'sermon-docs-consent') assert.ok(events.includes('manage-docs:click') && events.includes('docs-consent:click'));
+      if (proto === 'sermon-docs-revoke') assert.ok(events.includes('manage-docs:click') && events.includes('docs-revoke:click'));
+      if (proto === 'sermon-docs-add') assert.ok(events.includes('manage-docs:click') && events.includes('docs-open-add:click'));
       if (proto === 'easy-add-gdoc-added') {
         assert.ok(events.includes('gdoc-input:input') && events.includes('gdoc-add:click'), 'a Docs link is typed and added');
         assert.ok(!events.includes('drive:click'), 'the Drive picker is not used');

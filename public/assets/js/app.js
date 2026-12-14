@@ -29,6 +29,7 @@ import {
 } from './all-sermons-model.js';
 import { shapeSearch, stagesFor } from './search-model.js';
 import { settingsPage } from './views/settings.js';
+import { docsPrivacyDialog } from './views/docs-privacy.js';
 import { joinForm } from './views/join.js';
 import { loadingState, emptyState, errorState, deniedState } from './views/states.js';
 import { canEdit, isOwner } from './permissions.js';
@@ -79,6 +80,8 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   let allSermons = null; // { key, phase, data?, error? } for the All Sermons page; the key names every choice the answer depends on
   let allSermonsAddress = null; // the All Sermons address whose choices (view, sort, group, tags) the page already took in
   let placeLookup = null; // { id, phase } for a place page whose place is not in the loaded list (merged away, new, or gone)
+  let docsLookup = null; // { id, phase, error } for resolving legacy #/settings/docs?sermon=<uuid>
+  let pendingDocsModal = null; // sermon id whose Docs & Privacy modal should open after #/settings/docs redirect
   let lastSignature = null;
   let lastRoute = null; // the route last drawn, so a place page knows it is being returned to from one of its sermons
   let headerSignature = null;
@@ -172,6 +175,8 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
   async function loadWorkspace({ firstRunOnLibrary = false } = {}) {
     state.phase = 'loading';
     detail = null;
+    docsLookup = null;
+    pendingDocsModal = null;
     const current = state.workspaces.find(w => w.id === state.workspaceId);
     state.role = current ? current.role : null;
     client = createLibraryClient(api, state.workspaceId);
@@ -329,6 +334,8 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     tagEditor = null;
     notes = null;
     placeLookup = null;
+    docsLookup = null;
+    pendingDocsModal = null;
     setHash(LIBRARY_HREF);
     loadWorkspace({ firstRunOnLibrary: true });
   }
@@ -884,6 +891,63 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     };
   }
 
+  function openDocsModal(sermon) {
+    if (!canEdit(state.role)) return null;
+    return docsPrivacyDialog({
+      client,
+      sermon,
+      role: state.role,
+      toast,
+      onChanged: async fresh => {
+        if (!fresh) return;
+        if (detail?.id === sermon.id) {
+          detail = { id: fresh.id, phase: 'ready', sermon: fresh };
+          if (fresh.id !== sermon.id) {
+            const route = currentRoute();
+            if (route.name === 'sermon' && route.id === sermon.id) {
+              toast(`That address belonged to a sermon that was merged. Showing “${fresh.title}”.`);
+              replaceHash(hrefFor({ ...route, id: fresh.id }));
+            }
+          }
+        }
+        await refreshLibrary();
+        if (currentRoute().name === 'sermon' && currentRoute().id === fresh.id) render();
+      }
+    });
+  }
+
+  /**
+   * Legacy #/settings/docs?sermon=<uuid>: verify the sermon exists, replace the address with its detail page,
+   * and open the modal for roles that can edit. Missing or unknown sermons redirect to #/library.
+   */
+  async function resolveLegacyDocs(id) {
+    const workspaceId = state.workspaceId;
+    const lookup = { id, phase: 'loading' };
+    docsLookup = lookup;
+    try {
+      const sermon = await client.getSermon(id);
+      if (docsLookup !== lookup || state.workspaceId !== workspaceId) return;
+      const current = currentRoute();
+      if (current.name !== 'legacy-docs' || current.sermon !== id) return;
+      docsLookup = null;
+      detail = { id: sermon.id, phase: 'ready', sermon };
+      pendingDocsModal = canEdit(state.role) ? sermon.id : null;
+      redirect(sermonHref(sermon.id));
+    } catch (error) {
+      if (docsLookup !== lookup || state.workspaceId !== workspaceId) return;
+      const current = currentRoute();
+      if (current.name !== 'legacy-docs' || current.sermon !== id) return;
+      if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+        docsLookup = null;
+        redirect(LIBRARY_HREF);
+        return;
+      }
+      lookup.phase = 'failed';
+      lookup.error = error;
+      render();
+    }
+  }
+
   function sermonView(route) {
     if (!detail || detail.id !== route.id) {
       detail = { id: route.id, phase: 'loading' };
@@ -940,6 +1004,7 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
         } : null
       }),
       logPreaching: () => openAddPreaching({ placeId: route.loc || null, sermonId: sermon.id }),
+      manageDocs: canEdit(state.role) ? () => openDocsModal(sermon) : null,
       // Owners only: correct the detected Scripture (sends just that field). Tags are edited in the tag editor.
       editScripture: isOwner(state.role) ? () => editScriptureDialog({ client, sermon, onSaved: done('Scripture saved.') }) : null,
       editEvent: event => editEventDialog({
@@ -1079,11 +1144,23 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
     if (route.name !== 'search') search = null;
     if (route.name !== 'all-sermons') { allSermons = null; allSermonsAddress = null; }
     if (route.name !== 'sermon') tagEditor = null;
+    if (route.name !== 'legacy-docs') docsLookup = null;
+    if (route.name !== 'sermon' && route.name !== 'legacy-docs') pendingDocsModal = null;
     if (!(route.name === 'sermon' && route.tab === 'notes')) notes = null;
     if (!(route.name === 'settings' && route.section === 'layout')) state.layoutError = null;
 
     if (route.name === 'welcome') {
       return firstRunView(route.step);
+    }
+    if (route.name === 'legacy-docs' && route.sermon) {
+      if (docsLookup?.id !== route.sermon) track(resolveLegacyDocs(route.sermon));
+      if (docsLookup?.phase === 'failed') {
+        return errorState({
+          title: 'This sermon could not be loaded', body: describeError(docsLookup.error),
+          actions: [h('button', { type: 'button', class: 'btn btn-primary', onclick: () => { docsLookup = null; render(); } }, 'Try again')]
+        });
+      }
+      return loading('Loading sermon…');
     }
     if (route.name === 'sermon') return sermonView(route);
     detail = null;
@@ -1207,6 +1284,11 @@ export function createApp({ api, root, headerRoot, announcer, toastRoot, getHash
       needsFocus = Boolean(root.querySelector('.state-loading'));
     } else restoreFocus(root, focused);
     if (keepScroll) scrollTo(returnTo);
+
+    if (state.phase === 'ready' && route.name === 'sermon' && detail?.phase === 'ready' && pendingDocsModal === detail.sermon.id) {
+      pendingDocsModal = null;
+      openDocsModal(detail.sermon);
+    }
   }
 
   return { start, render, state, idle, refreshLibrary };
