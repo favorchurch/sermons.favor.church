@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en" data-layout="a" data-rail="collapsed">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Sermon Bank: compact location history (design prototype)</title>
+  <link rel="icon" href="shipped/icon.svg" type="image/svg+xml">
+  <!-- Shipped styles, copied unchanged from public/assets at commit a7d3fb7 (only the font paths were made relative). -->
+  <link rel="stylesheet" href="shipped/app.css">
+  <link rel="stylesheet" href="shipped/themes/layout.css">
+  <link rel="stylesheet" href="shipped/themes/browse.css">
+  <link rel="stylesheet" href="shipped/themes/other.css">
+  <!-- The design: every rule that is new or changed lives in this one file. -->
+  <link rel="stylesheet" href="compact-history.css">
+  <!-- Prototype-only chrome (the controls panel). Not part of the design. -->
+  <link rel="stylesheet" href="prototype-chrome.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header id="app-header" class="app-header"></header>
+  <main id="main" tabindex="-1"></main>
+  <div id="announcer" class="sr-only" role="status" aria-live="polite"></div>
+  <div id="proto-root"></div>
+  <script src="shells.js"></script>
+  <script src="mock-data.js"></script>
+  <script src="prototype.js"></script>
+</body>
+</html>

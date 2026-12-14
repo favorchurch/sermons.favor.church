@@ -6,6 +6,7 @@ import { ApiError } from './api.js';
 import { isLayout, initLayout, applyLayout } from './layout.js';
 import { LEGACY_SCOPES, SCOPES, VIEWS, canonicalScope } from './router.js';
 import { SORTS } from './library-model.js';
+import { HISTORY_SORT_KEYS } from './locations-model.js';
 import { GROUPING_CHOICES, SORT_CHOICES, VIEW_CHOICES } from './all-sermons-model.js';
 
 export const PREFS_KEY = 'sb_prefs';
@@ -18,6 +19,8 @@ const VALID = {
   libraryView: oneOf(['covers', 'rows', 'table', 'calendar']),
   locationView: oneOf(VIEWS),
   historyView: oneOf(VIEWS),
+  // The place page's sort, saved like historyView. Not the Library's `sort`, which is a different list.
+  historySort: oneOf(HISTORY_SORT_KEYS),
   sort: oneOf(SORTS.map(([key]) => key)),
   archive: oneOf(['active', 'archived']),
   series: text(200),

@@ -1,7 +1,7 @@
 // Hash routes, so the server only ever needs to serve "/" and the app never needs a
 // route table of its own on the Worker:
 //   #/library (location directory: covers | rows | table)[?continent=asia&country=philippines&city=manila]
-//   #/library/places/<uuid> | #/library/places/none (a Library place page: preaching history, and place tools for editors)
+//   #/library/places/<uuid> | #/library/places/none (a Library place page: preaching history, and place tools for editors)[?view=covers|rows|table]
 //   #/locations/complete (Locations to complete: the action list for locations with no country)
 //   #/all-sermons (the index of every sermon)[?view=list|timeline&sort=<key>&dir=asc|desc&group=year|month|week&tag=<name>&tag=<name>&archived=1]
 //   #/sermons/<uuid>[?loc=<uuid|none>&tab=notes&q=grace&from=search&sq=...&scope=...&archived=1]
@@ -200,7 +200,11 @@ export function parseRoute(hash) {
     // Legacy calendar links (#/library/calendar...) land cleanly on the Library directory.
     if (parts.length === 2 && parts[1] === 'calendar') return { name: 'library', view: 'covers', legacy: 'calendar' };
     // A place page. The Worker sends old /locations/<id> paths here too.
-    if (parts.length === 3 && parts[1] === 'places' && (parts[2] === 'none' || isUuid(parts[2]))) return { name: 'location', id: parts[2].toLowerCase() };
+    if (parts.length === 3 && parts[1] === 'places' && (parts[2] === 'none' || isUuid(parts[2]))) {
+      // ?view=covers|rows|table names the history view, as #/library/rows does for the Library; anything else is ignored.
+      const view = params.get('view');
+      return VIEWS.includes(view) ? { name: 'location', id: parts[2].toLowerCase(), view } : { name: 'location', id: parts[2].toLowerCase() };
+    }
     return { name: 'missing' };
   }
   return { name: 'missing' };
@@ -208,7 +212,7 @@ export function parseRoute(hash) {
 
 export function hrefFor(route) {
   if (route.name === 'locations-complete') return COMPLETE_HREF;
-  if (route.name === 'location') return `#/library/places/${route.id || 'none'}`;
+  if (route.name === 'location') return `#/library/places/${route.id || 'none'}${VIEWS.includes(route.view) ? `?view=${route.view}` : ''}`;
   if (route.name === 'all-sermons') {
     // encodeURIComponent, not URLSearchParams: a space in a tag is %20 in a link, not +.
     const pairs = [['view', route.view], ['sort', route.sort], ['dir', route.dir], ['group', route.group], ['archived', route.archived ? '1' : null],

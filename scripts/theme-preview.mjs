@@ -8,6 +8,8 @@ import { randomToken, sha256, SESSION_COOKIE } from '../src/auth/security.ts';
 import { textKey } from '../src/sources/pdf.ts';
 import { DatabaseMock } from '../tests/helpers/d1.mjs';
 import { PREVIEW_AWAITING_PDF_VERSION_ID, PREVIEW_OWNER, PREVIEW_PDF_KEY, seedPreviewData } from './theme-preview-data.mjs';
+import { seedCompactHistory } from './compact-history-data.mjs';
+import { HISTORY_SCENARIOS, scenarioStub } from './compact-history-scenarios.mjs';
 
 const root = resolve(fileURLToPath(new URL('../public/', import.meta.url)));
 const mime = { '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
@@ -16,9 +18,14 @@ const LAYOUTS = ['a', 'c', 'original'];
 // The preview session never expires (9999-12-31). A full visual capture can run for over an hour, and a session that
 // lapsed mid-run would send every later state to the sign-in screen.
 export const PREVIEW_SESSION_EXPIRES_AT = 253402300799;
-export const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'editor', 'slow', 'denied', 'blank', 'blank-editor', 'blank-viewer', 'first-run-places', 'save-error', 'fresh', 'many', 'float-covered', 'tags-full', 'invite-limit', 'sermon-docs-modal', 'sermon-docs-modal-editor'];
+export const FIXTURES = ['default', 'empty', 'error', 'loading', 'no-workspace', 'viewer', 'editor', 'slow', 'denied', 'blank', 'blank-editor', 'blank-viewer', 'first-run-places', 'save-error', 'fresh', 'many', 'float-covered', 'tags-full', 'invite-limit', 'compact-history', 'compact-history-viewer', 'sermon-docs-modal', 'sermon-docs-modal-editor'];
 /** These fixtures start from the seeded data on every page load, so a write captured at one width can be captured again at the next. */
-const RESETTING_FIXTURES = ['slow', 'fresh', 'editor', 'tags-full', 'proto-upload-failed', 'sermon-docs-modal', 'sermon-docs-modal-editor'];
+// The compact-history fixtures reset too, so a sort or view one capture saves never carries into the next.
+const RESETTING_FIXTURES = ['slow', 'fresh', 'editor', 'tags-full', 'proto-upload-failed', 'compact-history', 'compact-history-viewer', 'sermon-docs-modal', 'sermon-docs-modal-editor'];
+/** The compact-history fixtures: the Gold Stamped prototype's data (scripts/compact-history-data.mjs), owner or Viewer. */
+const COMPACT_HISTORY_FIXTURES = { 'compact-history': 'owner', 'compact-history-viewer': 'viewer' };
+// ?preview_history=<scenario> drives a place page to one of the 22 reference states (scripts/compact-history-scenarios.mjs).
+const historyStubPath = name => `/__preview/history-${name}.js`;
 /** The slow fixture holds every write for this long, so the pending state of a form can be captured. */
 export const SLOW_WRITE_MS = 3500;
 // A 1x1 sage PNG: the preview's one seeded location thumbnail (stretched by the covers).
@@ -451,8 +458,13 @@ export async function createPreviewServer(options = {}) {
 
   async function openFixture(store, layout) {
     const db = new DatabaseMock();
-    const docsModal = store === 'sermon-docs-modal' || store === 'sermon-docs-modal-editor';
-    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store.startsWith('blank'), firstRunPlaces: store === 'first-run-places', many: store === 'many', lastWeekend: store === 'float-covered', tagsFull: store === 'tags-full', inviteLimit: store === 'invite-limit', docsModal, trash: ['fresh', 'editor', 'save-error'].includes(store), role: ['viewer', 'editor'].includes(store) ? store : store === 'blank-editor' || store === 'sermon-docs-modal-editor' ? 'editor' : store === 'blank-viewer' ? 'viewer' : 'owner' });
+    if (Object.hasOwn(COMPACT_HISTORY_FIXTURES, store)) {
+      seedCompactHistory(db, { layout, role: COMPACT_HISTORY_FIXTURES[store] });
+      const token = randomToken();
+      db.execute('INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES (?,?,?)', [await sha256(token), PREVIEW_OWNER.id, PREVIEW_SESSION_EXPIRES_AT]);
+      return { db, bucket: memoryBucket(), token, keepSaved: false };
+    }
+    seedPreviewData(db, { empty: store === 'empty', layout, noWorkspace: store === 'no-workspace', blank: store.startsWith('blank'), firstRunPlaces: store === 'first-run-places', many: store === 'many', lastWeekend: store === 'float-covered', tagsFull: store === 'tags-full', inviteLimit: store === 'invite-limit', docsModal: store === 'sermon-docs-modal' || store === 'sermon-docs-modal-editor', trash: ['fresh', 'editor', 'save-error'].includes(store), role: ['viewer', 'editor'].includes(store) ? store : store === 'blank-editor' || store === 'sermon-docs-modal-editor' ? 'editor' : store === 'blank-viewer' ? 'viewer' : 'owner' });
     const token = randomToken();
     db.execute('INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES (?,?,?)', [await sha256(token), PREVIEW_OWNER.id, PREVIEW_SESSION_EXPIRES_AT]);
     const bucket = memoryBucket();
@@ -487,7 +499,7 @@ export async function createPreviewServer(options = {}) {
     return promise;
   };
   const fixtureFor = (name, layout) => {
-    const store = ['empty', 'no-workspace', 'viewer', 'editor', 'slow', 'blank', 'blank-editor', 'blank-viewer', 'first-run-places', 'fresh', 'save-error', 'many', 'float-covered', 'tags-full', 'invite-limit', 'proto-upload-failed', 'sermon-docs-modal', 'sermon-docs-modal-editor'].includes(name) ? name : defaultStore;
+    const store = ['empty', 'no-workspace', 'viewer', 'editor', 'slow', 'blank', 'blank-editor', 'blank-viewer', 'first-run-places', 'fresh', 'save-error', 'many', 'float-covered', 'tags-full', 'invite-limit', 'proto-upload-failed', 'sermon-docs-modal', 'sermon-docs-modal-editor', ...Object.keys(COMPACT_HISTORY_FIXTURES)].includes(name) ? name : defaultStore;
     if (!stores.has(store)) stores.set(store, trackFixture(openFixture(store, layout)));
     return stores.get(store);
   };
@@ -540,6 +552,12 @@ export async function createPreviewServer(options = {}) {
       if (queryFilters !== null && !FILTERS_STATES.includes(queryFilters)) return plain(outgoing, 400, 'Unknown preview filters state');
       const queryFile = url.searchParams.get('preview_file');
       if (queryFile !== null && !Object.hasOwn(FILE_KINDS, queryFile)) return plain(outgoing, 400, 'Unknown preview file');
+      const queryHistory = url.searchParams.get('preview_history');
+      if (queryHistory !== null && !Object.hasOwn(HISTORY_SCENARIOS, queryHistory)) return plain(outgoing, 400, 'Unknown preview history scenario');
+      const historyStubMatch = Object.keys(HISTORY_SCENARIOS).find(name => url.pathname === historyStubPath(name));
+      if (incoming.method === 'GET' && historyStubMatch) {
+        return outgoing.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(scenarioStub(historyStubMatch));
+      }
       const queryProto = url.searchParams.get('preview_proto');
       if (queryProto !== null && !PROTOTYPE_STATES.includes(queryProto)) return plain(outgoing, 400, 'Unknown preview prototype state');
       const protoStubMatch = PROTOTYPE_STATES.find(state => url.pathname === protoStubPath(state));
@@ -658,7 +676,8 @@ export async function createPreviewServer(options = {}) {
           queryFocus ? focusStubPath(queryFocus) : null,
           queryFilters ? filtersStubPath(queryFilters) : null,
           queryFile ? fileStubPath(queryFile) : null,
-          activeProto ? protoStubPath(activeProto) : null
+          activeProto ? protoStubPath(activeProto) : null,
+          queryHistory ? historyStubPath(queryHistory) : null
         ].filter(Boolean);
         if (stubs.length) payload = Buffer.from(payload.toString('utf8').replace('<head>', () => `<head>${stubs.map(path => `<script src="${path}"></script>`).join('')}`));
         if (queryMotion !== null) payload = Buffer.from(payload.toString('utf8').replace(/href="(\/assets\/[^"]+\.css)"/g, (_, href) => 'href="' + href + '?preview_motion=' + queryMotion + '"'));

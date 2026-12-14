@@ -187,6 +187,20 @@ const LINE_ICONS = {
   chevronDown: [
     ['path', { d: 'm6 9 6 6 6-6' }]
   ],
+  chevronUp: [
+    ['path', { d: 'm6 15 6-6 6 6' }]
+  ],
+  // Location history: the resting mark on a sortable Table heading, and the phone sort button (one arrow up, one down).
+  sortBoth: [
+    ['path', { d: 'm8 9 4-4 4 4' }],
+    ['path', { d: 'm8 15 4 4 4-4' }]
+  ],
+  sort: [
+    ['path', { d: 'M7 4v16' }],
+    ['path', { d: 'm3 8 4-4 4 4' }],
+    ['path', { d: 'M17 20V4' }],
+    ['path', { d: 'm13 16 4 4 4-4' }]
+  ],
   close: [
     ['path', { d: 'M18 6 6 18' }],
     ['path', { d: 'm6 6 12 12' }]
@@ -365,8 +379,8 @@ function miniPattern(cls, motif, icon) {
     icon);
 }
 
-/** Compact square sermon cover for location-history quick rows. */
-export function sermonMiniArt(sermon) {
+/** Compact square sermon cover for location-history quick rows (36 x 38 px there, with a 16 px book). */
+export function sermonMiniArt(sermon, { className = '', iconSize = 18 } = {}) {
   const cover = coverFor(sermon);
-  return miniPattern(`location-mini location-mini-sm cover-${cover.palette}`, cover.motif, lineIcon('book', 18));
+  return miniPattern(`location-mini location-mini-sm${className ? ` ${className}` : ''} cover-${cover.palette}`, cover.motif, lineIcon('book', iconSize));
 }

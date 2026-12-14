@@ -280,9 +280,11 @@ test('Location history renders Table by default plus Covers and Quick rows under
           const rows = findAll(findOne(page, n => n.tag === 'tbody'), n => n.tag === 'tr');
           assert.equal(rows.length, 1, 'repeated occasions of one sermon collapse into one row');
           assert.match(rows[0].textContent, /Nov 22, 2026/);
-          assert.match(rows[0].textContent, /Jan 11, 2026/);
+          assert.match(rows[0].textContent, /\+1 earlier/, 'the earlier date sits behind the "+1 earlier" button');
+          findOne(rows[0], n => n.hasClass('ch-earlier')).dispatch('click');
+          assert.match(findOne(page, n => n.tag === 'tbody').textContent, /Jan 11, 2026/);
         } else if (view === 'rows') {
-          assert.equal(findAll(page, n => n.hasClass('history-quick-row')).length, 1);
+          assert.equal(findAll(page, n => n.hasClass('ch-row')).length, 1);
         } else {
           assert.equal(findAll(page, n => n.hasClass('sermon-card')).length, 1);
         }

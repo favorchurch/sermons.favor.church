@@ -241,11 +241,16 @@ test('location history: each occasion is one row holding its date and the versio
   await until(() => dom.root.querySelector('.history-table'), 'the table is shown');
   const table = dom.root.querySelector('.history-table');
   const heads = all(table, e => e.tag === 'th' && e.getAttribute('scope') === 'col').map(textOf);
-  assert.deepEqual(heads, ['Sermon', 'Scripture', 'Dates and version used', 'Times here', 'Sermon notes', 'Actions']);
+  assert.deepEqual(heads, ['Sermon', 'Scripture', 'Latest date and version', 'Times here', 'Sermon notes', 'Actions']);
   const rows = all(table, e => e.tag === 'tr' && e.hasClass('clickable-row'));
   assert.equal(rows.length, 2, 'sermon 1 and the duplicate are preached at Lakeside Hall');
-  const row = rows.find(r => /Alpha Hope Sermon$/.test(textOf(r.children[0])) || /^Alpha Hope Sermon(?! \()/.test(textOf(r.children[0])));
-  const cell = one(row, e => e.getAttribute('data-label') === 'Dates and version used');
+  const findRow = () => all(dom.root.querySelector('.history-table'), e => e.tag === 'tr' && e.hasClass('clickable-row'))
+    .find(r => /^Alpha Hope Sermon(?! \()/.test(textOf(r.children[0])));
+  const latestCell = one(findRow(), e => e.getAttribute('data-label') === 'Latest date and version');
+  assert.equal(all(latestCell, e => e.hasClass('occasion')).length, 1, 'the cell starts with the latest occasion only');
+  assert.match(textOf(one(latestCell, e => e.hasClass('ch-earlier'))), /\+1 earlier/);
+  one(latestCell, e => e.hasClass('ch-earlier')).dispatch('click');
+  const cell = one(findRow(), e => e.getAttribute('data-label') === 'Latest date and version');
   const occasions = all(cell, e => e.hasClass('occasion'));
   // The date and its version are children of the same occasion row, so a wrapped version name can never sit beside another date.
   assert.deepEqual(occasions.map(o => [textOf(one(o, e => e.hasClass('date-entry'))), textOf(one(o, e => e.hasAttribute('data-version-used')))]),
@@ -255,7 +260,7 @@ test('location history: each occasion is one row holding its date and the versio
   assert.deepEqual(all(dupRow, e => e.hasAttribute('data-version-used')).map(textOf), ['Original Alpha']);
 }));
 
-test('location history: an occasion with no version says so, and rows and covers name the versions used here', () => withFixture(async f => {
+test('location history: an occasion with no version is blank, and rows and covers show the versions in the opened dates', () => withFixture(async f => {
   f.db.execute('INSERT INTO preaching_events(id,workspace_id,sermon_id,place_id,preached_on,date_precision) VALUES (?,?,?,?,?,?)',
     [uuid('f', 21), ids.w1, x.archived, x.hill, '2025-01-05', 'exact']);
   const dom = await mountApp(f, 'owner', { hash: '#/library/places/' + x.hill });
@@ -266,17 +271,24 @@ test('location history: an occasion with no version says so, and rows and covers
   box.checked = true;
   box.dispatch('change');
   await until(() => all(dom.root, e => e.hasAttribute('data-version-used')).length === 2, 'the archived sermon is listed');
-  assert.match(textOf(dom.root.querySelector('.history-table')), /No version/);
-  // Quick rows and covers carry the same fact as a line of text.
-  for (const [view, selector] of [['rows', '.history-quick-rows'], ['covers', '.history-cards-grid']]) {
+  assert.doesNotMatch(textOf(dom.root.querySelector('.history-table')), /No version|—/, 'an empty version and empty cells are blank');
+  const blank = all(dom.root, e => e.hasAttribute('data-version-used')).find(e => !textOf(e));
+  assert.ok(blank, 'the occasion with no version keeps an empty version slot');
+  // Quick rows and covers no longer carry a "Version:" line: the versions sit in the dates the count pill opens.
+  for (const [view, selector] of [['rows', '.ch-rows'], ['covers', '.history-cards-grid']]) {
     dom.go('#/library/places/' + x.hill);
     const switcher = one(dom.root, e => e.getAttribute('data-view-option') === view);
     switcher.dispatch('click');
     await until(() => dom.root.querySelector(selector), view + ' shown');
-    assert.match(textOf(dom.root.querySelector(selector)), /Version: Guest notes/);
+    assert.doesNotMatch(textOf(dom.root.querySelector(selector)), /Version:|No version|null|undefined/, view + ' has no Version: line or placeholder');
+    // Open histories stay open across a view change (B6), so only the closed ones are pressed.
+    for (const toggle of all(dom.root.querySelector(selector), e => e.getAttribute('aria-expanded') === 'false')) {
+      one(dom.root, e => e.getAttribute('data-toggle') === toggle.getAttribute('data-toggle')).dispatch('click');
+    }
+    assert.match(textOf(dom.root.querySelector(selector)), /Guest notes/, view + ' shows the version in the opened dates');
     const archivedItem = all(dom.root.querySelector(selector), e => /Archived Hope/.test(textOf(e)) && (e.tag === 'article' || e.tag === 'li'))[0];
     assert.ok(archivedItem, view + ' includes the archived sermon');
-    assert.doesNotMatch(textOf(archivedItem), /Version:|null|undefined/, view + ' omits Version: when an occasion has none');
+    assert.doesNotMatch(textOf(archivedItem), /Version:|No version|null|undefined/, view + ' leaves an occasion with no version blank');
   }
 }));
 
@@ -292,16 +304,21 @@ test('location history: the PDF chip says it is the sermon\'s notes, so it is no
   const chip = one(sermonRow, e => e.hasClass('notes-badge'));
   assert.match(textOf(chip), /^Sermon PDF notes$/);
   assert.match(chip.getAttribute('title'), /not necessarily the version used on each date/);
-  const versionCell = one(sermonRow, e => e.getAttribute('data-label') === 'Dates and version used');
+  const versionCell = one(sermonRow, e => e.getAttribute('data-label') === 'Latest date and version');
   assert.equal(all(versionCell, e => e.hasClass('notes-badge')).length, 0, 'the chip is not in the occasions cell');
   assert.deepEqual(all(versionCell, e => e.hasAttribute('data-version-used')).map(textOf), ['Short edition'], 'the version used sits with its date');
   assert.equal(one(sermonRow, e => e.getAttribute('data-label') === 'Sermon notes') === chip.parent, true, 'the chip sits in the Sermon notes cell');
-  for (const [view, selector] of [['rows', '.history-quick-rows'], ['covers', '.history-cards-grid']]) {
+  // Quick rows say "PDF notes" in their detail line (the column is narrow); Covers say "Sermon PDF notes". Both carry the
+  // tooltip, and the opened history ends with the same sentence as visible text.
+  for (const [view, selector, label] of [['rows', '.ch-rows', 'PDF notes'], ['covers', '.history-cards-grid', 'Sermon PDF notes']]) {
     dom.go('#/library/places/' + x.lake);
     one(dom.root, e => e.getAttribute('data-view-option') === view).dispatch('click');
     await until(() => dom.root.querySelector(selector), view + ' shown');
-    assert.match(textOf(dom.root.querySelector(selector)), /Sermon PDF notes/);
-    assert.doesNotMatch(textOf(dom.root.querySelector(selector)).replace(/Sermon PDF notes/g, ''), /PDF notes/, view + ' never shows a bare PDF notes label');
+    const chips = all(dom.root.querySelector(selector), e => e.hasClass('notes-badge'));
+    assert.ok(chips.length >= 1 && chips.every(c => textOf(c) === label && /not necessarily the version used on each date/.test(c.getAttribute('title'))), view);
+    const toggle = all(dom.root.querySelector(selector), e => e.hasAttribute('data-toggle'))[0];
+    if (toggle.getAttribute('aria-expanded') === 'false') one(dom.root, e => e.getAttribute('data-toggle') === toggle.getAttribute('data-toggle')).dispatch('click');
+    assert.match(textOf(one(dom.root, e => e.hasClass('ch-notes-note'))), /^A PDF of this sermon's notes is stored\. It is not necessarily the version used on each date\.$/);
   }
 }));
 
