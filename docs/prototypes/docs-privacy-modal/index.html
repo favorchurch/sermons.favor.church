@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en" data-layout="a">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype: Docs and privacy modal · Sermon Bank</title>
+<style>
+/* Tokens: theme A values from public/assets/app.css (base), themes/layout.css (--theme-*), themes/browse.css (--browse-*)
+   and themes/other.css (dialog, buttons, Settings nav), as on main a271cd5. Fictional data only. */
+:root {
+  --background: #f8f9f5; --paper: #fff; --panel: #f1f5ed; --ink: #26392c; --ink2: #394e40; --muted: #526456;
+  --accent: #476b51; --accent-strong: #335a3e; --accent-text: #fff; --active: #e9f1e7; --hover: #e7efe4;
+  --line: #dce5db; --rule-soft: #eaf0e8; --control-edge: #7a8d7c; --accent-border: #c5d9c5; --pill-edge: #d3e2d2;
+  --warn: #7a5410; --warn-bg: #faf4e7; --warn-edge: #eadbb7;
+  --danger: #9b2c2c; --danger-bg: #fbeeee; --danger-edge: #efc9c9;
+  --good-bg: #e3f1e3; --good-edge: #c3dfc5; --good-text: #25552f; --neutral-bg: #eef1ec;
+  --focus: var(--accent-strong); --rail-w: 64px;
+  --sans: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --title: 'Plus Jakarta Sans', Inter, ui-sans-serif, system-ui, sans-serif;
+  color-scheme: light;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--background); color: var(--ink); font: 15px/1.55 var(--sans); min-height: 100vh; }
+h1, h2, h3, p, ul { margin: 0; }
+ul { padding: 0; list-style: none; }
+a { color: var(--accent-strong); }
+button, input, select { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.muted { color: var(--muted); }
+.num { font-variant-numeric: tabular-nums; }
+svg.ic.ic-sm { width: 14px; height: 14px; }
+svg.ic { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Side rail (layout A) */
+.rail { position: fixed; inset: 0 auto 0 0; z-index: 31; display: flex; flex-direction: column; align-items: center; gap: 9px; width: var(--rail-w); height: 100vh; height: 100dvh; padding: 15px 8px; background: var(--paper); border-right: 1px solid var(--line); }
+.rail-mark { display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 12px; border-radius: 8px; background: var(--accent); color: var(--accent-text); font-weight: 700; font-size: 13px; }
+.nav { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.nav a { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 8px; color: var(--muted); }
+.nav a { text-decoration: none; }
+.nav a:hover { background: var(--active); color: var(--ink); }
+.nav a[aria-current="page"] { background: var(--active); color: var(--accent-strong); box-shadow: inset 3px 0 0 var(--accent); }
+.nav-label { display: none; }
+.rail-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 12px; width: 42px; height: 42px; margin-top: 4px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+.rail-toggle:hover { background: var(--active); color: var(--ink); }
+@media (min-width: 721px) {
+  html[data-rail="expanded"] { --rail-w: 220px; }
+  html[data-rail="expanded"] .rail { align-items: stretch; }
+  html[data-rail="expanded"] .nav, html[data-rail="expanded"] .nav a, html[data-rail="expanded"] .rail-toggle { width: 100%; }
+  html[data-rail="expanded"] .nav { align-items: stretch; }
+  html[data-rail="expanded"] .nav a, html[data-rail="expanded"] .rail-toggle { justify-content: flex-start; padding: 0 10px; }
+  html[data-rail="expanded"] .nav-label { display: inline; font-size: 14px; font-weight: 600; }
+}
+
+/* Page */
+.page { margin-left: var(--rail-w); padding: 24px clamp(20px, 3vw, 36px) 72px; max-width: 1120px; }
+.switch { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+.switch .btn[aria-pressed="true"] { background: var(--active); border-color: var(--accent); }
+.crumbs { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; font-size: 13.5px; margin-bottom: 6px; }
+.crumbs a { font-weight: 600; }
+.crumbs .role { margin-left: auto; }
+h1.page-title { font-family: var(--title); font-size: 28px; line-height: 1.15; letter-spacing: -.025em; font-weight: 700; overflow-wrap: anywhere; }
+.section-heading { font-size: 18px; font-weight: 600; letter-spacing: -.01em; line-height: 1.3; }
+.sub-heading { font-size: 15px; font-weight: 600; }
+.meta { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 28px; margin-top: 26px; align-items: start; }
+.panel { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; min-width: 0; }
+.section { display: grid; gap: 12px; min-width: 0; }
+.section + .section, .panel + .panel { margin-top: 18px; }
+.stack { display: grid; gap: 10px; }
+.hint { font-size: 13px; color: var(--muted); }
+.detail-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.chip-scripture { display: inline-flex; align-items: center; padding: 3px 12px; border-radius: 6px; background: var(--active); border: 1px solid var(--accent-border); color: var(--accent-strong); font-size: 13px; font-weight: 600; }
+.chip-tag { display: inline-flex; align-items: center; padding: 0; border-radius: 6px; background: var(--background); border: 1px solid var(--line); color: var(--ink); font-size: 13px; }
+.chip-tag:has(> .chip-link:hover) { background: var(--hover); border-color: var(--accent); }
+.chip-link { position: relative; display: inline-flex; align-items: center; padding: 3px 8px; color: var(--accent-strong); text-decoration: none; }
+.chip-link::after { content: ''; position: absolute; inset: -9px 0; }
+.chip-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.chip-link:focus-visible { outline: none; }
+.chip-tag:has(> .chip-link:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* Tags on the sermon detail (Phase B): solid pills with Remove, outlined suggestions with Add and Hide */
+.tag-edit-list, .tag-suggest-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.tag-suggest-list { gap: 12px 24px; }
+.tag-pill, .tag-suggest { display: inline-flex; align-items: stretch; max-width: 100%; min-height: 44px; font-size: 14px; line-height: 1.25; }
+.tag-pill { border: 1px solid var(--accent-border); border-radius: 999px; background: var(--active); color: var(--accent-strong); }
+.tag-suggest { gap: 2px; }
+.tag-pill-name { display: inline-flex; align-items: center; min-width: 0; overflow-wrap: anywhere; }
+.tag-pill > .tag-pill-name { padding: 0 4px 0 14px; }
+.tag-pill-link { color: inherit; text-decoration: none; }
+.tag-pill-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.tag-pill-button, .tag-suggest-add, .tag-suggest-hide { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; border-radius: 999px; }
+.tag-pill-button:hover { background: var(--line); }
+.tag-suggest-add { padding: 0 14px 0 12px; border: 1px dashed var(--control-edge); background: var(--paper); color: var(--ink); }
+.tag-suggest-add:hover { background: var(--active); }
+.tag-suggest-hide { padding: 0 12px; color: var(--muted); font-size: 13.5px; border: 1px solid var(--control-edge); }
+.tag-suggest-hide:hover { color: var(--ink); background: var(--line); }
+.tag-suggest-block { display: grid; gap: 8px; }
+
+/* Versions list on the sermon detail */
+.version-list { display: grid; gap: 0; }
+.version-row { padding: 12px 0; border-bottom: 1px solid var(--rule-soft); display: grid; gap: 6px; }
+.version-row:last-child { border-bottom: 0; }
+.version-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.version-name { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.version-sub { font-size: 13px; color: var(--muted); }
+
+/* Buttons and pills (theme A: 6 px controls, 44 px targets) */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 1px solid var(--control-edge); border-radius: 6px; background: var(--paper); color: var(--ink); font-size: 14px; font-weight: 600; line-height: 1; cursor: pointer; text-decoration: none; transition: background-color .15s ease, border-color .15s ease; }
+.btn:hover { background: var(--panel); border-color: var(--ink2); }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.btn-primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
+.btn-quiet { border-color: transparent; background: transparent; }
+.btn-quiet:hover { border-color: var(--control-edge); }
+.btn-sm { padding: 0 12px; font-size: 13px; }
+.link-btn { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: var(--accent-strong); font-weight: 650; font-size: 14.5px; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.icon-btn { display: inline-grid; place-items: center; border: 0; background: transparent; width: 44px; height: 44px; border-radius: 6px; cursor: pointer; color: var(--muted); }
+.icon-btn:hover { background: var(--panel); }
+.icon-btn svg.ic { width: 22px; height: 22px; stroke-width: 2; }
+.pill { display: inline-block; border-radius: 999px; padding: 2px 9px; font-size: 11.5px; font-weight: 700; background: var(--active); color: var(--accent-strong); border: 1px solid var(--pill-edge); white-space: nowrap; }
+.pill-warn { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-edge); }
+.pill-good { background: var(--good-bg); color: var(--good-text); border-color: var(--good-edge); }
+.pill-bad { background: var(--danger-bg); color: var(--danger); border-color: var(--danger-edge); }
+.pill-neutral { background: var(--neutral-bg); color: var(--muted); border-color: var(--line); }
+/* Dialog pills (theme A, other.css): larger and on the active tint; the state colours keep their own edges. */
+.dialog .pill { padding: 3px 10px; border: 1px solid var(--accent-border); background: var(--active); color: var(--accent-strong); font-size: 13px; font-weight: 600; }
+.dialog .pill-neutral { background: var(--neutral-bg); border-color: var(--line); }
+.dialog .pill-warn { background: var(--warn-bg); border-color: var(--warn-edge); }
+.dialog .pill-good { background: var(--good-bg); border-color: var(--good-edge); }
+.dialog .pill-bad { background: var(--danger-bg); border-color: var(--danger-edge); }
+
+/* Settings nav (theme A: left column, 44 px rows) */
+.settings-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 32px; align-items: start; margin-top: 18px; }
+.settings-index { display: grid; gap: 4px; position: sticky; top: 24px; }
+.settings-nav { display: grid; gap: 4px; }
+.settings-nav a, .settings-layout-link { position: relative; display: flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 6px; color: var(--muted); font-size: 14px; font-weight: 600; text-decoration: none; }
+.settings-nav a:hover, .settings-layout-link:hover { background: var(--panel); color: var(--ink); }
+.settings-nav a[aria-current="page"] { background: var(--active); color: var(--accent-strong); }
+.settings-nav a[aria-current="page"]::before { content: ''; position: absolute; inset: 8px auto 8px 0; width: 3px; border-radius: 2px; background: var(--accent); }
+
+/* Dialog (theme A: 10 px radius, 1 px line border, theme shadow; native dialog metrics copied from app.css) */
+.scrim { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: rgba(22, 37, 27, .52); padding: 12px; }
+.dialog { --dialog-pad: 24px; position: relative; width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--ink); box-shadow: 0 24px 64px rgba(16, 30, 24, .24), 0 4px 12px rgba(16, 30, 24, .08); overflow: hidden; animation: dialogIn .2s ease-out; }
+.dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: var(--dialog-pad) var(--dialog-pad) 12px; border-bottom: 1px solid var(--line); }
+.dialog-head h2 { font-family: Inter, ui-sans-serif, system-ui, sans-serif; font-weight: 600; font-size: 20px; letter-spacing: -.01em; line-height: 1.3; }
+.dialog-body { overflow-y: auto; padding: 16px var(--dialog-pad) var(--dialog-pad); display: grid; gap: 14px; align-content: start; }
+.dialog-footer { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; padding: 12px var(--dialog-pad) var(--dialog-pad); border-top: 1px solid var(--line); background: var(--paper); }
+.dialog-intro { font-size: 14px; color: var(--muted); }
+.section-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.field { display: grid; gap: 5px; }
+.field label, .field .field-label { font-weight: 600; font-size: 14px; }
+.field input[type=text], .field select { width: 100%; min-height: 44px; border: 1px solid var(--control-edge); border-radius: 6px; padding: 10px 12px; background: var(--paper); }
+.notice { background: var(--active); border: 1px solid var(--accent-border); border-radius: 10px; padding: 10px 14px; overflow-wrap: anywhere; font-size: 14px; }
+.file-drop { display: grid; gap: 2px; justify-items: center; text-align: center; padding: 16px 14px; min-height: 44px; border: 1.5px dashed var(--control-edge); border-radius: 10px; background: var(--paper); color: var(--muted); cursor: pointer; width: 100%; }
+.file-drop:hover { border-color: var(--accent); background: var(--active); }
+.file-drop-prompt { color: var(--accent-strong); font-weight: 650; font-size: 14.5px; }
+.file-drop-sub { font-size: 13px; }
+.file-chip { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 8px 8px 8px 12px; border: 1px solid var(--control-edge); border-radius: 10px; background: var(--active); }
+.file-chip-file { min-width: 0; overflow-wrap: anywhere; font-weight: 600; font-size: 14px; }
+.file-chip-size { color: var(--muted); font-weight: 400; }
+.versions { display: grid; gap: 10px; }
+.version { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 8px; background: var(--paper); }
+.version-meta { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.version-note { font-size: 13.5px; overflow-wrap: anywhere; }
+.version-note.bad { color: var(--danger); font-weight: 600; }
+.version-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+@keyframes dialogIn { from { opacity: 0; transform: translateY(14px) scale(.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Phone (720 px and below): one row of icon links on top, the dialog keeps the app's phone metrics (14 px radius, 18 px padding) */
+@media (max-width: 900px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 720px) {
+  .rail-toggle { display: none; }
+  .rail { position: static; width: auto; height: auto; flex-direction: row; justify-content: space-between; padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .rail-mark { width: 30px; height: 30px; margin: 0; font-size: 12px; }
+  .nav { flex-direction: row; gap: 4px; }
+  .nav a { width: 44px; height: 44px; }
+  .page { margin-left: 0; padding: 14px 12px 40px; }
+  h1.page-title { font-size: 24px; }
+  .grid { gap: 14px; margin-top: 14px; }
+  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .settings-index { position: static; }
+  .settings-nav { display: flex; flex-wrap: wrap; }
+  .scrim { padding: 8px; }
+  .dialog { --dialog-pad: 18px; width: calc(100vw - 16px); max-height: calc(100dvh - 16px); border-radius: 14px; }
+  .dialog-footer .btn { flex: 1 1 140px; }
+  .version-actions .btn { flex: 1 1 auto; }
+  .field input[type=text], .field select { font-size: 16px; }
+}
+</style>
+</head>
+<body>
+<nav class="rail" id="rail" aria-label="Main">
+  <div class="rail-mark" aria-hidden="true">SB</div>
+  <div class="nav">
+    <a href="#" data-nav="library" aria-current="page" aria-label="Library"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="4" height="14" rx="1"/><rect x="9.5" y="3.5" width="4" height="15.5" rx="1"/><path d="m15.5 6.2 3.6-1 3 12.6-3.6 1z"/><path d="M3 21h18"/></svg><span class="nav-label">Library</span></a>
+    <a href="#" data-nav="all" aria-label="All Sermons"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="4.5" cy="6" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="18" r="1.2"/><path d="M9 6h11"/><path d="M9 12h11"/><path d="M9 18h11"/></svg><span class="nav-label">All Sermons</span></a>
+    <a href="#" data-nav="search" aria-label="Search"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h9"/><path d="M3 12h6"/><path d="M3 18h6"/><circle cx="16" cy="13" r="4"/><path d="m21 18-2.2-2.2"/></svg><span class="nav-label">Search</span></a>
+    <a href="#" data-nav="settings" id="nav-settings" aria-label="Settings"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg><span class="nav-label">Settings</span></a>
+  </div>
+  <button type="button" class="rail-toggle" id="rail-toggle" aria-controls="rail" aria-expanded="false" aria-label="Expand navigation"><svg class="ic ic-open" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/></svg><svg class="ic ic-close" hidden viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></svg><span class="nav-label">Expand</span></button>
+</nav>
+
+<main class="page" id="main">
+  <div class="switch" role="group" aria-label="Prototype view">
+    <button type="button" class="btn btn-sm" data-view="detail" aria-pressed="false">Sermon detail</button>
+    <button type="button" class="btn btn-sm" data-view="modal" aria-pressed="true">Modal open</button>
+    <button type="button" class="btn btn-sm" data-view="add" aria-pressed="false">Add PDF version</button>
+    <button type="button" class="btn btn-sm" data-view="settings" aria-pressed="false">Settings nav</button>
+  </div>
+
+  <section id="screen-detail">
+    <div class="crumbs">
+      <a href="#">Grace Harbor workspace</a><span aria-hidden="true">/</span><a href="#">Cebu</a><span aria-hidden="true">/</span><span>Lantern in the Storm</span>
+      <span class="role muted">Role: Editor</span>
+    </div>
+    <h1 class="page-title">Lantern in the Storm</h1>
+    <p class="meta muted"><span>Last preached 12 days ago</span><span class="num">Preached 3 times</span><span>Pastor Mara Ellis</span></p>
+    <ul class="detail-chips" aria-label="Scripture and tags">
+      <li class="chip-scripture">Psalm 119:105</li>
+      <li class="chip-scripture">Matthew 14:22–33</li>
+      <li class="chip-tag"><a class="chip-link" href="#/all-sermons?tag=trust" title="All sermons tagged trust">trust</a></li>
+      <li class="chip-tag"><a class="chip-link" href="#/all-sermons?tag=storms" title="All sermons tagged storms">storms</a></li>
+    </ul>
+    <div class="grid">
+      <div>
+        <section class="panel" aria-labelledby="h-notes">
+          <div class="section">
+            <h2 class="section-heading" id="h-notes">Notes</h2>
+            <p>Three points on staying steady when the sea is rough: look up, hold on, keep walking.</p>
+          </div>
+        </section>
+        <section class="panel" aria-labelledby="h-prev">
+          <div class="section">
+            <h2 class="section-heading" id="h-prev">Preaching history</h2>
+            <ul class="stack">
+              <li class="num">Nov 24, 2026 · Grace Harbor Cebu</li>
+              <li class="num">Aug 11, 2026 · Grace Harbor Mactan</li>
+              <li class="num">Mar 3, 2026 · Grace Harbor Cebu</li>
+            </ul>
+          </div>
+        </section>
+        <section class="panel" aria-labelledby="h-tags">
+          <div class="section">
+            <h2 class="section-heading" id="h-tags">Tags</h2>
+            <ul class="tag-edit-list" aria-label="Tags on this sermon">
+              <li class="tag-pill"><a class="tag-pill-name tag-pill-link" href="#/all-sermons?tag=trust">trust</a><button type="button" class="tag-pill-button" aria-label="Remove tag trust"><svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></li>
+              <li class="tag-pill"><a class="tag-pill-name tag-pill-link" href="#/all-sermons?tag=storms">storms</a><button type="button" class="tag-pill-button" aria-label="Remove tag storms"><svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></li>
+            </ul>
+            <div class="tag-suggest-block">
+              <h3 class="sub-heading">Suggested tags</h3>
+              <p class="hint">Add one to use it. A hidden one can still be typed in.</p>
+              <ul class="tag-suggest-list" aria-label="Suggested tags">
+                <li class="tag-suggest"><button type="button" class="tag-suggest-add" aria-label="Add suggested tag hope"><svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span class="tag-pill-name">hope</span></button><button type="button" class="tag-suggest-hide" aria-label="Hide suggested tag hope">Hide</button></li>
+              </ul>
+            </div>
+          </div>
+        </section>
+      </div>
+      <aside>
+        <section class="panel" aria-labelledby="h-docs">
+          <div class="section">
+            <h2 class="section-heading" id="h-docs">Versions <span class="num muted">(5)</span></h2>
+            <ul class="version-list">
+              <li class="version-row"><div class="version-top"><span class="version-name">Lantern in the Storm, draft 1.pdf</span><span class="pill pill-neutral">Not indexed</span></div><span class="version-sub">PDF</span></li>
+              <li class="version-row"><div class="version-top"><span class="version-name">Lantern in the Storm, with illustrations.pdf</span><span class="pill pill-warn">Awaiting consent</span></div><span class="version-sub">PDF</span></li>
+              <li class="version-row"><div class="version-top"><span class="version-name">Lantern in the Storm, final.pdf</span><span class="pill pill-good">Indexed</span></div><span class="version-sub">PDF</span></li>
+              <li class="version-row"><div class="version-top"><span class="version-name">Lantern in the Storm, scan.pdf</span><span class="pill pill-bad">Failed</span></div><span class="version-sub">PDF</span></li>
+              <li class="version-row"><div class="version-top"><span class="version-name">Lantern in the Storm, 2025 outline.pdf</span><span class="pill pill-neutral">Revoked</span></div><span class="version-sub">PDF</span></li>
+            </ul>
+            <button type="button" class="link-btn" id="open-docs">Manage documents and privacy</button>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </section>
+
+  <section id="screen-settings" hidden>
+    <h1 class="page-title">Settings</h1>
+    <div class="settings-layout">
+      <div class="settings-index">
+        <nav class="settings-nav" aria-label="Settings sections">
+          <a href="#" aria-current="page">People &amp; Access</a>
+          <a href="#">Import Review</a>
+          <a href="#">Trash</a>
+          <a href="#">Workspace</a>
+        </nav>
+        <a class="settings-layout-link" href="#">Layout</a>
+      </div>
+      <div>
+        <p class="hint">Docs &amp; Privacy is no longer a Settings section. Manage it from each sermon.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="scrim" id="scrim" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title" id="dialog">
+    <div class="dialog-head">
+      <h2 id="dlg-title">Documents and privacy</h2>
+      <button type="button" class="icon-btn" id="close-dlg" aria-label="Close"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+
+    <div class="dialog-body" id="body-list">
+      <p class="dialog-intro">Lantern in the Storm · files stay in this workspace. A version is searchable only after its owner agrees.</p>
+      <div class="section-row"><h3 class="sub-heading">Versions <span class="num muted">(5)</span></h3><button type="button" class="btn btn-sm" id="add-pdf">Add PDF version</button></div>
+      <ul class="versions">
+        <li class="version">
+          <div class="version-top"><span class="version-name">Lantern in the Storm, draft 1.pdf</span><span class="pill pill-neutral">Not indexed</span></div>
+          <p class="version-meta">Uploaded by Pastor Mara Ellis · Nov 2, 2026 · <span class="num">1.2 MB</span></p>
+          <div class="version-actions"><button type="button" class="btn btn-sm">Index this version</button><button type="button" class="btn btn-sm btn-quiet">Remove</button></div>
+        </li>
+        <li class="version">
+          <div class="version-top"><span class="version-name">Lantern in the Storm, with illustrations.pdf</span><span class="pill pill-warn">Awaiting consent</span></div>
+          <p class="version-meta">Uploaded by Daniel Reyes · Nov 20, 2026 · <span class="num">3.8 MB</span></p>
+          <p class="version-note">Waiting for Pastor Mara Ellis to agree before it is searchable.</p>
+          <div class="version-actions"><button type="button" class="btn btn-sm">Send a reminder</button></div>
+        </li>
+        <li class="version">
+          <div class="version-top"><span class="version-name">Lantern in the Storm, final.pdf</span><span class="pill pill-good">Indexed</span></div>
+          <p class="version-meta">Uploaded by Pastor Mara Ellis · Nov 24, 2026 · <span class="num">1.4 MB</span> · Indexed Nov 24</p>
+          <div class="version-actions"><button type="button" class="btn btn-sm">Remove from search</button></div>
+        </li>
+        <li class="version">
+          <div class="version-top"><span class="version-name">Lantern in the Storm, scan.pdf</span><span class="pill pill-bad">Failed</span></div>
+          <p class="version-meta">Uploaded by Joy Santos · Dec 1, 2026 · <span class="num">9.6 MB</span></p>
+          <p class="version-note bad">No text was found in this PDF. Upload a copy with selectable text.</p>
+          <div class="version-actions"><button type="button" class="btn btn-sm">Try reading again</button><button type="button" class="btn btn-sm btn-quiet">Remove</button></div>
+        </li>
+        <li class="version">
+          <div class="version-top"><span class="version-name">Lantern in the Storm, 2025 outline.pdf</span><span class="pill pill-neutral">Revoked</span></div>
+          <p class="version-meta">Uploaded by Pastor Mara Ellis · Mar 3, 2026 · <span class="num">0.6 MB</span></p>
+          <p class="version-note">Consent was withdrawn Oct 9, 2026. This version is not searchable.</p>
+          <div class="version-actions"><button type="button" class="btn btn-sm">Ask for consent again</button></div>
+        </li>
+      </ul>
+    </div>
+
+    <form class="dialog-body" id="body-add" hidden onsubmit="return false">
+      <p class="dialog-intro">The new version stays out of search until its owner agrees.</p>
+      <div class="field">
+        <span class="field-label" id="lbl-file">PDF file</span>
+        <button type="button" class="file-drop" id="drop" aria-labelledby="lbl-file"><span class="file-drop-prompt">Choose a PDF or drop it here</span><span class="file-drop-sub">PDF only, up to 20 MB</span></button>
+        <div class="file-chip" id="chip" hidden>
+          <span class="file-chip-file">Lantern in the Storm, draft 2.pdf <span class="file-chip-size num">· 1.1 MB</span></span>
+          <span><button type="button" class="btn btn-sm btn-quiet" id="replace">Replace</button><button type="button" class="btn btn-sm btn-quiet" id="remove">Remove</button></span>
+        </div>
+      </div>
+      <div class="field"><label for="v-label">Version name</label><input type="text" id="v-label" value="Draft 2"><span class="hint">Shown in the list above. Optional.</span></div>
+      <div class="field"><label for="v-owner">Who needs to agree</label><select id="v-owner"><option>Pastor Mara Ellis (preacher)</option><option>Daniel Reyes</option></select></div>
+      <p class="notice">Only the preacher and workspace editors can see this file.</p>
+    </form>
+
+    <div class="dialog-footer" id="foot-list"><button type="button" class="btn btn-primary" id="done">Done</button></div>
+    <div class="dialog-footer" id="foot-add" hidden><button type="button" class="btn btn-quiet" id="cancel-add">Cancel</button><button type="button" class="btn btn-primary">Add version</button></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var scrim = $('scrim'), opener = null;
+  var navLinks = document.querySelectorAll('.nav a');
+  function setAdd(on) {
+    $('body-list').hidden = on; $('foot-list').hidden = on; $('body-add').hidden = !on; $('foot-add').hidden = !on;
+    $('dlg-title').textContent = on ? 'Add PDF version' : 'Documents and privacy';
+    if (on) { $('drop').hidden = false; $('chip').hidden = true; }
+  }
+  function view(name) {
+    var isSettings = name === 'settings';
+    $('screen-detail').hidden = isSettings; $('screen-settings').hidden = !isSettings;
+    scrim.hidden = !(name === 'modal' || name === 'add');
+    setAdd(name === 'add');
+    document.querySelectorAll('[data-view]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.view === name)); });
+    navLinks.forEach(function (a) {
+      if (a.dataset.nav === (isSettings ? 'settings' : 'library')) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    });
+    if (!scrim.hidden) $('close-dlg').focus();
+  }
+  document.querySelectorAll('[data-view]').forEach(function (b) { b.addEventListener('click', function () { view(b.dataset.view); }); });
+  $('open-docs').addEventListener('click', function () { opener = $('open-docs'); view('modal'); });
+  function close() { view('detail'); if (opener) opener.focus(); }
+  $('close-dlg').addEventListener('click', close);
+  $('done').addEventListener('click', close);
+  scrim.addEventListener('click', function (e) { if (e.target === scrim) close(); });
+  function leaveAdd() { setAdd(false); $('add-pdf').focus(); }
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !scrim.hidden) { $('body-add').hidden ? close() : leaveAdd(); }
+  });
+  $('add-pdf').addEventListener('click', function () { setAdd(true); $('drop').focus(); });
+  $('cancel-add').addEventListener('click', leaveAdd);
+  $('drop').addEventListener('click', function () { $('drop').hidden = true; $('chip').hidden = false; });
+  $('remove').addEventListener('click', function () { $('drop').hidden = false; $('chip').hidden = true; $('drop').focus(); });
+  $('replace').addEventListener('click', function () { $('remove').click(); });
+  $('nav-settings').addEventListener('click', function (e) { e.preventDefault(); view('settings'); });
+  var railToggle = $('rail-toggle');
+  railToggle.addEventListener('click', function () {
+    var expanded = document.documentElement.getAttribute('data-rail') !== 'expanded';
+    if (expanded) document.documentElement.setAttribute('data-rail', 'expanded'); else document.documentElement.removeAttribute('data-rail');
+    railToggle.setAttribute('aria-expanded', String(expanded));
+    railToggle.setAttribute('aria-label', expanded ? 'Collapse navigation' : 'Expand navigation');
+    railToggle.querySelector('.nav-label').textContent = expanded ? 'Collapse' : 'Expand';
+    railToggle.querySelector('.ic-open').hidden = expanded;
+    railToggle.querySelector('.ic-close').hidden = !expanded;
+  });
+  view('modal');
+})();
+</script>
+</body>
+</html>
