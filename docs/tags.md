@@ -34,7 +34,7 @@ Every tag write records one `audit_events` row (`sermon.tag.add`, `.accept`, `.h
 
 ## Suggester
 
-Local and deterministic: no network, no model. It reads the title (300 characters), series (300), description (4000) and up to 20000 characters of indexed note text, and returns at most 8 phrases of 1 to 3 words. It also reads the sermon's scripture references (each book named is a candidate, weighted like a title word) and skips common verbs and any place name or alias.
+Local and deterministic: no network, no model. It reads the title (300 characters), series (300), description (4000) and up to 20000 characters of indexed note text, and returns at most 8 phrases of 1 to 3 words. It also reads the sermon's scripture references (each book named is a candidate, weighted like a title word) and skips common verbs as single-word tags and any place name or alias.
 
 - Candidates are 1 and 2 word phrases without stop-words, and 3 word phrases with only a link word (of, for, in, to, on, with) in the middle. Words shorter than 3 letters, English and common Filipino function words, handout boilerplate (sermon, series, notes and so on), numbers and Bible book names (including aliases and multi-word names) are dropped, and no phrase spans punctuation or one of those.
 - Score is the weighted number of occurrences: title 3, series 2, description 1.5, notes 1 (a note word counts at most 5 times). A new word needs 2 (a phrase 3). A phrase the workspace already uses as a tag needs 1, and gets a bonus that grows with its use, so it ranks above an otherwise equal new word and keeps the workspace's spelling (`existing: true`).

@@ -113,6 +113,8 @@ test('suggester skips common verbs and place names, and takes the books of the s
   const found = suggestTags(input({ ...text, places: ['Harbor Chapel', 'Riverbend', 'HC'] }), [], new Set()).map(s => s.name.toLowerCase());
   assert.ok(found.includes('stewardship'), found.join());
   for (const word of ['believe', 'follow', 'went', 'harbor', 'chapel', 'harbor chapel', 'riverbend']) assert.ok(!found.includes(word), word + ' in ' + found.join());
+  const inPhrase = suggestTags(input({ title: 'Lost Sheep', description: 'Lost sheep.' }), [], new Set()).map(s => s.name);
+  assert.ok(inPhrase.includes('Lost Sheep') && !inPhrase.includes('Lost'), inPhrase.join());
   const noScripture = suggestTags(input({ title: 'Grace' }), [], new Set()).map(s => s.name);
   const withScripture = suggestTags(input({ title: 'Grace', scripture: ['Ephesians 2:8-9', 'Romans 3'] }), [], new Set()).map(s => s.name);
   assert.deepEqual(noScripture, ['Grace']);

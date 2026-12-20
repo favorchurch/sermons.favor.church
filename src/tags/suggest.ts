@@ -49,7 +49,7 @@ function runs(text: string): string[][] {
 const isStop = (word: string) => STOP_WORDS.has(word);
 /** The only words allowed inside a 3-word phrase ("Fruit of Spirit"). "and" or "but" would join two unrelated ideas. */
 const LINKS = new Set(['of', 'for', 'in', 'to', 'on', 'with']);
-const goodWord = (word: string) => !isStop(word) && !VERB_WORDS.has(word) && [...word].length >= MIN_WORD && word.length <= MAX_WORD;
+const goodWord = (word: string) => !isStop(word) && [...word].length >= MIN_WORD && word.length <= MAX_WORD;
 
 /** Candidate phrases in a text, each with its occurrence count. 1-2 words have no stop-words; 3 words may have a link word (of, for, in, to, on, with) in the middle. */
 function phrases(text: string): Map<string, number> {
@@ -57,7 +57,8 @@ function phrases(text: string): Map<string, number> {
   const add = (words: string[]) => { const key = words.join(' '); counts.set(key, (counts.get(key) ?? 0) + 1); };
   for (const run of runs(text)) {
     for (let i = 0; i < run.length; i++) {
-      if (goodWord(run[i])) add([run[i]]);
+      // A common verb is not a tag on its own, but it can sit inside a phrase ("Lost Sheep", "Walk by Faith").
+      if (goodWord(run[i]) && !VERB_WORDS.has(run[i])) add([run[i]]);
       if (i + 1 < run.length && goodWord(run[i]) && goodWord(run[i + 1])) add([run[i], run[i + 1]]);
       if (i + 2 < run.length && goodWord(run[i]) && LINKS.has(run[i + 1]) && goodWord(run[i + 2])) add(run.slice(i, i + 3));
       if (i + 2 < run.length && goodWord(run[i]) && goodWord(run[i + 1]) && goodWord(run[i + 2])) add(run.slice(i, i + 3));
