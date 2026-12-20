@@ -20,7 +20,7 @@ Paths are relative to `/api/workspaces/:workspaceId`. Reads: any member. Writes:
 | GET | `/sermons/:id/tags` | `{tags:[{id,name,status}], suggested:[{id,name,existing,uses}], hidden:[{id,name}], limit:20}`: the active tags, the suggestions for the sermon's text as it is now, and the tags hidden for this sermon. Suggestions are computed on every read, so a title, series, description or note change shows at once, and the read writes nothing. Stored `suggested` rows that the computation does not return (the note job stores generated tags this way, DESIGN.md rule 25) follow the computed ones. `id` is the workspace tag a suggestion already has (an existing tag or a stored suggestion), `null` for a new word |
 | POST | `/sermons/:id/tags` | `{name}`: add by hand. `201` when it became active, `200` when it already was. Returns `{created, tag, tags}` |
 | DELETE | `/sermons/:id/tags/:tagId` | take an active tag off (`404` if it is not active on this sermon). Returns `{removed, tags}` |
-| GET | `/sermons/:id/tag-suggestions` | `{suggestions:[{name, existing, uses, tag_id}]}`, at most 8. `tag_id` is the workspace tag the phrase already has (an existing tag or a stored suggestion), else `null`. Writes nothing |
+| GET | `/sermons/:id/tag-suggestions` | `{suggestions:[{name, existing, uses, tag_id}]}`: up to 8 computed phrases, plus any stored `suggested` rows (the note job's) they do not already name, so the list can pass 8. `tag_id` is the workspace tag the phrase already has (an existing tag or a stored suggestion), else `null`. Writes nothing |
 | POST | `/sermons/:id/tag-suggestions` | compute the suggestions and store them as `suggested` rows (creating tags for new words, replacing undecided suggestions), so every one has a `tag_id`. Same body as the GET response. Editor and above |
 | POST | `/sermons/:id/tags/:tagId/accept` | no body. Makes that workspace tag an `accepted` tag of the sermon (a `suggested`, `hidden` or `removed` row is reactivated). `201` when it became active, `200` when it already was, `400 tag_limit` over the limit, `404` for a tag id of another workspace |
 | POST | `/sermons/:id/tags/:tagId/hide` | no body. A `suggested` row becomes `hidden`; a tag with no row gets a `hidden` row; `200 {hidden, changed}`. `409 already_tagged` for an active tag. A `removed` row stays removed |
@@ -34,12 +34,16 @@ Every tag write records one `audit_events` row (`sermon.tag.add`, `.accept`, `.h
 
 ## Suggester
 
-Local and deterministic: no network, no model. It reads the title (300 characters), series (300), description (4000) and up to 20000 characters of indexed note text, and returns at most 8 phrases of 1 to 3 words.
+Local and deterministic: no network, no model. It reads the title (300 characters), series (300), description (4000) and up to 20000 characters of indexed note text, and returns at most 8 phrases of 1 to 3 words. It also reads the sermon's scripture references (each book named is a candidate, weighted like a title word) and skips common verbs and any place name or alias.
 
 - Candidates are 1 and 2 word phrases without stop-words, and 3 word phrases with only a link word (of, for, in, to, on, with) in the middle. Words shorter than 3 letters, English and common Filipino function words, handout boilerplate (sermon, series, notes and so on), numbers and Bible book names (including aliases and multi-word names) are dropped, and no phrase spans punctuation or one of those.
 - Score is the weighted number of occurrences: title 3, series 2, description 1.5, notes 1 (a note word counts at most 5 times). A new word needs 2 (a phrase 3). A phrase the workspace already uses as a tag needs 1, and gets a bonus that grows with its use, so it ranks above an otherwise equal new word and keeps the workspace's spelling (`existing: true`).
 - Ties sort by more words, then alphabetically. A single word that only repeats part of an already chosen phrase with at least its score is dropped.
 - Never offered: a tag the sermon already has a decided row for (active, hidden or removed). Stored `suggested` rows are not decisions, so a refresh may keep or replace them.
+
+## Correction to the 0018 comment
+
+`migrations/0018_note_jobs.sql` says a generated tag is an `accepted` `sermon_tags` row. That is out of date: since Phase B the note job stores generated tags as `suggested` rows, and a person accepts one with + Add (DESIGN.md rule 25). 0018 is applied in prod and is not edited.
 
 ## Merge and unmerge
 

@@ -108,6 +108,17 @@ test('suggester drops stop-words, numbers and Bible book names', () => {
   for (const phrase of found) assert.ok(!/\d/.test(phrase), phrase);
 });
 
+test('suggester skips common verbs and place names, and takes the books of the scripture', () => {
+  const text = { title: 'Believe and Follow', description: 'We went to Harbor Chapel and Riverbend. Stewardship matters.', notes: ['Stewardship stewardship harbor chapel riverbend believe follow went'] };
+  const found = suggestTags(input({ ...text, places: ['Harbor Chapel', 'Riverbend', 'HC'] }), [], new Set()).map(s => s.name.toLowerCase());
+  assert.ok(found.includes('stewardship'), found.join());
+  for (const word of ['believe', 'follow', 'went', 'harbor', 'chapel', 'harbor chapel', 'riverbend']) assert.ok(!found.includes(word), word + ' in ' + found.join());
+  const noScripture = suggestTags(input({ title: 'Grace' }), [], new Set()).map(s => s.name);
+  const withScripture = suggestTags(input({ title: 'Grace', scripture: ['Ephesians 2:8-9', 'Romans 3'] }), [], new Set()).map(s => s.name);
+  assert.deepEqual(noScripture, ['Grace']);
+  assert.deepEqual(withScripture, ['Ephesians', 'Grace', 'Romans'], 'a scripture-only change adds the books');
+});
+
 test('suggester ranks a word the workspace already uses above an equal new word', () => {
   const text = { title: 'Hospitality and Stewardship' };
   const plain = suggestTags(input(text), [], new Set()).map(s => s.name);
@@ -347,7 +358,7 @@ test('suggestions come from the sermon text and prefer tags the workspace alread
     f.db.execute('UPDATE sermons SET title = ?, description = ? WHERE id = ?', ['Hospitality and Stewardship', null, A]);
     const res = await f.call('GET', f.w(T('/tag-suggestions')), 'viewer');
     assert.equal(res.status, 200);
-    assert.deepEqual(res.json.suggestions.map(s => [s.name, s.existing, s.uses]), [['Stewardship', true, 1], ['Hospitality', false, 0]]);
+    assert.deepEqual(res.json.suggestions.map(s => [s.name, s.existing, s.uses]), [['Stewardship', true, 1], ['Hospitality', false, 0], ['John', false, 0]]);
     assert.deepEqual(audits(f.db).length, 1, 'suggesting writes nothing');
     // Indexed note text counts, and a sermon deleted from the workspace stops counting toward "already used".
     f.db.execute("INSERT INTO note_texts(workspace_id,sermon_id,version_id,body,consent_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)",
@@ -548,7 +559,7 @@ test('POST /tag-suggestions stores suggestions as tag rows with ids; accept and 
     const byName = Object.fromEntries(stored.json.suggestions.map(s => [s.name, s.tag_id]));
     for (const name of ['Forgiveness', 'Mercy', 'Compassion']) assert.match(byName[name], /^[0-9a-f-]{36}$/, name);
     // The rows are suggestions, not tags: nothing is active, tags_json is unchanged, and the audit log is untouched.
-    assert.deepEqual(states(f.db, A).sort(), ['Compassion:suggested', 'Forgiveness:suggested', 'Mercy:suggested'].sort().filter(s => states(f.db, A).includes(s)));
+    assert.deepEqual(states(f.db, A).sort(), ['Compassion:suggested', 'Forgiveness:suggested', 'John:suggested', 'Mercy:suggested'].sort().filter(s => states(f.db, A).includes(s)));
     assert.deepEqual(cache(f.db, A), []);
     assert.equal(audits(f.db, '').length, 0);
     const listed = (await f.call('GET', f.w(T('/tags')), 'viewer')).json;
@@ -583,7 +594,7 @@ test('GET /tags returns the hidden tags and suggestions computed from the sermon
     setText(f, 'Forgiveness and Mercy', 'Compassion for neighbors. Compassion and mercy.');
     // Nothing is stored yet: the read still has suggestions, with no tag ids, and the viewer's read writes nothing.
     const first = await get('viewer');
-    assert.deepEqual(first.suggested.map(s => s.name).sort(), ['Compassion', 'Forgiveness', 'Mercy']);
+    assert.deepEqual(first.suggested.map(s => s.name).sort(), ['Compassion', 'Forgiveness', 'John', 'Mercy']);
     assert.ok(first.suggested.every(s => s.id === null && s.existing === false));
     assert.deepEqual([first.tags, first.hidden, first.limit], [[], [], 20]);
     assert.deepEqual(states(f.db, A), []);
@@ -619,16 +630,16 @@ test('refresh replaces suggestions nobody decided and leaves decided rows alone'
   await withFixture(async f => {
     setText(f, 'Hospitality. Matters');
     const first = await refresh(f);
-    assert.deepEqual(first.json.suggestions.map(s => s.name), ['Hospitality', 'Matters']);
+    assert.deepEqual(first.json.suggestions.map(s => s.name), ['Hospitality', 'John', 'Matters']);
     setText(f, 'Stewardship. Matters');
     const second = await refresh(f);
-    assert.deepEqual(second.json.suggestions.map(s => s.name), ['Matters', 'Stewardship']);
-    assert.deepEqual(states(f.db, A).sort(), ['Matters:suggested', 'Stewardship:suggested']);
-    assert.equal(f.db.query('SELECT COUNT(*) n FROM tags')[0].n, 3, 'the tag row of a dropped suggestion stays in the vocabulary');
+    assert.deepEqual(second.json.suggestions.map(s => s.name), ['John', 'Matters', 'Stewardship']);
+    assert.deepEqual(states(f.db, A).sort(), ['John:suggested', 'Matters:suggested', 'Stewardship:suggested']);
+    assert.equal(f.db.query('SELECT COUNT(*) n FROM tags')[0].n, 4, 'the tag row of a dropped suggestion stays in the vocabulary');
     assert.deepEqual((await f.call('GET', f.w('/tags'), 'viewer')).json.tags, [], 'unused tags are not listed');
     // Adding a suggested name by hand turns that row into a manual tag; it is not suggested again.
     assert.equal((await add(f, 'editor', 'matters')).status, 201);
-    assert.deepEqual(states(f.db, A).sort(), ['Matters:manual', 'Stewardship:suggested']);
+    assert.deepEqual(states(f.db, A).sort(), ['John:suggested', 'Matters:manual', 'Stewardship:suggested']);
     assert.ok(!(await refresh(f)).json.suggestions.some(s => s.name === 'Matters'));
     // A refresh on a Viewer, a foreign sermon, a deleted sermon and a merged-away one.
     assert.equal((await refresh(f, 'viewer')).status, 403);
@@ -866,12 +877,12 @@ test('a merge replaces an undecided suggestion on the survivor with the source t
   await withFixture(async f => {
     sermon(f.db, B, 'Duplicate');
     setText(f, 'Mercy. Compassion');
-    assert.deepEqual((await refresh(f)).json.suggestions.map(s => s.name), ['Compassion', 'Mercy']);
+    assert.deepEqual((await refresh(f)).json.suggestions.map(s => s.name), ['Compassion', 'John', 'Mercy']);
     await add(f, 'editor', 'mercy', B);
     const res = await merge(f, B);
     assert.equal(res.status, 200, res.text);
     assert.deepEqual(res.json.target.tags, ['Mercy']);
-    assert.deepEqual(states(f.db, A).sort(), ['Compassion:suggested', 'Mercy:manual']);
+    assert.deepEqual(states(f.db, A).sort(), ['Compassion:suggested', 'John:suggested', 'Mercy:manual']);
     assert.equal(f.db.query("SELECT COUNT(*) n FROM tags WHERE name_key = 'mercy'")[0].n, 1);
     fkClean(f.db);
   });

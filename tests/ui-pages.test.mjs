@@ -232,8 +232,8 @@ test('P9: "No location" is not counted as a location in the search count', () =>
   const textQuery = { kind: 'text' };
   const placed = { place_id: 'p1', place_name: 'Harbor Chapel', preached_on: '2026-01-01', date_precision: 'exact' };
   const count = sermonMatches => shapeSearch({ scope: 'everything', quick: ready({ query: textQuery, sermonMatches, limit: 50 }), deep: ready({ query: textQuery, notesMatches: [], limit: 50 }), q: 'grace' }).summary;
-  assert.equal(count([{ sermon_id: 's1', occasions: [placed] }, { sermon_id: 's2', occasions: [] }]), '2 sermons in 1 location and 1 with no location for “grace”');
-  assert.equal(count([{ sermon_id: 's1', occasions: [placed] }, { sermon_id: 's2', occasions: [] }, { sermon_id: 's3', occasions: [] }]), '3 sermons in 1 location and 2 with no location for “grace”');
+  assert.equal(count([{ sermon_id: 's1', occasions: [placed] }, { sermon_id: 's2', occasions: [] }]), '1 sermon in 1 location and 1 with no location for “grace”');
+  assert.equal(count([{ sermon_id: 's1', occasions: [placed] }, { sermon_id: 's2', occasions: [] }, { sermon_id: 's3', occasions: [] }]), '1 sermon in 1 location and 2 with no location for “grace”');
   assert.equal(count([{ sermon_id: 's2', occasions: [] }]), '1 sermon with no location for “grace”');
   assert.equal(count([{ sermon_id: 's1', occasions: [placed] }]), '1 sermon in 1 location for “grace”', 'with every sermon placed the line is unchanged');
 });
@@ -573,7 +573,7 @@ test('search groups by location and separates Sermon metadata from Found in note
     const marks = all(notes[0], e => e.tag === 'mark').map(textOf);
     assert.ok(marks.length >= 1 && marks.every(m => /John 3:16|Jn 3:16/.test(m)), `marks: ${marks}`);
     assert.match(textOf(one(notes[0], e => e.hasClass('excerpt'))), /God so loved the world/);
-    assert.match(textOf(dom.root), /2 sermons in 1 location and 1 with no location for Bible reference John 3:16/);
+    assert.match(textOf(dom.root), /1 sermon in 1 location and 1 with no location for Bible reference John 3:16/);
 
     // Context-specific links preserve location and search return parameters.
     const noteLink = one(notes[0], e => e.tag === 'a' && e.hasAttribute('data-notes-link')).getAttribute('href');
@@ -2069,7 +2069,7 @@ test('QA6/QA7: search results are spoken through the page live region and the se
     assert.equal(active.getAttribute('id'), 'search-q');
     // Choosing another chip is announced too: the search starts, then the new scope's count.
     one(dom.root, e => e.getAttribute('data-scope') === 'note_text').dispatch('click');
-    await until(() => /^2 sermons in 1 location and 1 with no location for “lanterns”/.test(textOf(dom.announcer)) && dom.calls.some(c => /scope=note_text/.test(c)), 'the scope change is announced');
+    await until(() => /^1 sermon in 1 location and 1 with no location for “lanterns”/.test(textOf(dom.announcer)) && dom.calls.some(c => /scope=note_text/.test(c)), 'the scope change is announced');
     dom.go('#/search?q=lanterns&scope=places');
     await until(() => /^0 results for “lanterns”/.test(textOf(dom.announcer)), 'a scope with nothing found is announced');
   });
@@ -2115,15 +2115,15 @@ test('two-stage search: sermons render when the quick request lands, notes follo
     assert.match(textOf(busy[0]), /^Searching notes…$/);
     assert.ok(busy[0].hasClass('muted'));
     assert.deepEqual(sermonItems(dom.root).map(item => textOf(one(item, e => e.hasClass('result-title')))).sort(), ['Alpha Hope Sermon', 'Beta Light Sermon']);
-    assert.equal(textOf(one(dom.root, e => e.hasClass('result-count'))), '2 sermons in 1 location and 1 with no location so far for Bible reference John 3:16');
+    assert.equal(textOf(one(dom.root, e => e.hasClass('result-count'))), '1 sermon in 1 location and 1 with no location so far for Bible reference John 3:16');
     dom.app.render(); dom.app.render(); // re-rendering while waiting speaks nothing more
     release();
     await until(() => searchDone(dom), 'notes landed');
     assert.equal(noteItems(dom.root).length, 1);
     assert.equal(sermonItems(dom.root).length, 2, 'the sermons stay');
-    assert.equal(textOf(one(dom.root, e => e.hasClass('result-count'))), '2 sermons in 1 location and 1 with no location for Bible reference John 3:16', 'the count updates when the deep pass lands');
+    assert.equal(textOf(one(dom.root, e => e.hasClass('result-count'))), '1 sermon in 1 location and 1 with no location for Bible reference John 3:16', 'the count updates when the deep pass lands');
     dom.app.render(); dom.app.render();
-    assert.deepEqual(spoken, ['Searching…', '2 sermons in 1 location and 1 with no location so far for Bible reference John 3:16', '2 sermons in 1 location and 1 with no location for Bible reference John 3:16'],
+    assert.deepEqual(spoken, ['Searching…', '1 sermon in 1 location and 1 with no location so far for Bible reference John 3:16', '1 sermon in 1 location and 1 with no location for Bible reference John 3:16'],
       'the live region speaks once per stage');
     const firstHref = one(sermonItems(dom.root)[0], e => e.hasClass('result-title')).getAttribute('href');
     assert.match(firstHref, /from=search/);
@@ -2209,7 +2209,7 @@ test('two-stage search: each stage fails on its own and retries on its own', asy
     assert.equal(sermonItems(dom.root).length, 2, 'metadata results are kept');
     const deepErr = one(dom.root, e => e.hasClass('inline-error'));
     assert.equal(deepErr.getAttribute('role'), 'alert');
-    assert.equal(textOf(one(dom.root, e => e.hasClass('result-count'))), '2 sermons in 1 location and 1 with no location for Bible reference John 3:16', 'the count is what is shown');
+    assert.equal(textOf(one(dom.root, e => e.hasClass('result-count'))), '1 sermon in 1 location and 1 with no location for Bible reference John 3:16', 'the count is what is shown');
     fail.deep = false;
     const before = stageCalls();
     buttons(deepErr, 'Try again')[0].dispatch('click');

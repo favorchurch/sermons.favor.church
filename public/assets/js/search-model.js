@@ -226,11 +226,13 @@ function countPhrase(sermons, notes, groups) {
   const unplaced = groups.find(g => g.placeId === NO_LOCATION_ID);
   const unplacedSermons = new Set((unplaced?.results || []).map(result => result.sermonId)).size;
   const withHits = named.filter(g => g.results.length > 0).length;
+  // The "in N locations" part counts the sermons that are in a location; the unplaced ones are added after it.
+  const placedSermons = new Set(named.flatMap(g => g.results.map(result => result.sermonId))).size;
   const locationOnly = named.length - withHits;
   const places = (n, what = 'location') => `${n} ${n === 1 ? what : what + 's'}`;
   if (sermonCount === 0) return places(named.length, 'matching location');
   const sermonsPhrase = n => `${n} ${n === 1 ? 'sermon' : 'sermons'}`;
-  let head = withHits > 0 ? `${sermonsPhrase(sermonCount)} in ${places(withHits)}` : `${sermonsPhrase(sermonCount)} with no location`;
+  let head = withHits > 0 ? `${sermonsPhrase(placedSermons)} in ${places(withHits)}` : `${sermonsPhrase(sermonCount)} with no location`;
   if (withHits > 0 && unplacedSermons > 0) head += ` and ${unplacedSermons} with no location`;
   return locationOnly ? `${head}, plus ${places(locationOnly, 'matching location')}` : head;
 }
