@@ -72,15 +72,20 @@ async function vocabulary(c: Ctx, limit: number) {
 
 /** The suggestions for the sermon, and the workspace vocabulary they were ranked against. */
 async function computeSuggestions(c: Ctx, sermon: { id: string; title: string; series_name: string | null; description: string | null }, rows: SermonTagRow[]) {
-  const [notes, vocab] = await Promise.all([
+  const [notes, vocab, scripture, places] = await Promise.all([
     c.env.DB.prepare(`SELECT substr(body, 1, ${TEXT_LIMITS.notes}) AS body FROM note_texts WHERE workspace_id = ? AND sermon_id = ?
       ORDER BY version_id LIMIT 5`).bind(c.workspaceId, sermon.id).all<{ body: string }>(),
-    vocabulary(c, 2000)
+    vocabulary(c, 2000),
+    c.env.DB.prepare(`SELECT reference_text FROM sermon_scripture_refs WHERE workspace_id = ? AND sermon_id = ? ORDER BY position LIMIT 20`)
+      .bind(c.workspaceId, sermon.id).all<{ reference_text: string }>(),
+    c.env.DB.prepare(`SELECT display_name AS name FROM places WHERE workspace_id = ?
+      UNION SELECT alias FROM place_aliases WHERE workspace_id = ? LIMIT 2000`).bind(c.workspaceId, c.workspaceId).all<{ name: string }>()
   ]);
   // Stored suggestions are not decisions: only active, hidden and removed names are left out.
   const exclude = new Set(rows.filter(r => r.status !== 'suggested').map(r => tagKey(r.name)));
   const suggestions = suggestTags(
-    { title: sermon.title, series: sermon.series_name, description: sermon.description, notes: (notes.results || []).map(n => n.body) },
+    { title: sermon.title, series: sermon.series_name, description: sermon.description, notes: (notes.results || []).map(n => n.body),
+      scripture: (scripture.results || []).map(r => r.reference_text), places: (places.results || []).map(p => p.name) },
     vocab, exclude);
   return { suggestions, vocab };
 }

@@ -130,7 +130,7 @@ for (const layout of ['original', 'a']) {
     assert.deepEqual(pills(dom), ['grace', 'trust']);
     assert.deepEqual(headerTags(dom), ['grace', 'trust'], 'the header chips are the same tags');
     assert.equal(count(dom), null, 'the count line is not shown far from the limit');
-    assert.deepEqual(suggestions(dom).sort(), ['Compassion', 'Mercy']);
+    assert.deepEqual(suggestions(dom).sort(), ['Compassion', 'John', 'Mercy']);
     assert.ok(!suggestions(dom).includes('secret') && !pills(dom).includes('secret'), 'a hidden tag is neither offered nor listed');
     assert.equal(section(dom).getAttribute('data-tag-editor'), 'edit');
     assert.match(textOf(one(section(dom), e => e.getAttribute('id') === 'tags-title')), /Tags \(2\)/);
@@ -252,7 +252,7 @@ test('accepting a suggestion adds the tag at once: the list, the header, the cou
   assert.deepEqual(headerTags(dom), ['grace', 'trust', 'Compassion']);
   assert.equal(count(dom), null, 'the count line is not shown far from the limit');
   assert.match(textOf(one(section(dom), e => e.getAttribute('id') === 'tags-title')), /Tags \(3\)/);
-  assert.deepEqual(suggestions(dom), ['Mercy'], 'the accepted word is no longer offered');
+  assert.deepEqual(suggestions(dom), ['John', 'Mercy'], 'the accepted word is no longer offered');
   assert.deepEqual(dom.pushed, [], 'the address did not change');
   assert.equal(sermonReads(dom).length, reads, 'the sermon was not loaded again: only the tag list was read');
   assert.ok(writes(dom).some(call => call === `POST /api/workspaces/${ids.w1}/sermons/${A}/tag-suggestions/accept`), 'a suggestion without a tag id is accepted by name');
@@ -292,14 +292,14 @@ test('hiding a suggestion removes it, adds no tag, and it stays gone after a rel
   assert.equal(sermonReads(dom).length, reads, 'hide does not reload the sermon');
   assert.deepEqual(pills(dom), ['grace', 'trust']);
   assert.deepEqual(headerTags(dom), ['grace', 'trust']);
-  assert.deepEqual(suggestions(dom), ['Compassion']);
+  assert.deepEqual(suggestions(dom), ['Compassion', 'John']);
   assert.ok(writes(dom).some(call => call.endsWith('/tag-suggestions/hide')), 'hidden by name');
   assert.equal(rowStates(f).Mercy, 'hidden');
-  assert.equal(focusKey(dom), 'suggest-accept-0');
+  assert.equal(focusKey(dom), 'suggest-accept-1', 'focus lands on the accept button of the neighbour, now John');
   assert.equal(announced(dom), 'Hid suggested tag Mercy.');
   const again = await mountApp(f, 'owner');
   await ready(again);
-  assert.deepEqual(suggestions(again), ['Compassion'], 'a hidden suggestion is not offered again for this sermon');
+  assert.deepEqual(suggestions(again), ['Compassion', 'John'], 'a hidden suggestion is not offered again for this sermon');
 }));
 
 test('typing a tag and pressing Add (or Enter) adds it, clears the box and keeps focus there', () => withFixture(async f => {
@@ -712,7 +712,7 @@ test('the preview server answers suggestions for the default and viewer fixtures
     for (const fixtureName of ['default', 'viewer']) {
       const body = await (await fetch(base + path, { headers: { cookie: `sb_preview=${fixtureName}` } })).json();
       assert.ok(body.suggested.length >= 3, fixtureName);
-      assert.ok(body.suggested.some(s => s.name === 'Sufficient' && s.id), 'a stored suggestion carries its tag id');
+      assert.ok(body.suggested.some(s => s.name.toLowerCase() === 'sufficient' && s.id), 'a stored suggestion carries its tag id');
       assert.deepEqual(body.tags.map(t => t.name), ['grace', 'sufficiency']);
     }
     const full = await (await fetch(base + path, { headers: { cookie: 'sb_preview=tags-full' } })).json();

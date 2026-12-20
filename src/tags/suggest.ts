@@ -3,15 +3,16 @@
  * phrases by where and how often they occur. A phrase the workspace already uses as a tag is allowed on thinner
  * evidence and ranks above an equally scored new word. The same input always gives the same output.
  */
-import { BOOK_ALIASES, normalizeBook } from '../search/bible.ts';
+import { BOOK_ALIASES, extractReferences, normalizeBook } from '../search/bible.ts';
 import { tagKey } from './names.ts';
-import { STOP_WORDS } from './stopwords.ts';
+import { STOP_WORDS, VERB_WORDS } from './stopwords.ts';
 
 export const MAX_SUGGESTIONS = 8;
 /** Characters read per field, so a very long note cannot make suggesting slow. */
 export const TEXT_LIMITS = { title: 300, series: 300, description: 4000, notes: 20000 } as const;
 
-export type SuggestInput = { title: string; series: string | null; description: string | null; notes: string[] };
+/** `scripture` holds the sermon's reference texts ("John 3:16"); each adds its book as a candidate. `places` holds place names and aliases, which are never tags. */
+export type SuggestInput = { title: string; series: string | null; description: string | null; notes: string[]; scripture?: string[]; places?: string[] };
 export type Vocabulary = { name: string; uses: number }[];
 export type Suggestion = { name: string; existing: boolean; uses: number };
 
@@ -56,7 +57,8 @@ function phrases(text: string): Map<string, number> {
   const add = (words: string[]) => { const key = words.join(' '); counts.set(key, (counts.get(key) ?? 0) + 1); };
   for (const run of runs(text)) {
     for (let i = 0; i < run.length; i++) {
-      if (goodWord(run[i])) add([run[i]]);
+      // A common verb is not a tag on its own, but it can sit inside a phrase ("Lost Sheep", "Walk by Faith").
+      if (goodWord(run[i]) && !VERB_WORDS.has(run[i])) add([run[i]]);
       if (i + 1 < run.length && goodWord(run[i]) && goodWord(run[i + 1])) add([run[i], run[i + 1]]);
       if (i + 2 < run.length && goodWord(run[i]) && LINKS.has(run[i + 1]) && goodWord(run[i + 2])) add(run.slice(i, i + 3));
       if (i + 2 < run.length && goodWord(run[i]) && goodWord(run[i + 1]) && goodWord(run[i + 2])) add(run.slice(i, i + 3));
@@ -84,6 +86,13 @@ export function suggestTags(input: SuggestInput, vocabulary: Vocabulary, exclude
   bump(input.title.slice(0, TEXT_LIMITS.title), FIELD_WEIGHT.title);
   if (input.series) bump(input.series.slice(0, TEXT_LIMITS.series), FIELD_WEIGHT.series);
   if (input.description) bump(input.description.slice(0, TEXT_LIMITS.description), FIELD_WEIGHT.description);
+  // Scripture is part of the sermon's text: each book it names counts like a title word.
+  for (const text of (input.scripture ?? []).slice(0, 20)) {
+    for (const ref of extractReferences(text.slice(0, 200))) {
+      const key = ref.book.toLowerCase();
+      score.set(key, (score.get(key) ?? 0) + FIELD_WEIGHT.title);
+    }
+  }
   let budget = TEXT_LIMITS.notes;
   for (const note of input.notes) {
     if (budget <= 0) break;
@@ -92,10 +101,18 @@ export function suggestTags(input: SuggestInput, vocabulary: Vocabulary, exclude
     bump(slice, FIELD_WEIGHT.notes, NOTE_COUNT_CAP);
   }
 
+  // A place is not a tag: a phrase that is a place name or alias, or part of a multi-word one ("Harbor", "Chapel").
+  const placeKeys = new Set<string>();
+  for (const place of input.places ?? []) {
+    const words = place.replace(/[’‘]/g, "'").toLowerCase().split(/[^\p{L}\p{N}']+/u).filter(Boolean);
+    if (words.length > 1) for (let i = 0; i < words.length; i++) for (let j = i + 1; j <= words.length; j++) placeKeys.add(words.slice(i, j).join(' '));
+    else if (words.length) placeKeys.add(words[0]);
+  }
+
   const ranked = [...score].flatMap(([phrase, base]) => {
     const words = phrase.split(' ').length;
     const key = tagKey(phrase);
-    if (exclude.has(key)) return [];
+    if (exclude.has(key) || placeKeys.has(phrase)) return [];
     const tag = known.get(key);
     if (base < (tag ? 1 : words === 1 ? 2 : 3)) return [];
     const total = base + (tag ? 2 + Math.min(tag.uses, 20) / 10 : 0);
