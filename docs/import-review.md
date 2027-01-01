@@ -21,3 +21,10 @@ A row without a title or without a place, a row with an unreadable non-blank dat
 Flags are review prompts, not automatic decisions. In particular, a title alone is never considered a duplicate; the title, date and place must all match. Approval is separate from attestation, and no owner is inferred from the source file.
 
 Match status is computed against the library as it stands when the review is read, so a later row for a sermon that an earlier approval just created reports `matched`, and a later row repeating an earlier approved row's date reports `duplicate`. Approved rows keep the status they landed with. With several equal candidates one that already has the row's date wins (a duplicate), otherwise the oldest sermon is used. Sermons that were merged away or soft-deleted are never candidates. An archived sermon still matches, so importing does not create a second copy of it.
+
+## Data rules carried from the foundation plan
+
+These two rules come from `docs/greenfield.md` (archived, listed in `docs/history.jsonl`) and still hold for every import and every later change to imported data.
+
+- A date-only value stays a date. It is never converted into a timestamp that can shift the calendar day.
+- Every original source value is kept. Additions and alias merges do not overwrite the raw history.
