@@ -10,6 +10,8 @@ Rico has corrected sermons UI by hand many times. These steps stop that. They ap
 4. Run an impeccable finish-reviewer pass against DESIGN.md. Fix what it finds.
 5. Only then capture screenshots (desktop and a 390 px phone) and send them to Rico for sign-off. Do not send screenshots that skipped steps 3 and 4.
 6. Add new corrections from Rico to DESIGN.md as numbered rules: the rule, then one line of why with the date.
+7. A change to the look updates DESIGN.md in the same pull request. A gold-stamped design updates DESIGN.md when it is built, not before.
+8. Finished docs are listed in `docs/history.jsonl`. Read one with `git show <last_commit>:<path>`.
 
 ## Delivery
 

@@ -51,7 +51,7 @@ The workbook also contains historical subtabs, which should be used for reconcil
 - No unauthenticated title/count/snippet/download API; indexes must honor workspace and source grants.
 - Staging records require human-verified ownership before assignment.
 
-The D1 migration is a schema baseline, **not** evidence of working application authorization. See `docs/greenfield.md` for the remaining implementation gates.
+The D1 migration is a schema baseline, **not** evidence of working application authorization. The implementation gates that followed it are done and their plan (`docs/greenfield.md`) is archived, listed in `docs/history.jsonl`.
 
 ## Auth and tenancy implementation
 

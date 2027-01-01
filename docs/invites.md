@@ -74,3 +74,7 @@ The token appears only in the create and resend responses, the email body and th
 ## Not covered here
 
 The People & Access UI for the list, Resend and Revoke is Phase B. The new routes still need rows in the `scripts/staging-qa.mjs` route table, and `docs/auth-handoff.md` and `docs/pilot.md` still say "no email" and "cannot be listed".
+
+## Known limit
+
+`GET /invitations` returns at most 200 pending invitations, newest first (`LIMIT 200` in `src/auth/invites.ts`), and gives no sign when the list was cut. Recorded in the Phase B invitations QA note, which is archived and listed in `docs/history.jsonl`.
