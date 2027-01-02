@@ -5,7 +5,7 @@
 **Product URL (proposed):** `https://sermons.favor.church`  
 **Source repository:** `favorchurch/sermons.favor.church` (public)  
 **Operator / open-source publisher:** Favor Church  
-**Note (added when landed on main, 26 Nov 2026):** this is the 10 November requirements baseline. Implementation has since started and differs in places (the pilot uses Google-only sign-in, see `docs/auth-handoff.md` and `docs/pilot.md`); the Phase C contract (`docs/prototypes/sermon-bank/PHASE-C-CONTRACT.md`) is built or superseded and archived, listed in `docs/history.jsonl`.  
+**Note (added when landed on main, 26 Nov 2026):** this is the 10 November requirements baseline. Implementation has since started and differs in places (the pilot uses Google-only sign-in, see `docs/auth-handoff.md` and `docs/pilot.md`); the Phase C contract (`docs/prototypes/sermon-bank/PHASE-C-CONTRACT.md`) is built or superseded and archived, listed in `docs/history.jsonl`. Its prototype pages stay in `docs/prototypes/sermon-bank/`.  
 **Launch sequence:** (A) requirements and decisions → (B) interactive prototypes → (C) flow refinements and approval → implementation → private pilot → wider release.
 
 ## 1. Product vision
@@ -64,7 +64,7 @@ The product requirements are based on an internal single-file sermon archive pro
 ### Suggested top-level layout
 **Archive** (default home); **Preaching History** (timeline and filters); **Places** (editable churches, campuses and venues); **Settings** (Members & permissions, Integrations, Imports/Exports, Profile, Workspace selector). A prominent **+ Add Sermon** action persists in desktop and mobile views.
 
-**Current UI:** the shipped interface is location-first: icon navigation (Library, Search, Locations, Settings) in a side rail that expands to show labels, the Library as a directory of locations, a preaching history per location, one Add preaching flow, and search grouped by location. Calendar was removed and Places moved from Settings to Locations. See [ui.md](ui.md) for the behavior and [DESIGN.md](../DESIGN.md) for the look. The approved location-first prototype (`docs/prototypes/location-first/`) is built and archived, listed in `docs/history.jsonl`.
+**Current UI:** the shipped interface is location-first: icon navigation (Library, Search, Locations, Settings) in a side rail that expands to show labels, the Library as a directory of locations, a preaching history per location, one Add preaching flow, and search grouped by location. Calendar was removed and Places moved from Settings to Locations. See [ui.md](ui.md) for the behavior, [DESIGN.md](../DESIGN.md) for the look, and the approved prototype under `docs/prototypes/location-first/`.
 
 ### Primary flow: add a new sermon
 1. Click `+ Add Sermon` and enter a title. This alone is enough to save a draft.
